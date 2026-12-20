@@ -1126,7 +1126,30 @@
   });
 
   const WELCOME_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+  const WELCOME_RETRY_MS = 60_000;
   let welcomeCard = null;
+  let dismissedWelcome = null;
+
+  // The card is a local hint. Save the account preference separately so that
+  // a slow or failed write can never block dismissal or bring the hint back.
+  async function syncWelcomeDismissal(username, createdAt) {
+    const pending = { createdAt, retryAt: Date.now() + WELCOME_RETRY_MS };
+    dismissedWelcome = { username, ...pending };
+    window.PortalState.write(NAV_STATE_PAGE, username, { welcomeDismissal: pending });
+    try {
+      const saved = await window.PortalIdentity.savePreferences(
+        { onboarding: { welcome_dismissed: true } },
+        { immediate: true, keepalive: true },
+      );
+      if (saved?.onboarding?.welcome_dismissed === true) {
+        dismissedWelcome = { username, createdAt };
+        window.PortalState.write(NAV_STATE_PAGE, username, { welcomeDismissal: { createdAt } });
+      }
+    } catch {
+      // A later identity load can retry this idempotent preference for the
+      // same account. Do not start a poller or interrupt the page.
+    }
+  }
 
   // Follow the signed-in account, including history restores, independently of
   // the deployment chooser's slower request and its original identity snapshot.
@@ -1136,6 +1159,13 @@
     const dismissed = data.preferences?.onboarding?.welcome_dismissed === true;
     if (!username || dismissed || !Number.isFinite(createdAt) || Date.now() - createdAt > WELCOME_WINDOW_MS) {
       welcomeCard?.close();
+      return;
+    }
+    const readDismissal = () => window.PortalState.read(NAV_STATE_PAGE, username, {}).welcomeDismissal;
+    const local = readDismissal() || (dismissedWelcome?.username === username ? dismissedWelcome : null);
+    if (local?.createdAt === createdAt) {
+      welcomeCard?.close();
+      if (local.retryAt <= Date.now()) void syncWelcomeDismissal(username, createdAt);
       return;
     }
     if (welcomeCard?.username === username && welcomeCard.createdAt === createdAt) return;
@@ -1151,39 +1181,23 @@
         <a class="portalButton is-primary is-compact" href="/guide" target="_blank" rel="noopener" data-portal-welcome-open>${window.PortalI18n.t("打开 Guide")}</a>
         <button class="portalButton is-compact" type="button" data-portal-welcome-dismiss>${window.PortalI18n.t("知道了")}</button>
       </div>`;
-    const button = card.querySelector("[data-portal-welcome-dismiss]");
-    // Only live cards for the same account share the confirmation. A new
-    // document always uses the server preference, including on shared devices.
-    const channel = typeof BroadcastChannel === "function"
-      ? new BroadcastChannel(window.PortalState.storage.key(`portal-welcome:${username}:${createdAt}`))
-      : null;
+    const onStorage = () => {
+      if (readDismissal()?.createdAt === createdAt) close();
+    };
     const close = () => {
-      channel?.close();
+      window.removeEventListener("storage", onStorage);
       card.remove();
       welcomeCard = null;
     };
     welcomeCard = { username, createdAt, close };
-    channel?.addEventListener("message", close);
-    const dismiss = async () => {
-      if (button.disabled) return;
-      button.disabled = true;
-      try {
-        const saved = await window.PortalIdentity.savePreferences(
-          { onboarding: { welcome_dismissed: true } },
-          { immediate: true, keepalive: true },
-        );
-        if (!card.isConnected) return;
-        if (saved?.onboarding?.welcome_dismissed !== true) throw new Error("Welcome dismissal was not saved");
-        channel?.postMessage("dismissed");
-        close();
-      } catch {
-        if (!card.isConnected) return;
-        button.disabled = false;
-        window.PortalUI.toast(window.PortalI18n.t("关闭失败，请重试"), "error");
-      }
+    window.addEventListener("storage", onStorage);
+    const dismiss = () => {
+      if (!card.isConnected) return;
+      close();
+      void syncWelcomeDismissal(username, createdAt);
     };
     card.querySelector("[data-portal-welcome-open]").addEventListener("click", dismiss);
-    button.addEventListener("click", dismiss);
+    card.querySelector("[data-portal-welcome-dismiss]").addEventListener("click", dismiss);
     document.body.append(card);
   }
 

@@ -11,20 +11,27 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
 async function checkWelcome(browser) {
   const context = await browser.newContext();
   const errors = [];
-  context.on('weberror', error => errors.push(error.error().message));
+  context.on('weberror', error => errors.push(error.error().stack || error.error().message));
+  await context.addInitScript({content: fs.readFileSync(fixtureStaticPath('portal_site.js'), 'utf8') +
+    '({site_name: "Fixture", storage_namespace: "welcome-test"});'});
+  context.setDefaultTimeout(5000);
   let username = 'alice', fail = false;
   const dismissed = new Set();
   const writes = [];
   let resume;
   const pending = new Promise(resolve => { resume = resolve; });
-  const created_at = new Date().toISOString();
+  let created_at = new Date().toISOString();
   const preferences = () => ({onboarding: {welcome_dismissed: dismissed.has(username)}});
   const scripts = ['portal_state', 'portal_text', 'portal_translations', 'portal_i18n', 'portal_theme',
     'portal_api', 'portal_instruction_client', 'portal_ui_primitives', 'portal_overlay', 'portal_identity', 'portal_nav'];
   await context.route('**/*', async route => {
     const request = route.request();
     const name = new URL(request.url()).pathname;
+    if (request.resourceType() === 'eventsource') return route.fulfill({status: 204});
     if (name === '/api/me') return route.fulfill({json: {username, access: {created_at}, preferences: preferences()}});
+    if (name === '/resource/skill') return route.fulfill({path: path.join(root, '../web/templates/resource_catalog.html')});
+    if (name === '/static/portal_resource_routes.js') return route.fulfill({
+      path: process.env.PORTAL_TEST_RESOURCE_ROUTES, contentType: 'text/javascript'});
     if (name === '/guide') return route.fulfill({contentType: 'text/html', body: 'Guide'});
     if (name === '/__portal_router/preference') return route.fulfill({json: {}});
     if (name === '/api/instructions/execute') {
@@ -37,11 +44,14 @@ async function checkWelcome(browser) {
       }
       return route.fulfill({json: {status: 'committed', result: {preferences: preferences()}}});
     }
-    if (name.startsWith('/static/')) return route.fulfill({path: fixtureStaticPath(name.slice(8))});
+    if (name.startsWith('/static/')) {
+      const file = fixtureStaticPath(name.slice(8));
+      return fs.existsSync(file) ? route.fulfill({path: file}) : route.fulfill({status: 404});
+    }
+    if (name.startsWith('/api/')) return route.fulfill({json: {}});
     return route.fulfill({contentType: 'text/html', body: `<!doctype html><body><div class="portalUser"></div>
       <script>
         window.requestIdleCallback = () => {};
-        window.PortalUI = { toast: message => window.saveError = message };
         const send = window.fetch;
         window.fetch = (url, options) => {
           if (options?.body && JSON.parse(options.body).instruction === 'UpdatePortalPreferences')
@@ -55,7 +65,8 @@ async function checkWelcome(browser) {
   const other = await context.newPage();
   const card = '[data-portal-welcome]';
   const close = '[data-portal-welcome-dismiss]';
-  const ready = tab => tab.waitForFunction(user => document.querySelector('[data-portal-user-name]')?.textContent === user, username);
+  const ready = tab => tab.waitForFunction(user => document.querySelector('[data-portal-user-name]')?.textContent === user, username)
+    .catch(error => { assert.deepEqual(errors, []); throw error; });
   const restore = () => page.evaluate(() => new Promise(resolve => {
     window.addEventListener('portal:history-restored', () => resolve(), {once: true});
     window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
@@ -64,11 +75,10 @@ async function checkWelcome(browser) {
   await other.goto('http://navigation.fixture.invalid/lineage');
   await other.waitForSelector(card);
   await page.click(close);
-  assert.equal(await page.locator(close).isDisabled(), true);
-  assert.equal(await other.locator(card).isVisible(), true);
+  assert.equal(await page.locator(card).count(), 0, 'dismiss before the server responds');
+  await other.waitForSelector(card, {state: 'detached', timeout: 2000});
   resume();
   await page.waitForFunction(() => PortalIdentity.preferences().onboarding.welcome_dismissed);
-  await other.waitForSelector(card, {state: 'detached', timeout: 2000});
   assert.equal(await page.evaluate(() => window.keptAlive), true);
   assert.deepEqual(writes, [{onboarding: {welcome_dismissed: true}}]);
   await page.reload();
@@ -82,16 +92,43 @@ async function checkWelcome(browser) {
   await restore();
   assert.equal(await page.locator(card).count(), 0);
   username = 'bob';
-  await page.reload();
+  await page.goto('http://navigation.fixture.invalid/resource/skill');
   await ready(page);
   fail = true;
+  await page.locator('.resourceSectionPageHeader').evaluate(header => header.style.minHeight = '175px');
+  for (const width of [1240, 375]) {
+    await page.setViewportSize({width, height: 760});
+    for (const target of ['#portalWelcomeTitle', close]) {
+      assert.ok(await page.locator(target).evaluate(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth &&
+          element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      }), `${target} must be above the expanded resource header at ${width}px`);
+    }
+  }
+  const rejected = page.waitForResponse(response => response.status() === 503);
   await page.click(close);
-  await page.waitForFunction(() => !!window.saveError, null, {timeout: 2000});
-  assert.equal(await page.locator(close).isEnabled(), true);
+  await rejected;
+  assert.equal(await page.locator(card).count(), 0);
+  assert.equal(await page.getByText('关闭失败，请重试').count(), 0);
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator(card).count(), 0, 'offline dismissal survives reload');
+  assert.equal(writes.length, 2, 'no immediate retry loop');
   fail = false;
+  await page.clock.setFixedTime(new Date(Date.now() + 65000));
+  await restore();
+  await page.waitForFunction(() => PortalIdentity.preferences().onboarding.welcome_dismissed);
+  assert.ok(dismissed.has('bob'));
+  dismissed.delete('bob');
+  created_at = new Date(Date.now() - 3600000).toISOString();
+  await page.goto('http://navigation.fixture.invalid/');
+  await ready(page);
+  assert.equal(await page.locator(card).count(), 1, 'a recreated account has its own welcome');
   const [guide] = await Promise.all([page.waitForEvent('popup'), page.click('[data-portal-welcome-open]')]);
   assert.equal(new URL(guide.url()).pathname, '/guide');
   await page.waitForSelector(card, {state: 'detached'});
+  await page.waitForFunction(() => PortalIdentity.preferences().onboarding.welcome_dismissed);
   assert.ok(dismissed.has('bob'));
   assert.deepEqual(errors, []);
   await context.close();
