@@ -67,6 +67,34 @@ function fixture() {
   };
 }
 
+test('catalog requests personal history on entry and refresh, plus only the linked search', async t => {
+  const f = fixture();
+  const calls = [];
+  const operations = f.window.PortalSemanticSearch.catalogOperations('skill', async (name, args) => {
+    calls.push([name, {...args}]);
+    return {searches: args.include_search_id
+      ? [{search_id: args.include_search_id, query: 'shared', status: 'done', result_count: 1}]
+      : []};
+  });
+  const search = f.create({operations});
+  t.after(() => { search.destroy(); f.close(); });
+  await search.load();
+  const personal = {resource_scope: 'skill', mine_only: true};
+  assert.deepEqual(calls.shift(), ['ListCatalogSemanticSearches', personal]);
+  assert.equal(f.window.document.querySelector('.portalSemanticItem'), null);
+  search.destroy();
+  const linked = f.create({operations, initialActiveId: 'search_0123456789ab'});
+  t.after(() => linked.destroy());
+  await linked.load();
+  assert.deepEqual(calls.shift(), ['ListCatalogSemanticSearches',
+    {...personal, include_search_id: 'search_0123456789ab'}]);
+  assert.equal(linked.activeJob().query, 'shared');
+  linked.clearActive();
+  await linked.load({fresh: true});
+  assert.deepEqual(calls.shift(), ['ListCatalogSemanticSearches', personal]);
+  assert.equal(f.window.document.querySelector('.portalSemanticItem'), null);
+});
+
 test('destroy barrier prevents deletion after pending confirmation', async t => {
   const f = fixture();let confirm;
   const search = f.create({confirmRemove: () => new Promise(resolve => { confirm = resolve; })});

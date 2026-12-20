@@ -303,6 +303,36 @@ def test_history_pressure_preserves_recoverable_search_and_frozen_input(jobs, mo
     assert jobs.getter("search_ffffffffffff")["status"] == "queued"
 
 
+def test_catalog_personal_history_filters_before_limit_and_preserves_shared_links(monkeypatch):
+    from management_portal.resources import catalog_search, semantic_search_store as storage
+
+    monkeypatch.setattr(storage, "_notify", Mock())
+    monkeypatch.setattr(catalog_search.permission_system, "allows", lambda *args: True)
+    store = storage.KNOWLEDGE_SEARCHES
+    records = [{"search_id": f"search_{n:012x}", "surface": "skill", "created_by": "alice",
+                "created_at": 1700000000 + n, "query": f"query {n}"} for n in range(83)]
+    records[81].update(created_by="bob", task_actor="carol")
+    records[82].update(surface="experiment")
+    with store.locked():
+        store.write(records)
+
+    def history(actor, **options):
+        result = catalog_search.execute("ListCatalogSemanticSearches", {
+            "resource_scope": "skill", "mine_only": True, **options,
+        }, actor=actor)
+        return [item["search_id"] for item in result["searches"]]
+
+    shared = records[81]["search_id"]
+    assert history("new") == []
+    assert history("carol") == []
+    assert history("bob") == [shared]
+    assert history("new", include_search_id=shared) == [shared]
+    assert history("new", include_search_id=records[82]["search_id"]) == []
+    assert len(history("alice")) == 80
+    assert history("alice", include_search_id=shared)[0] == shared
+    assert len(history("new", mine_only=False)) == 80
+
+
 def test_recent_page_filters_before_limiting_and_keeps_equal_second_order(monkeypatch):
     """任务列表先按页面或工程筛选，再按更新时间取前 80 条，同秒仍按原创建顺序。"""
     from management_portal.resources import semantic_search_store as storage

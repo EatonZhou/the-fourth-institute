@@ -553,6 +553,14 @@ def test_catalog_search_instructions_reuse_saved_knowledge_search(monkeypatch):
     assert (hit["status"], hit["step"], hit["progress"]) == ("done", "done", 100)
     assert run("StartCatalogSemanticSearch", args, key="create") == hit
     assert hit in run("ListCatalogSemanticSearches", {"resource_scope": "knowledge"})["searches"]
+    personal = {"resource_scope": "knowledge", "mine_only": True}
+    assert hit in run("ListCatalogSemanticSearches", personal)["searches"]
+    status, result = post_browser_instruction("ListCatalogSemanticSearches", personal, username="new_reader")
+    assert status == 200 and result["searches"] == []
+    status, result = post_browser_instruction("ListCatalogSemanticSearches", {
+        **personal, "include_search_id": hit["search_id"],
+    }, username="new_reader")
+    assert status == 200 and result["searches"] == [hit]
     target = {"search_id": hit["search_id"]}
     assert run("RefreshCatalogSemanticSearch", target)["search_id"] == hit["search_id"]
     assert run("DeleteCatalogSemanticSearch", target)["ok"]

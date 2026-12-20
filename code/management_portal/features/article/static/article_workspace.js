@@ -332,7 +332,7 @@
     renderCompileMenu: (...args) => renderCompileMenu(...args),
     renderFileTree: (...args) => renderFileTree(...args), renderPdf: (...args) => renderPdf(...args),
     renderSemanticNavigation: (...args) => renderSemanticNavigation(...args),
-    renderSettings: (...args) => renderSettings(...args), request, resetArticleGit, resetFileListing: (...args) => resetFileListing(...args),
+    renderSettings: (...args) => renderSettings(...args), resetArticleGit, resetFileListing: (...args) => resetFileListing(...args),
     scheduleArticleGitRefresh,
     scheduleArticleContentRefresh: (...args) => scheduleArticleContentRefresh(...args),
     selectedArticle, setArticleResourceSearchOpen, setOutputView: (...args) => setOutputView(...args),

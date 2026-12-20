@@ -82,7 +82,7 @@ class SearchStore:
             rows = connection.execute(storage.select_rows()+" WHERE j.surface=ANY(%s) ORDER BY (t.payload->>'search_created_at')::timestamptz,j.search_id", (list(self.surfaces),))
             return [storage.decode(row) for row in rows]
 
-    def recent(self, surface, *, project, limit):
+    def recent(self, surface, *, project, limit, creator=None, include_search_id=""):
         """Select just the page, keeping load() order for equal update seconds."""
         if surface not in self.surfaces:
             raise ValueError("Search belongs to another surface")
@@ -91,9 +91,19 @@ class SearchStore:
         if project is not None:
             where += " AND j.project=%s"
             args.append(project)
+        priority = ""
+        if creator is not None:
+            # A refresh changes the task actor, not the original search creator.
+            predicate = "coalesce(nullif(t.payload->>'creator',''),t.actor)=%s"
+            args.append(creator)
+            if include_search_id:
+                predicate += " OR j.search_id=%s"
+                priority = "(j.search_id=%s) DESC, "
+                args.extend([include_search_id, include_search_id])
+            where += f" AND ({predicate})"
         with self._read() as connection:
-            rows = connection.execute(storage.select_rows() + where + """
-                ORDER BY date_trunc('second',t.updated_at) DESC,
+            rows = connection.execute(storage.select_rows() + where + f"""
+                ORDER BY {priority}date_trunc('second',t.updated_at) DESC,
                          (t.payload->>'search_created_at')::timestamptz,j.search_id
                 LIMIT %s""", (*args, limit))
             return [storage.decode(row) for row in rows]

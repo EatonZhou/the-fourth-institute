@@ -25,6 +25,9 @@ def execute(operation, arguments, *, actor, replay=False):
         return jobs.search_view(arguments["semantic"], actor=actor, surfaces=jobs.RESOURCE_SCOPES)
     scope = jobs.resource_scope(arguments.get("resource_scope"))
     if operation == "ListCatalogSemanticSearches":
+        if arguments.get("mine_only") is True:
+            return jobs.list_searches(scope, actor, mine_only=True,
+                                      include_search_id=arguments.get("include_search_id", ""))
         return jobs.list_searches(scope, actor)
     if operation == "StartCatalogSemanticSearch" and scope == "paper":
         arguments = {**arguments, "project": arguments.get("project_id", "")}

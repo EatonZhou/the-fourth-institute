@@ -12,7 +12,11 @@
   function catalogOperations(scope, run = (name, args, options) => window.PortalInstructionClient.execute(name, args, options)) {
     const write = (name, args) => run(name, { ...args, resource_scope: scope }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
     return {
-      list: signal => run("ListCatalogSemanticSearches", { resource_scope: scope }, { signal }),
+      list: (signal, activeId) => run("ListCatalogSemanticSearches", {
+        resource_scope: scope,
+        mine_only: true,
+        ...(activeId ? { include_search_id: activeId } : {}),
+      }, { signal }),
       start: args => write("StartCatalogSemanticSearch", args),
       refresh: args => write("RefreshCatalogSemanticSearch", args),
       remove: args => write("DeleteCatalogSemanticSearch", args),
@@ -142,7 +146,7 @@
     const coordinator = window.PortalRefreshCoordinator.create({
       key: () => projectionScope || urls.list,
       interval: 2000,
-      fetch: ({ signal }) => operations.list(signal),
+      fetch: ({ signal }) => operations.list(signal, activeId),
       apply(payload) {
         jobs = Array.isArray(payload?.searches) ? payload.searches : [];
         loadedAt = Date.now();

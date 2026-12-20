@@ -164,12 +164,17 @@ def _named_search(surface_name: str, payload: dict, actor: str) -> tuple[SearchS
     return declared, job
 
 
-def list_searches(surface_name: str, actor: str = "", *, project: str = "") -> dict:
+def list_searches(surface_name: str, actor: str = "", *, project: str = "",
+                  mine_only: bool = False, include_search_id: str = "") -> dict:
     declared = surface(surface_name)
     actor = str(actor or "").strip()
     project_id = _project(declared, project, actor)
-    jobs = declared.store.recent(declared.name, project=project_id if declared.project == "required" else None,
-                                 limit=80)
+    if mine_only and not actor:
+        raise PermissionError("Personal search history requires a caller")
+    jobs = declared.store.recent(
+        declared.name, project=project_id if declared.project == "required" else None,
+        creator=actor if mine_only else None, include_search_id=include_search_id, limit=80,
+    )
     return {"searches": [public_search(job) for job in jobs]}
 
 

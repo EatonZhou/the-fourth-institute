@@ -12,7 +12,7 @@
     "detailHistory", "detailResourceGuest", "documentIsDirty", "esc", "hasDirtyDocuments", "loadArticleChat",
     "loadArticleGit", "loadBuild", "loadFiles", "loadSemanticIndex", "loadSettings", "openArticleFile",
     "queryState", "renderBuildSummary", "renderCompileMenu", "renderFileTree", "renderPdf",
-    "renderSemanticNavigation", "renderSettings", "request", "resetArticleGit", "resetFileListing", "scheduleArticleGitRefresh", "scheduleArticleContentRefresh",
+    "renderSemanticNavigation", "renderSettings", "resetArticleGit", "resetFileListing", "scheduleArticleGitRefresh", "scheduleArticleContentRefresh",
     "selectedArticle", "setArticleResourceSearchOpen", "setOutputView", "setProjectMenu", "setTexlabStatus",
     "showPdfError", "showToast", "state", "updateSemanticUrl", "updateUrl", "readingPosition",
   ]);
@@ -25,7 +25,7 @@
       detailHistory, detailResourceGuest, documentIsDirty, esc, hasDirtyDocuments, loadArticleChat,
       loadArticleGit, loadBuild, loadFiles, loadSemanticIndex, loadSettings, openArticleFile, queryState,
       renderBuildSummary, renderCompileMenu, renderFileTree, renderPdf, renderSemanticNavigation,
-      renderSettings, request, resetArticleGit, resetFileListing, scheduleArticleGitRefresh, scheduleArticleContentRefresh, selectedArticle,
+      renderSettings, resetArticleGit, resetFileListing, scheduleArticleGitRefresh, scheduleArticleContentRefresh, selectedArticle,
       setArticleResourceSearchOpen, setOutputView, setProjectMenu, setTexlabStatus, showPdfError, showToast,
       state, updateSemanticUrl, updateUrl, readingPosition,
     } = dependencies;
@@ -122,22 +122,8 @@
           idId: "articleSemanticSearchId",
         },
         projectionScope: "article",
-        client: {
-          get: url => request(url),
-          post: (url, payload) => request(url, {
-            method: "POST",
-            body: JSON.stringify(payload),
-          }),
-        },
+        operations: window.PortalSemanticSearch.catalogOperations("article"),
         initialActiveId: String(queryState().get("semantic") || ""),
-        urls: {
-          list: "/api/resource-semantic-searches?resource_scope=article",
-          start: "/api/resource-semantic-search/start",
-          refresh: "/api/resource-semantic-search/refresh",
-          delete: "/api/resource-semantic-search/delete",
-        },
-        startPayload: () => ({ resource_scope: "article" }),
-        actionPayload: () => ({ resource_scope: "article" }),
         onStart: () => {
           $("articleResourceQuery").value = "";
           updateSemanticUrl("");
