@@ -1013,3 +1013,7 @@ def test_workspace_and_team_inherit_project_without_registrant_grant(store):
     assert (RESIDENT, "@admin", ama) in rows(instance.store)
     instance.complete([*facts, *owned, independent])
     assert rows(instance.store) == grants
+    instance.sync([workspace(3, team)])
+    assert (OTHER, "@admin", independent.id) not in rows(instance.store)
+    assert levels(engine, scheme, RESIDENT, independent.id) == "admin"
+    assert levels(engine, scheme, OTHER, independent.id) == "none"

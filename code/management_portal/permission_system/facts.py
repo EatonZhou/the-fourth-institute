@@ -202,6 +202,16 @@ class Instance(FactProjection):
             return self._unregister(connection, fact)
         changed = False
         known = self.store.objects(connection, [fact.id], lock=True)
+        # A standalone directory can become a Lineage-owned handoff. Retire only
+        # the grants derived from its former standalone pattern on that transition.
+        if fact.kind == "workspace" and fact.id in known and fact.creators and fact.owners:
+            previous = self.store.paths("R", [fact.id], connection).get(fact.id, ())
+            standalone = self.scheme.pattern_of("R", "workspace", {})
+            if standalone and previous and previous[-2] == standalone.fallback:
+                creators = self._principals(connection, fact.creators)
+                obsolete = set(self.derive(replace(fact, owners={}), creators)) - set(self.derive(fact, creators))
+                if obsolete:
+                    changed = bool(self.store.delete_contents(connection, obsolete))
         for tree in ("R", "P"):
             parent_path = self._parent_path(connection, tree, fact)
             if parent_path is not None and self.store.place(connection, tree, fact.id, parent_path, kind=fact.kind):

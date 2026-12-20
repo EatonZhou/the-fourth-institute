@@ -5,6 +5,7 @@ The original instruction's explicit denies still veto the request. No caller
 field can override the saved User, and nothing is cached across requests.
 """
 from dataclasses import replace
+from functools import lru_cache
 import re
 from collections.abc import Mapping
 from management_common.principal.principal_core import actor_principal, validate_user_id
@@ -39,7 +40,17 @@ def targets(instruction, argument_sets):
     return resource_facts().todo_owners(identifiers)
 
 
-def requests(instruction, arguments, caller, users, original):
+TODO_OPERATIONS = frozenset(_RESOURCE_ARGUMENT) | {"RegisterResource", "SearchResources"}
+
+
+@lru_cache(maxsize=1)
+def _legacy_actions():
+    # Schemes saved before the mapping existed inherit the published default.
+    from .scheme.repository import builtin_documents
+    return builtin_documents()["default"]["mailbox_todo_actions"]
+
+
+def requests(instruction, arguments, caller, users, original, *, actions=None):
     creating = instruction == "RegisterResource" and arguments.get("resource_type") == "mailbox_todo"
     searching = instruction == "SearchResources" and arguments.get("resource_type") == "mailbox_todo"
     identifier = resource_id(instruction, arguments)
@@ -57,19 +68,12 @@ def requests(instruction, arguments, caller, users, original):
         user = users.get(identifier)
         if user is None:
             raise RecordNotFound(identifier)
-    changes = arguments.get("changes")
-    ordering = instruction == "UpdateResource" and isinstance(changes, Mapping) and "order" in changes
-    self_only = instruction == "UnregisterResource" or ordering
-    if principal.kind == "user":
-        if principal.id != user:
-            if instruction in {"UpdateResource", "UnregisterResource"}:
-                raise PermissionError("只能管理本人待办")
-            # Reads hide the existence of another User's private identity.
-            raise RecordNotFound(identifier or user)
-    elif principal.kind != "resident" or self_only:
-        raise PermissionError("Todo deletion and ordering require the owning User")
-    role, target = ("@free", "@portal") if creating else ("@admin", user)
-    result = [Request(role, target, Slot(element=role, a=role), display_resource=identifier or user)]
+    if principal.kind == "user" and principal.id != user:
+        if instruction in {"UpdateResource", "UnregisterResource"} or creating:
+            raise PermissionError("只能管理本人待办")
+        raise RecordNotFound(identifier or user)
+    role = (actions if actions is not None else _legacy_actions())[instruction]
+    result = [Request(role, user, Slot(element=role, a=role), display_resource=identifier or user)]
     # The positive policy comes from the private domain; a deny on the original
     # instruction, shared scope, saved User or item remains authoritative.
     result.extend(replace(request, deny_only=True) for request in original)

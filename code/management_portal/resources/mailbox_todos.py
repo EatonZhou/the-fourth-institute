@@ -84,6 +84,9 @@ def authorize(caller, user_id, *, operation="read", resource_id=None):
     """Delegate to the existing scoped PAR instruction, including explicit denies."""
     from management_portal import permission_system
     user_id = validate_user_id(user_id)
+    actor = actor_principal(caller)
+    if actor.kind == "user" and actor.id != user_id:
+        raise PermissionError("用户只能查看和操作自己的待办")
     if operation == "create":
         name, args = "RegisterResource", {"resource_type": "mailbox_todo", "fields": {"user_id": user_id}}
     elif not resource_id:

@@ -66,14 +66,12 @@ def test_original_instruction_denies_remain_authoritative(scoped, permissions, i
     assert len(todos.search_resources("CASE-A", user_id="CASE-A")["items"]) == 1
 
 
-def test_only_user_can_order_delete_and_spoofed_scope_is_rejected(scoped, permissions):
+def test_authorized_resident_can_order_delete_and_spoofed_scope_is_rejected(scoped, permissions):
     service, call = scoped
     item = todos.create("CASE-A", "private", user_id="CASE-A"); rid = item["resource_id"]
     permissions.grant(R, "CASE-A", "@admin")
     permissions.grant(R, rid, "@admin")
     for name, args in [
-        ("UpdateResource", {"resource_id": rid, "changes": {"order": {"direction": "up"}}}),
-        ("UnregisterResource", {"resource_id": rid}),
         ("UpdateResource", {"user_id": "CASE-A", "resource_id": rid, "changes": {"completed": True}}),
         ("UpdateResource", {"resource_id": rid, "changes": {"user_id": "CASE-B", "completed": True}}),
     ]:
@@ -83,8 +81,8 @@ def test_only_user_can_order_delete_and_spoofed_scope_is_rejected(scoped, permis
     permissions.grant("CASE-B", "CASE-A", "@admin")
     permissions.grant("CASE-B", rid, "@admin")
     assert call("CASE-B", "UpdateResource", {"resource_id": rid, "changes": {"completed": True}}, expected_version=1).error["code"] == "instruction.forbidden"
-    assert call("CASE-A", "UpdateResource", {"resource_id": rid, "changes": {"order": {"direction": "up"}}}, expected_version=1).status == "committed"
-    assert call("CASE-A", "UnregisterResource", {"resource_id": rid}).status == "committed"
+    assert call(R, "UpdateResource", {"resource_id": rid, "changes": {"order": {"direction": "up"}}}, expected_version=1).status == "committed"
+    assert call(R, "UnregisterResource", {"resource_id": rid}).status == "committed"
     with pytest.raises(KeyError):
         todos.get("CASE-A", rid)
 
@@ -141,7 +139,7 @@ def test_permission_questions_match_actual_todo_entries(scoped, permissions):
     permissions.grant(R, "CASE-A", "@admin")
     assert permission_system.allows(R, "UpdateResource", update)
     assert permission_system.allows(R, "ReadResource", {"address": rid})
-    assert not permission_system.allows(R, "UnregisterResource", {"resource_id": rid})
+    assert permission_system.allows(R, "UnregisterResource", {"resource_id": rid})
     assert not permission_system.allows("CASE-B", "UpdateResource", update)
     permissions.grant(R, rid, "UpdateResource", effect="deny")
     assert not permission_system.allows(R, "UpdateResource", update)
@@ -201,3 +199,10 @@ def test_reference_batch_scopes_items_and_rechecks_after_revoke(scoped, permissi
     assert service.references(addresses, actor="CASE-A")["items"][3] == {"status": "missing"}
     permissions.deny(R, "CASE-A", "@admin")
     assert service.references(ids, actor=R)["items"] == [{"status": "denied"}] * len(ids)
+
+
+def test_user_todo_scope_even_without_par_filter(scoped, permissions, monkeypatch):
+    monkeypatch.setattr(permission_system, "allows", lambda *args, **kwargs: True)
+    with pytest.raises(PermissionError):
+        todos.authorize("CASE-B", "CASE-A")
+    assert todos.authorize(R, "CASE-A") == "CASE-A"

@@ -300,6 +300,9 @@ class WorkspaceStore:
                            "updated_at=GREATEST(clock_timestamp(),updated_at+interval '1 microsecond') "
                            'WHERE workspace_id=%s', (owner_id, workspace_id))
         self.refresh_directory_dependency(workspace_id, connection=connection)
+        from management_portal import permission_system
+        current = self.rows([workspace_id], connection=connection)[workspace_id]
+        permission_system.sync_resource(self.descriptor(current), resource_type="workspace", connection=connection)
 
     def refresh_directory_dependency(self, workspace_id, *, connection):
         refresh_directory_dependency(connection, workspace_id)

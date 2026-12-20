@@ -716,7 +716,7 @@ def list_entries(context: Context, actor: str, arguments: Mapping[str, Any]) -> 
     offset = cursor_offset(arguments.get("cursor"))
     limit = _integer(arguments, "limit", ENTRY_LIMIT, minimum=1, maximum=ENTRY_MAX)
     if not (text(arguments, "p") or text(arguments, "r")):
-        raise ValueError("p 和 r 至少给一个；列出整个实例用 r=@portal、r_scope=subtree")
+        raise ValueError("p 和 r 至少给一个；列出整个实例用当前 R 树根节点和 r_scope=subtree")
     clauses: list[str] = []
     parameters: list[Any] = []
     with store.read() as connection:

@@ -65,10 +65,9 @@ def test_owner_privacy_resident_creation_revocation_and_restrictions(active_user
     active_users.add((ACTOR, (("@admin", "alice"),)))
     assert todos.get(ACTOR, item["resource_id"])["created_by"] == ACTOR
     modified = todos.update(ACTOR, item["resource_id"], {"completed": True}, expected_version=1)
-    with pytest.raises(PermissionError):
-        todos.delete(ACTOR, item["resource_id"])
-    with pytest.raises(PermissionError):
-        todos.update(ACTOR, item["resource_id"], {"order": {"direction": "up"}}, expected_version=modified["version"])
+    todos.update(ACTOR, item["resource_id"], {"order": {"direction": "up"}}, expected_version=modified["version"])
+    extra = new(ACTOR, "alice")
+    todos.delete(ACTOR, extra["resource_id"])
     active_users.clear()
     with pytest.raises(PermissionError):
         todos.update(ACTOR, item["resource_id"], {"completed": False}, expected_version=modified["version"])

@@ -192,7 +192,8 @@ class PARPermissions:
             for index, args in enumerate(arguments):
                 try:
                     original = make_requests(args)
-                    per_call.append(resource_scopes.requests(declaration.name, args, context.caller, users, original))
+                    per_call.append(resource_scopes.requests(declaration.name, args, context.caller, users, original,
+                                                             actions=scheme.source.get("mailbox_todo_actions")))
                 except Unresolved as exc:
                     errors[index] = InstructionError("instruction.invalid_arguments", str(exc))
                     per_call.append([])
