@@ -241,9 +241,12 @@ def cursor_offset(value: Any) -> int:
     text = str(value or "").strip()
     if not text:
         return 0
-    if not text.isdigit():
-        raise invalid("cursor 无效：请原样交回上一页的 next_cursor")
-    return int(text)
+    if text.isascii() and text.isdigit():
+        try:
+            return int(text)
+        except ValueError:  # The decimal string exceeded the interpreter's conversion limit.
+            pass
+    raise invalid("cursor 无效：请原样交回上一页的 next_cursor")
 
 
 def page_arguments(arguments: Mapping[str, Any], *, token=False) -> dict[str, Any]:

@@ -13,6 +13,29 @@ from management_common.text_values import limited_text as _text
 ITEM_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{2,80}$")
 
 
+def json_values_equal(left: object, right: object) -> bool:
+    """JSON booleans differ from numbers at every depth. Numbers compare by value."""
+    if left is right:
+        return True
+    if isinstance(left, bool) or isinstance(right, bool):
+        return False
+    if isinstance(left, dict):
+        if not isinstance(right, dict) or left.keys() != right.keys():
+            return False
+        for key, value in left.items():
+            if not json_values_equal(value, right[key]):
+                return False
+        return True
+    if isinstance(left, list):
+        if not isinstance(right, list) or len(left) != len(right):
+            return False
+        for a, b in zip(left, right):
+            if not json_values_equal(a, b):
+                return False
+        return True
+    return left == right
+
+
 def _clone_json(payload: dict[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(payload, ensure_ascii=False))
 

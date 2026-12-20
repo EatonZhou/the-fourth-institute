@@ -10,6 +10,7 @@ from typing import Any, Iterator
 from management_common.clock import utc_now as _now
 from ..state_store import get_lineage_data_store
 from .primitives import now_iso as _now_iso
+from .values import json_values_equal
 
 
 STATE_SCHEMA = "tfi.hatg-graph-state"
@@ -235,8 +236,8 @@ def update_cell(
     with _state_transaction(lineage_id) as (state, now):
         existed = clean_key in state["cells"]
         previous_value = deepcopy(state["cells"].get(clean_key))
-        matched = not expected_supplied or previous_value == clean_expected
-        changed = matched and (not existed or previous_value != clean_value)
+        matched = not expected_supplied or json_values_equal(previous_value, clean_expected)
+        changed = matched and (not existed or not json_values_equal(previous_value, clean_value))
         if matched:
             deadline = _expiry_time(now, ttl_seconds) if ttl_seconds is not None else ""
             if deadline:
@@ -255,7 +256,7 @@ def update_cell(
             "key": clean_key,
             "previous_value": previous_value,
             **({"expected_value": deepcopy(clean_expected)} if expected_supplied else {}),
-            "value": deepcopy(clean_value if matched else previous_value),
+            "value": deepcopy(state["cells"].get(clean_key)),
             "changed": changed,
             "matched": matched,
             **({"expires_at": state["expires_at"][clean_key]} if clean_key in state.get("expires_at", {}) else {}),
@@ -279,10 +280,7 @@ def delete_cell(
     with _state_transaction(lineage_id) as (state, _):
         existed = clean_key in state["cells"]
         previous_value = deepcopy(state["cells"].get(clean_key))
-        matched = (
-            not expected_supplied
-            or previous_value == clean_expected
-        )
+        matched = not expected_supplied or json_values_equal(previous_value, clean_expected)
         deleted = existed and matched
         if deleted:
             del state["cells"][clean_key]

@@ -602,6 +602,37 @@ def _contract_values(value):
     return value
 
 
+@pytest.mark.parametrize("name", [
+    "QueryResourceCatalog", "ListBackpackPrincipals", "GetKnowledgeIndex",
+    "SuggestCatalogResources", "SearchResidentDiscoveries", "GetConversationIndexPage",
+    "BrowseProviderAccountDirectories",
+])
+def test_native_page_sizes_and_positions_are_checked_before_dispatch(name):
+    command = declaration(name)
+    fixed = {"query": "test"} if name == "SearchResidentDiscoveries" else {}
+    command.validate_arguments(fixed)
+    for field, minimum in (("limit", 1), ("page_size", 1), ("offset", 0)):
+        if field not in command.parameter_map:
+            continue
+        command.validate_arguments({**fixed, field: minimum})
+        with pytest.raises(InstructionError) as raised:
+            command.validate_arguments({**fixed, field: minimum - 1})
+        assert raised.value.code == "instruction.invalid_arguments"
+    maximum = {"ListBackpackPrincipals": 100, "BrowseProviderAccountDirectories": 500}.get(name)
+    if maximum:
+        command.validate_arguments({**fixed, "limit": maximum})
+        with pytest.raises(InstructionError) as raised:
+            command.validate_arguments({**fixed, "limit": maximum + 1})
+        assert raised.value.code == "instruction.invalid_arguments"
+
+
+@pytest.mark.parametrize("cursor", ["²", "１２", "-1", "1.0"])
+def test_invalid_position_cursors_report_an_instruction_error(cursor):
+    with pytest.raises(InstructionError, match="cursor") as raised:
+        routing.instruction_page(group="all", cursor=cursor, limit=1)
+    assert raised.value.code == "instruction.invalid_arguments"
+
+
 @pytest.mark.parametrize("name,legacy", [
     ("ListBackpackPrincipals", {"offset": 1}),
     ("QueryResourceCatalog", {"offset": 1}),

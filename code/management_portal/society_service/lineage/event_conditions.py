@@ -12,6 +12,7 @@ from typing import Any
 
 from . import program_observations as lineage_program_observations
 from .recurring_schedule import parse_utc
+from .values import json_values_equal
 
 
 def _scheduled_time_reached(value: object, *, now: datetime | None = None) -> bool:
@@ -44,17 +45,17 @@ def _state_condition_matches(
     if not existed:
         return False
     if operator == "equals":
-        return value == expected_value
+        return json_values_equal(value, expected_value)
     if operator == "not_equals":
-        return value != expected_value
+        return not json_values_equal(value, expected_value)
     numeric_types = (int, float)
     if (
         isinstance(value, bool)
         or isinstance(expected_value, bool)
         or not isinstance(value, numeric_types)
         or not isinstance(expected_value, numeric_types)
-        or not math.isfinite(float(value))
-        or not math.isfinite(float(expected_value))
+        or (isinstance(value, float) and not math.isfinite(value))
+        or (isinstance(expected_value, float) and not math.isfinite(expected_value))
     ):
         return False
     if operator == "greater_than":

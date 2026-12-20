@@ -30,6 +30,6 @@ DECLARATIONS = (
     _operation("GetPortalAccessControl", "读取管理页的账号控制及审计摘要或获授权的用户管理者。"),
     _operation("DiscoverProviderAccountDirectories", "查找指定 Provider 的本机订阅目录，沿用账号注册权限。", R("provider", description="需要查找订阅目录的 Provider 名称")),
     _operation("BrowseProviderAccountDirectories", "分页选择本机账号目录，沿用账号注册权限。",
-               P("path", description="要浏览的本机账号目录"), P("cursor", description="上一页返回的续读游标，首页省略"), P("limit", "integer", "本次最多返回的条目数"), paged=True),
+               P("path", description="要浏览的本机账号目录"), P("cursor", description="上一页返回的续读游标，首页省略"), P("limit", "integer", "本次最多返回的条目数", minimum=1, maximum=500), paged=True),
     _operation("GetKnowledgeTagsBinding", "读取知识标签资源及更新能力，沿用共享资源权限。"),
 )

@@ -14,7 +14,9 @@ def _payload(inv: Invocation, *names: str) -> dict[str, Any]:
 
 
 def get_shared_state(inv: Invocation) -> dict[str, Any]:
-    fields = [str(name) for name in inv.argument("fields") or [] if str(name or "").strip()]
+    fields = inv.argument("fields", [])
+    if any(not isinstance(name, str) or not name.strip() for name in fields):
+        raise invalid("fields 必须是非空字段名组成的数组")
     if fields and inv.argument("key") in (None, ""):
         raise invalid("fields 需要与 key 一起使用")
     result = domain().get_lineage_graph_state(inv.argument("lineage_id"), _payload(inv, "key"), inv.caller)

@@ -201,6 +201,9 @@ def test_a_shared_state_cell_can_be_read_with_only_some_of_its_fields(lineage):
     assert "value" not in ok("GetSharedState", {"lineage_id": lineage})
     whole = run("GetSharedState", {"lineage_id": lineage, "fields": ["members"]})
     assert whole.error["code"] == "instruction.invalid_arguments"
+    for fields in ([False], [None], [" "], ["members", 1]):
+        invalid = run("GetSharedState", {"lineage_id": lineage, "key": "guide", "fields": fields})
+        assert invalid.error["code"] == "instruction.invalid_arguments"
 
 
 def test_shared_state_compare_and_set_can_claim_an_unset_cell_with_null(lineage):
@@ -216,6 +219,27 @@ def test_shared_state_compare_and_set_can_claim_an_unset_cell_with_null(lineage)
     assert (cleared["previous_value"], cleared["value"], cleared["changed"]) == ("first", None, True)
     missing = run("UpdateSharedState", {"lineage_id": lineage, "key": "owner"}, key="missing")
     assert missing.error["code"] == "instruction.invalid_arguments"
+
+
+def test_shared_state_preserves_json_types_in_comparisons(lineage):
+    """布尔值与数字不能互相匹配，写入结果、到期时间和随后读取的值必须一致。"""
+    cell = {"lineage_id": lineage, "key": "typed"}
+    initial = {"flag": [True, {"n": 0}]}
+    wanted = {"flag": [1, {"n": 0}]}
+    saved = ok("UpdateSharedState", {**cell, "value": initial, "ttl_seconds": 3600}, key="typed-initial")
+    rejected = ok("UpdateSharedState", {**cell, "value": "other", "expected_value": wanted}, key="typed-guard")
+    assert rejected["matched"] is False and rejected["changed"] is False
+    assert rejected["value"]["flag"][0] is True
+    assert rejected["expires_at"] == saved["expires_at"]
+    removed = ok("DeleteSharedState", {**cell, "expected_value": {"flag": [True, {"n": False}]}}, key="typed-delete")
+    assert removed["matched"] is False and removed["deleted"] is False
+    changed = ok("UpdateSharedState", {**cell, "value": wanted, "expected_value": initial}, key="typed-write")
+    assert changed["changed"] is True and changed["matched"] is True
+    assert type(changed["value"]["flag"][0]) is int
+    assert type(ok("GetSharedState", cell)["value"]["flag"][0]) is int
+    same = ok("UpdateSharedState", {**cell, "value": {"flag": [1.0, {"n": 0}]}}, key="typed-number")
+    assert same["matched"] is True and same["changed"] is False
+    assert type(same["value"]["flag"][0]) is int
 
 
 def test_retired_fragment_write_leaves_definition_untouched(lineage):
