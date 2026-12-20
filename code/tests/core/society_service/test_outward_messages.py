@@ -420,7 +420,7 @@ def test_a_family_member_reaches_an_outside_resident_as_the_facade(delivery_resi
     # The Family speaks only where the member itself may send.
     monkeypatch.setattr(resident_access, "can_manage_resident",
                         lambda target, actor, operation="manage": operation == "read" or actor != member)
-    shared = run("DeliverMessage", {"resident_id": outsider, "message": _text("再发一条。")}, actor=member)
+    refused = run("DeliverMessage", {"resident_id": outsider, "message": _text("再发一条。")}, actor=member)
     assert refused.error["code"] == "instruction.forbidden"
     assert len(repository.read_messages(facade)) == 1
 

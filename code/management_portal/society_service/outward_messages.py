@@ -37,6 +37,7 @@ from dataclasses import replace
 from .family.message_facts import message_time
 from typing import Any, Mapping
 
+from management_common import feature_contributions
 from management_common.actor_identity import canonical_actor_id
 from management_common.async_questions import normalize_async_questions, question_message_parts
 from management_common.message_identity import derived_message_identity
@@ -195,7 +196,7 @@ def deliver_to_user(
     message_id: str,
     business_ref: str = "",
 ) -> dict[str, Any]:
-    """Send a user a message from a Resident, written in the Conversation it is sent from."""
+    """Deliver under the sender's User identity or the Resident's speaking identity."""
 
     sender_id = canonical_actor_id(sender)
     sender_kind = actor_principal(sender_id).kind
@@ -214,7 +215,9 @@ def deliver_to_user(
     if unsupported:
         raise ValueError("发给用户的消息只包含文字和资源引用：" + "、".join(unsupported))
     if sender_kind == "user":
-        from management_portal.features.chatroom.backend import create_chatroom
+        create_chatroom = feature_contributions.contribution("conversation.user_delivery")
+        if create_chatroom is None:
+            raise ValueError("当前站点未启用用户间消息投递")
         initial = {"message_id": message_id, "content_parts": parts}
         if business_ref:
             initial["business_ref"] = str(business_ref).strip()[:500]

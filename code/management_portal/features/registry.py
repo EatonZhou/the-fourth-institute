@@ -180,6 +180,10 @@ Hooks:
     ``handle_resident_terminal`` (same arguments) when it ends
     (``society_service/resident_conversation_event_relay.py``,
     ``society_service/runtime/backend_adapter.py``).
+``conversation.user_delivery``
+    Create a conversation for a User sending to another User. The callable
+    receives (actor, members, initial_message=...) and returns the created
+    conversation. The sender remains the authenticated User.
 ``conversation.forwarding``
     A module whose messages ForwardMessages forwards: an item naming its
     ``FORWARD_FIELD`` is read by ``forward_source(actor, object_id,

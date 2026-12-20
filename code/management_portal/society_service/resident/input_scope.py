@@ -63,10 +63,10 @@ def permits(resident_id: str, actor: str, message_id: str) -> bool:
 def permitted(scope: dict, actor: str, resident_id: str) -> bool:
     if not scope:
         return False
-    from . import access, record_domain
+    from . import access, lineage
     if scope["actor"] == actor and get_portal_access_store().is_active(actor):
         return True
-    if not access.resident_visible_to_actor(record_domain.find_resident(resident_id), actor):
+    if not access.resident_visible_to_actor(lineage.find(resident_id), actor):
         raise PermissionError("无权查看此 Resident 输入")
     return True
 
