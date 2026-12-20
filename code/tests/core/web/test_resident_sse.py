@@ -77,9 +77,11 @@ class PortalSseTest(unittest.TestCase):
                 _notification(2, "portal.resident.changed.resident_111111111111.runtime"),
                 _notification(3, "portal.resident.changed.resident_111111111111.identity"),
                 _notification(4, "portal.resident.changed.resident_222222222222.identity"),
+                _notification(5, "portal.resident.changed.resident_111111111111.runtime_settings"),
+                _notification(6, "portal.resident.changed.resident_222222222222.runtime_settings"),
             ], {"resident"})
         self.assertEqual(payload["resident_changes"], {
-            "resident_111111111111": ["identity", "runtime"],
+            "resident_111111111111": ["identity", "runtime", "runtime_settings"],
         })
 
     def test_change_payload_only_invalidates_visible_resident(self) -> None:

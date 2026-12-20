@@ -40,7 +40,7 @@ const service = window.PortalResidentService.createClient({api: {get: async () =
   }, dialogs: {inline: () => ({open: value => {config = value;}, close() {}, destroy() {}})}});
   const handle = controller.bind('r1'); await handle.mount({});
   assert.equal(config.application.items[0].status, 'unknown');
-  revision = 'r2'; events['portal:change']({detail: {resident_changes: {r1: ['runtime']}}}); await handle.load();
+  revision = 'r2'; events['portal:change']({detail: {resident_changes: {r1: ['runtime_settings']}}}); await handle.load();
   await assert.rejects(config.onSave({model: 'm2'}), /conflict/);
   assert.equal(writes[0].expected, 'r1', 'a background refresh must not authorize overwriting newer settings with an old draft');
   handle.close(); await handle.mount({}); await config.onSave({model: 'm2'});

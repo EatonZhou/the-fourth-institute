@@ -237,6 +237,23 @@ def test_control_queue_keeps_bounded_preview_but_chat_restores_full_message_body
     assert public['content_preview'] == queued['input_message']['content_parts'][1]['text']
 
 
+def test_relay_signals_only_committed_settings_without_broadcasting_contents(conversation_repository, tmp_path):
+    repository = conversation_repository(tmp_path)
+    sent = []
+    relay = ResidentConversationEventRelay(repository.state_store, SimpleNamespace(
+        publish=lambda subject, payload: sent.append((subject, payload)),
+    ))
+    repository.append_message(RESIDENT, _message('message-1', 'ordinary', '2026-09-14T00:00:00Z'))
+    repository.execution_settings_changed(RESIDENT, {"model": "new-model"})
+    for event in repository.events_after(RESIDENT, 0)["events"]:
+        relay._publish(event)
+    prefix = f"portal.resident.changed.{RESIDENT}."
+    assert [payload for subject, payload in sent if subject == prefix + "runtime_settings"] == [{"kind": "changed"}]
+    assert [payload["event"]["event_type"] for subject, payload in sent if subject == prefix + "conversation"] == [
+        "conversation.message.appended", "resident.runtime_settings.changed",
+    ]
+
+
 def test_relay_retries_failed_publish_without_skipping_events(conversation_repository, tmp_path):
     """事件中继发布失败重试且不跳过事件
 

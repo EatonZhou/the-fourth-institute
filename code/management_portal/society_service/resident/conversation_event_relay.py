@@ -201,6 +201,13 @@ class ResidentConversationEventRelay:
 
     def _publish(self, event: dict[str, Any]) -> None:
         resident_id = str(event["resident_id"])
+        # Family rows do not subscribe to each member's conversation. Signal
+        # the committed settings change without broadcasting its contents.
+        if event["event_type"] == resident_conversation_records.RUNTIME_SETTINGS_CHANGED:
+            self._publisher.publish(
+                notification_subject("resident", resident_id, scope="runtime_settings"),
+                {"kind": "changed"},
+            )
         self._publisher.publish(
             notification_subject("resident", resident_id, scope="conversation"),
             {

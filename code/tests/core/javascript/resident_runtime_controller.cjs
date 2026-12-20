@@ -10,11 +10,11 @@ const dialogs={inline:options=>({open:config=>runtime={args:[config.runtime_sett
 const ctrl=window.PortalResidentRuntimeController.create({service,dialogs});
 async function runtimeSubmissionRegressions() {
   const cases = [
-    {name: 'runtime refresh keeps restart usable', event: {resident_changes: {a: ['runtime']}}},
+    {name: 'runtime refresh keeps restart usable', event: {resident_changes: {a: ['runtime_settings']}}},
     {name: 'snapshot refresh keeps restart usable', event: {snapshot_required: true}},
     {name: 'identity notification with unchanged route keeps restart usable', event: {resident_changes: {a: ['identity']}}},
     {name: 'refresh during validation keeps restart usable', duringRead: true},
-    {name: 'runtime refresh keeps settings usable', kind: 'settings', event: {resident_changes: {a: ['runtime']}}},
+    {name: 'runtime refresh keeps settings usable', kind: 'settings', event: {resident_changes: {a: ['runtime_settings']}}},
     {name: 'changed execution account rejects restart', change: d => {d.execution_account.account_id = 'other';}, rejected: true},
     {name: 'changed provider binding rejects restart', change: d => {d.provider_session.account_id = 'other';}, rejected: true},
     {name: 'changed Backend rejects restart', change: d => {d.resident.backend = 'claude';}, rejected: true},
@@ -68,7 +68,7 @@ async function runtimeSubmissionRegressions() {
       if (scenario.identityChanged) emit('portal:identity-changed');
       if (scenario.close) dialogOptions.onClose();
       if (scenario.migration) observer({restart: {status: 'accepted'}});
-      if (scenario.duringRead) readHook = () => emit('portal:change', {resident_changes: {a: ['runtime']}});
+      if (scenario.duringRead) readHook = () => emit('portal:change', {resident_changes: {a: ['runtime_settings']}});
       if (scenario.identityDuringRead) readHook = () => emit('portal:identity-changed');
       if (scenario.readFailure) readHook = () => {throw new Error('projection unavailable');};
       const values = scenario.kind === 'settings' ? {model: 'm2'} : {target_provider: 'codex', target_account: 'codex_three'};
@@ -291,7 +291,8 @@ await splitSettingsTargetRegressions();
 
 async function splitSettingsTargetRegressions() {
   const calls = [];
-  const w = {addEventListener() {}, PortalI18n: {t: value => value},
+  const events = {};
+  const w = {addEventListener(name, handle) {events[name] = handle;}, PortalI18n: {t: value => value},
     PortalUIPrimitives: {randomUUID: () => 'split-write'}};
   vm.runInNewContext(fs.readFileSync(process.env.RUNTIME_CONTROLLER_SOURCE || src, 'utf8'), {window: w});
   let router = 'resident_router', readOnly = false, revision = 'runtime-rev1';
@@ -320,6 +321,15 @@ async function splitSettingsTargetRegressions() {
   await save({model: 'm2'});
   assert.deepEqual(calls[0], ['catalog', 'resident_router']);
   assert.deepEqual(calls[1], ['write', 'resident_router', {model: 'm2'}, 'split-write', 'runtime-rev1']);
+  const reads = calls.length;
+  events['portal:change']({detail: {resident_changes: {
+    resident_facade: ['runtime'], resident_router: ['runtime'], resident_other: ['runtime_settings'],
+  }}});
+  await facade.load();
+  assert.equal(calls.length, reads, 'the facade ignores work updates and unrelated settings');
+  events['portal:change']({detail: {resident_changes: {resident_router: ['runtime_settings']}}});
+  await facade.load();
+  assert.deepEqual(calls.slice(reads), [['catalog', 'resident_router']], 'the facade follows its Router settings');
   router = 'resident_new_router';
   await assert.rejects(() => save({model: 'm3'}), /变更/);
   assert.equal(calls.filter(([kind]) => kind === 'write').length, 1);

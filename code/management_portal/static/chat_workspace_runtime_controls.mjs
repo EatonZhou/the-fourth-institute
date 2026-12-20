@@ -28,8 +28,9 @@ export default (() => {
       const catalog = view.catalog || { runtime_capabilities: view.detail?.backend_capabilities?.runtime_capabilities };
       const text = residentRuntimeStatusText(view.settings, catalog);
       const label = button.querySelector(".composerRuntimeLabel");
-      if (label) label.textContent = text;
-      button.title = window.PortalI18n.text`切换模型与运行设置：${text}`;
+      if (label && label.textContent !== text) label.textContent = text;
+      const title = window.PortalI18n.text`切换模型与运行设置：${text}`;
+      if (button.title !== title) button.title = title;
     };
 
     // The binding goes as soon as the contract names another Resident

@@ -117,7 +117,9 @@
       const d = event.detail || {};
       for (const [id, entry] of entries) {
         const scopes = [...(d.resident_changes?.[id] || []), ...(d.resident_changes?.[entry.runtimeSettingsResidentId] || [])];
-        if (d.snapshot_required || scopes.some(s => ["runtime", "identity", "session_restart"].includes(s))) invalidate(id);
+        // "runtime" also covers ordinary work and queue transitions. Settings
+        // have their own committed change signal, including for a facade's Router.
+        if (d.snapshot_required || scopes.some(s => ["runtime_settings", "identity", "session_restart"].includes(s))) invalidate(id);
       }
     };
     window.addEventListener("portal:change", onChange);

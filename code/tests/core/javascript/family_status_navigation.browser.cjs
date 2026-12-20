@@ -19,7 +19,8 @@ async function fixture(browser) {
   const styles = [...PORTAL_COMPONENTS_STYLES, 'portal_design_system', 'portal_themes'];
   // Family status watches account quota through the page's refresh coordinator.
   const scripts = ['portal_state.js', 'portal_text.js', 'portal_translations.js', 'portal_i18n.js', 'portal_ui_primitives.js',
-    'portal_ui.js', 'portal_overlay.js', 'resident_protocol.js', 'portal_refresh_coordinator.js', 'chat_workspace_family_status.mjs'];
+    'portal_ui.js', 'portal_overlay.js', 'resident_protocol.js', 'portal_refresh_coordinator.js',
+    'portal_resident_runtime_controller.js', 'chat_workspace_family_status.mjs'];
   const documentHtml = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
     ${styles.map(name => `<link rel="stylesheet" href="/static/${name}.css">`).join('')}
     <script>window.__PORTAL_LANGUAGE__ = 'zh-CN';</script>
@@ -47,12 +48,21 @@ async function fixture(browser) {
       {resident_id: resident, title: 'ISCA · cmodel4 数值版', role: 'member'},
       {resident_id: 'resident_333333333333', title: '另一位工作中的成员', role: 'member'},
     ]};
-    window.PortalResidentService = {projection: async () => ({family_facade: family})};
-    window.PortalResidentRuntimeController = {bind: () => ({
-      state: () => ({}),
-      load: async () => ({detail: {resident: {backend: 'codex'}}, settings: {}}),
-      destroy() {}, close() {},
-    })};
+    window.reads = [];
+    window.PortalResidentService = {
+      projection: async ({residentId}) => residentId === 'facade' ? {family_facade: family}
+        : {resident: {backend: 'codex'}, chat_workspace: {actions: {runtime_settings: {}}}},
+      runtimeSettings: async id => {
+        reads.push(id);
+        if (window.pending && id === resident) await pending;
+        return {runtime_settings_access: 'available', runtime_settings_revision: 'r' + reads.length,
+          runtime_settings_resident_id: id, settings: {model: window.model || 'model-one', reasoning_effort: 'high'}};
+      },
+      runtimeCatalog: async () => ({}),
+    };
+    window.change = scope => dispatchEvent(new CustomEvent('portal:change', {
+      detail: {resident_changes: {[resident]: [scope]}},
+    }));
     const snapshot = count => ({state: {work_state: 'running', queued_count: count, execution_gate: {state: 'open'}}, messages: []});
     window.PortalResidentProtocol = {...PortalResidentProtocol, acquireStates: (ids, listener) => {
       for (const id of ids) listeners.set(id, ({snapshot}) => listener({replace:false, changedResidentIds:[id], states:{[id]:snapshot.state}}));
@@ -85,6 +95,23 @@ async function fixture(browser) {
           assert.deepEqual(await page.locator('.familyStatusPanel [role="alert"]').allTextContents(), []);
           await link.waitFor({state: 'visible'});
           await page.waitForFunction(() => listeners.size === 2 && document.querySelector('.familyStatusPanel')?.getAttribute('aria-busy') === 'false');
+          if (mode !== 'keyboard') {
+            const summary = page.locator(`[data-family-status-row="${resident}"] .familyStatusRuntime`);
+            await summary.getByText('model-one', {exact: false}).waitFor();
+            const before = await page.evaluate(() => reads.length);
+            await page.evaluate(() => {
+              window.pending = new Promise(resolve => { window.resume = resolve; });
+              for (let i = 0; i < 20; i++) { update(i); change('runtime'); }
+            });
+            assert.equal(await page.evaluate(() => reads.length), before);
+            assert.match(await summary.innerText(), /model-one/);
+            await page.evaluate(() => change('runtime_settings'));
+            await page.waitForFunction(() => document.querySelector('.familyStatusPanel').getAttribute('aria-busy') === 'true');
+            assert.match(await summary.innerText(), /model-one/, 'background refresh retains the last model');
+            await page.evaluate(() => { window.model = 'model-two'; change('runtime'); resume(); });
+            await summary.getByText('model-two', {exact: false}).waitFor();
+            assert.deepEqual(await page.evaluate(n => reads.slice(n), before), [resident]);
+          }
           // Expanded details must keep their owning row when an adjacent
           // member's details are inserted or removed.
           if (mode === 'pointer') {
