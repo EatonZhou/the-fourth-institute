@@ -149,7 +149,7 @@ def install_mutation_provider(service: "ResourceService", *, unregister_workspac
             if society().hidden_private_ids(actor, [record]):
                 raise KeyError(resource_id)
             if resource_id not in permission_system.permitted_ids(actor, "UnregisterResource", "resource_id", [resource_id]):
-                raise PermissionError("Workspace unregistration requires @admin")
+                raise PermissionError("Workspace unregistration requires @full")
 
         options = {"preserve_files": True} if preserve_files else {}
         return unregister_workspace(resource_id, actor=actor, authorize=authorize, **options)

@@ -34,7 +34,7 @@ def can_manage_resident(record: dict[str, Any], actor: str, *, operation: str = 
 
 def personal_access_reaches(record, actor, operation):
     resource_id = str(record.get("resident_id") or "")
-    action = "GetResident" if operation == "read" else "@admin" if operation == "manage" else operation
+    action = "GetResident" if operation == "read" else "@full" if operation == "manage" else operation
     if record.get("personal_owner_id") and not personal_ama.acts_for(actor, record.get("personal_owner_id")) and operation in {"read", "manage"}:
         from .access_scope import action_for
         action = action_for(resource_id, action)

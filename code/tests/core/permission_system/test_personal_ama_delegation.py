@@ -20,7 +20,7 @@ from management_portal.permission_system.engine.store import new_entry_id
 
 
 
-@pytest.mark.parametrize("a,can_write", [("@viewer", False), ("@contributor", True)])
+@pytest.mark.parametrize("a,can_write", [("@read", False), ("@write", True)])
 def test_owner_loan_requires_enabled_scheme_and_is_exact_and_action_limited(world, monkeypatch, a, can_write):
     targets = {AMA: "owner", OTHER_AMA: "owner", LINEAGE: "owner", WORKSPACE: "owner"}
     assert personal_ama.hidden(CALLER, targets) == set(targets)
@@ -29,8 +29,8 @@ def test_owner_loan_requires_enabled_scheme_and_is_exact_and_action_limited(worl
     assert personal_ama.hidden(CALLER, targets) == set(targets) - {AMA}
     assert personal_ama.reaches(CALLER, "owner", AMA, action="GetResident")
     assert personal_ama.reaches(CALLER, "owner", AMA, action="GetConversation")
-    assert personal_ama.reaches(CALLER, "owner", AMA, action="@contributor") is can_write
-    assert not personal_ama.reaches(CALLER, "owner", AMA, action="@admin")
+    assert personal_ama.reaches(CALLER, "owner", AMA, action="@write") is can_write
+    assert not personal_ama.reaches(CALLER, "owner", AMA, action="@full")
     assert not personal_ama.reaches(CALLER, "owner")
     assert not personal_ama.reaches(OTHER_CALLER, "owner", AMA)
     assert not personal_ama.reaches(CALLER, "stranger", AMA)
@@ -42,22 +42,22 @@ def test_parent_loan_cannot_open_children_even_in_one_batch(world):
     targets = {LINEAGE: "owner", AMA: "owner", OTHER_AMA: "owner", WORKSPACE: "owner"}
     assert personal_ama.hidden(CALLER, targets) == {AMA, OTHER_AMA, WORKSPACE}
     # PAR normally inherits the parent's loan, but the personal boundary requires the exact child.
-    assert world.holds(CALLER, "@viewer", AMA)
+    assert world.holds(CALLER, "@read", AMA)
     assert not personal_ama.reaches(CALLER, "owner", AMA)
 
 
 def test_persistent_admin_and_nonowner_loans_do_not_open_private_resource(world):
-    world.grant(CALLER, AMA, "@admin")
-    world.grant("admin", AMA, "@admin")
+    world.grant(CALLER, AMA, "@full")
+    world.grant("admin", AMA, "@full")
     assert not personal_ama.reaches(CALLER, "owner", AMA)
     lend(world, issuer="admin")
     assert not personal_ama.reaches(CALLER, "owner", AMA)
     with pytest.raises(temporary.LoanRefused):
         lend(world, issuer="stranger")
-    lend(world, a="@contributor")
+    lend(world, a="@write")
     assert personal_ama.reaches(CALLER, "owner", AMA)
     lend(world, issuer=CALLER, recipient=OTHER_CALLER)
-    assert world.holds(OTHER_CALLER, "@viewer", AMA)
+    assert world.holds(OTHER_CALLER, "@read", AMA)
     assert not personal_ama.reaches(OTHER_CALLER, "owner", AMA)
 
 
@@ -93,19 +93,19 @@ def test_input_end_revokes_message_loan_in_the_same_transaction(world):
 
 
 def test_recipient_denies_still_apply_and_only_requested_action_is_lent(world):
-    lend(world, a="@contributor")
-    assert personal_ama.reaches(CALLER, "owner", AMA, action="@contributor")
-    denied = world.deny(CALLER, LINEAGE, "@contributor")
-    assert not personal_ama.reaches(CALLER, "owner", AMA, action="@contributor")
+    lend(world, a="@write")
+    assert personal_ama.reaches(CALLER, "owner", AMA, action="@write")
+    denied = world.deny(CALLER, LINEAGE, "@write")
+    assert not personal_ama.reaches(CALLER, "owner", AMA, action="@write")
     assert not personal_ama.reaches(CALLER, "owner", AMA)
     with world.store.transaction() as connection:
         world.store.delete(connection, where="entry_id=%s", parameters=(denied.entry_id,))
     # A read-only loan cannot piggyback on an unrelated permanent admin grant.
     temporary.revoke(world.store, temporary.listing(world.store, CALLER)[0]["credential_id"], actor=CALLER)
     lend(world)
-    world.grant(CALLER, AMA, "@admin")
+    world.grant(CALLER, AMA, "@full")
     assert personal_ama.reaches(CALLER, "owner", AMA)
-    assert not personal_ama.reaches(CALLER, "owner", AMA, action="@admin")
+    assert not personal_ama.reaches(CALLER, "owner", AMA, action="@full")
 
 
 def test_owner_and_recipient_ama_follow_existing_same_party_contract(world):
@@ -122,9 +122,9 @@ def test_group_addressed_temporary_entry_cannot_open_ama(world):
     _scheme, engine, _instance = world.implementation.current()
     path, _grants, _paths = engine.grants(CALLER)
     with engine.store.transaction() as connection:
-        engine.store.add(connection, [Entry(new_entry_id(), PERMIT, path[0], "@viewer", AMA,
+        engine.store.add(connection, [Entry(new_entry_id(), PERMIT, path[0], "@read", AMA,
                                           issued_by="owner", issued_at=engine.clock(), expires_at=engine.clock()+120)])
-    assert world.holds(CALLER, "@viewer", AMA)
+    assert world.holds(CALLER, "@read", AMA)
     assert not personal_ama.reaches(CALLER, "owner", AMA)
 
 

@@ -121,24 +121,19 @@ def test_authorized_scheme_edit_and_version_conflict(off):
     assert "team_copy" not in {item["scheme_id"] for item in call("ListPermissionSchemes")["schemes"]}
 
 
-def test_changing_rules_regenerates_the_instance_and_reports_the_lost_edits(off):
-    """修改规则即重新生成实例，预览 报告增删与将丢失的手工修改
-
-    删掉“全员可管理公共内容”规则后，预览 列出将删除的表项，以及手工加的、删掉的和停用的表项（重新生成时丢失），实例不变；
-    保存后实例按新规则生成：手工修改都不在了，临时凭证保留。只改标题不重新生成，手工修改保留。
-    """
+def test_changing_rules_preserves_instance_edits(off):
     call("CreatePermissionScheme", scheme_id="team", rules=rules())
-    call("CreatePermissionEntry", scheme_id="team", p="carol", a="@viewer", r="personal_space:alice")
-    fixed = call("ListPermissionEntries", scheme_id="team", p="@members", a="@admin", r="@projects")["entries"]
+    call("CreatePermissionEntry", scheme_id="team", p="carol", a="@read", r="personal_space:alice")
+    fixed = call("ListPermissionEntries", scheme_id="team", p="@principals", a="@read", r="@infrastructure")["entries"]
     call("DeletePermissionEntry", scheme_id="team", entry_ids=[fixed[0]["entry_id"]])
     [own] = call("ListPermissionEntries", scheme_id="team", p=PROJECT, r=PROJECT)["entries"]
     call("UpdatePermissionEntry", scheme_id="team", entry_id=own["entry_id"], expected_version=1, disabled=True)
     store = off.schemes.store.scoped("team")
     with store.transaction() as connection:
-        store.add(connection, [Entry(new_entry_id(), PERMIT, "carol", "@viewer", LINEAGE, expires_at=4102444800.0)])
+        store.add(connection, [Entry(new_entry_id(), PERMIT, "carol", "@read", LINEAGE, expires_at=4102444800.0)])
 
     retitled = call("UpdatePermissionScheme", scheme_id="team", rules=rules(title="团队"), expected_version=1)
-    assert retitled["regenerated"] is None and ("permit", "carol", "@viewer", "personal_space:alice") in contents("team")
+    assert retitled["regenerated"] is None and ("permit", "carol", "@read", "personal_space:alice") in contents("team")
 
     changed = rules(title="团队")
     del changed["entries"][position(changed, "everyone_manages_public")]
@@ -146,17 +141,17 @@ def test_changing_rules_regenerates_the_instance_and_reports_the_lost_edits(off)
     report = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=changed)
     assert report["valid"] is True and report["regenerates"] is True and contents("team") == before
     diff = report["diff"]
-    assert {"effect": "permit", "p": "@principals", "a": "@admin", "r": "@public", "disabled": False} in diff["removed"]["items"]
+    assert {"effect": "permit", "p": "@principals", "a": "@full", "r": "@public", "disabled": False} in diff["removed"]["items"]
     lost = {(item["kind"], item["entry"]["p"], item["entry"]["r"]) for item in diff["lost_edits"]["items"]}
-    assert lost == {("added", "carol", "personal_space:alice"), ("deleted", "@members", "@projects"), ("disabled", PROJECT, PROJECT)}
+    assert not lost
 
     saved = call("UpdatePermissionScheme", scheme_id="team", rules=changed, expected_version=2)
     assert saved["version"] == 3 and saved["regenerated"]["entries"] > 0
     after = contents("team")
-    assert ("permit", "carol", "@viewer", "personal_space:alice") not in after
-    assert ("permit", "@principals", "@admin", "@public") not in after
-    assert ("permit", "@members", "@admin", "@projects") in after
-    assert call("ListPermissionEntries", scheme_id="team", p=PROJECT, r=PROJECT)["entries"][0]["disabled"] is False
+    assert ("permit", "carol", "@read", "personal_space:alice") in after
+    assert ("permit", "@principals", "@full", "@public") not in after
+    assert ("permit", "@principals", "@read", "@infrastructure") not in after
+    assert call("ListPermissionEntries", scheme_id="team", p=PROJECT, r=PROJECT)["entries"][0]["disabled"] is True
     assert call("ListPermissionEntries", scheme_id="team", temporary=True, **EVERYTHING)["total"] == 1
     assert call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=changed)["regenerates"] is False
 
@@ -882,7 +877,7 @@ def test_new_project_admin_snapshot_and_explicit_members(off):
         assert {p for effect, p, a, r in actual if r == project and p != project} == expected
 
 
-def test_action_tree_transition_preserves_named_grants_and_snapshot(off):
+def test_rule_edit_preserves_named_grants_and_snapshot(off):
     import json
     old = rules(new_project_admins=True)
     old["entries"] = [e for e in old["entries"] if e["id"] not in ("project_creator", "members")]
@@ -892,34 +887,34 @@ def test_action_tree_transition_preserves_named_grants_and_snapshot(off):
 
     call("CreatePermissionScheme", scheme_id="team", rules=old, objects=people)
     call("ActivatePermissionScheme", scheme_id="team", objects=people)
-    for who, action in (("carol", "@admin"), ("alice", "@viewer")):
+    for who, action in (("carol", "@full"), ("alice", "@read")):
         call("CreatePermissionEntry", scheme_id="team", p=who, a=action, r="Demo", effect="permit")
-    mapping = {"@admin": "@full", "@viewer": "@read", "@contributor": "@write",
-               "@message": "@communicate", "@use_device": "@use", "@use_backend": "@use",
-               "@portal_admins": "@operators"}
-    data = json.dumps(old)
-    for src, dst in mapping.items():
-        data = data.replace(json.dumps(src), json.dumps(dst))
-    new = json.loads(data)
-    new["trees"]["A"]["nodes"] = [
-        {"id": "@actions", "title": "Actions"},
-        *[{"id": key, "title": key[1:], "parent": parent} for key, parent in (
-            ("@free", "@actions"), ("@full", "@actions"), ("@manage", "@full"),
-            ("@write", "@full"), ("@read", "@write"), ("@communicate", "@full"), ("@use", "@full"))]]
-    call("CreatePermissionScheme", scheme_id="next", source_scheme_id="team", title="Next", objects=people)
-    copied = call("GetPermissionScheme", scheme_id="next")
-    new["scheme_id"] = "next"
-    args = dict(scheme_id="next", rules=new, objects=people, source_digest=copied["source"]["current_digest"])
+    new = copy.deepcopy(old)
+    new["trees"]["R"]["nodes"].append({"id": "@extra", "title": "Other", "parent": "@portal"})
+    args = dict(scheme_id="team", rules=new, objects=people)
     preview = call("GetPermissionSchemeUpdatePreview", **args)
     assert preview["valid"] and not preview["unrestored"], preview.get("errors")
     call("UpdatePermissionScheme", expected_version=1, **args)
-    call("ActivatePermissionScheme", scheme_id="next", objects=people)
-    assert {("permit", "carol", "@full", "Demo"), ("permit", "alice", "@read", "Demo")} <= contents("next")
-    assert off.allows_roles("carol", [("@admin", "Demo"), ("@viewer", "Demo")])
-    a = off.current()[0].trees["A"]
-    assert a.path("@read") == ("@actions", "@full", "@write", "@read")
-    assert all("@write" not in a.path(k) for k in ("@use", "@manage", "@communicate"))
+    assert {("permit", "carol", "@full", "Demo"), ("permit", "alice", "@read", "Demo")} <= contents("team")
+    result = call("CheckPermission", principal_id="carol", a="@read", resource_id="Demo")
+    row = result["requests"][0]
+    assert result["allowed"] and row["permit"]["a"] == "@full"
+    assert row["p_path"][-1] == "carol" and row["r_path"][-1] == "Demo"
+    assert row["a_path"] == ["@actions", "@full", "@write", "@read"]
+    assert not call("CheckPermission", principal_id="alice", a="@write", resource_id="Demo")["allowed"]
     with off.current()[2].store.transaction() as connection:
         permission_system.register_project_permissions(
             {"resource_id": "Next", "created_by": "carol"}, None, connection=connection)
-    assert {("permit", u, "@full", "Next") for u in ("alice", "carol")} <= contents("next")
+    assert {("permit", u, "@full", "Next") for u in ("alice", "carol")} <= contents("team")
+
+
+def test_dangling_manual_grant_blocks_rule_change(off):
+    initial = rules()
+    initial["trees"]["R"]["nodes"].append({"id": "@extra", "title": "Other", "parent": "@portal"})
+    call("CreatePermissionScheme", scheme_id="team", rules=initial)
+    call("CreatePermissionEntry", scheme_id="team", p="carol", a="@read", r="@extra")
+    before = contents("team")
+    preview = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=rules())
+    assert preview["diff"]["lost_edits"]["total"] == 1
+    assert refused("UpdatePermissionScheme", scheme_id="team", expected_version=1, rules=rules()).code == "instruction.conflict"
+    assert contents("team") == before and call("GetPermissionScheme", scheme_id="team")["version"] == 1

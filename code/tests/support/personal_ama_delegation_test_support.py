@@ -45,10 +45,10 @@ def world(permissions, monkeypatch):
         *(Fact("resident", p, {"project": "Team"}) for p in (CALLER, OTHER_CALLER, OWNER_AMA, RECIPIENT_AMA)),
     )
     # The test controls grants independently of how a deployed scheme places AMA objects.
-    permissions.grant("owner", LINEAGE, "@admin")
+    permissions.grant("owner", LINEAGE, "@full")
     return permissions
 
 
-def lend(world, *, resource=AMA, a="@viewer", issuer="owner", recipient=CALLER, **kwargs):
+def lend(world, *, resource=AMA, a="@read", issuer="owner", recipient=CALLER, **kwargs):
     scheme, engine, _instance = world.implementation.current()
     return temporary.issue(engine, scheme, issuer=issuer, recipient=recipient, a=a, resource=resource, **kwargs)

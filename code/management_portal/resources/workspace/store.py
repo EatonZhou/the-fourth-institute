@@ -53,7 +53,7 @@ def registrant_fields(actor: object) -> tuple[str, str]:
     """Who registered a Workspace: the User or Resident ``actor`` names, and the owner a personal AMA's Resident stands for.
 
     Portal services and scripts are not registrants: a Workspace Portal creates
-    for a Resident, Lineage or Project gives no one @admin by being created.
+    for a Resident, Lineage or Project gives no one @full by being created.
     """
     from management_portal.permission_system.facts import principal_id
 
@@ -61,7 +61,7 @@ def registrant_fields(actor: object) -> tuple[str, str]:
 
     creator = principal_id(actor)
     # A resource ID other than a Resident's (a Lineage running a handoff) names
-    # no person, though it parses as a user name; it would give its members @admin.
+    # no person, though it parses as a user name; it would give its members @full.
     if not creator or (re.fullmatch(r"[a-z]+_[0-9a-f]{12}", creator) and not creator.startswith("resident_")):
         return "", ""
     owner = ""
@@ -240,7 +240,7 @@ class WorkspaceStore:
         registered = self._record_registrant(connection, workspace_id, registrant)
         refresh_directory_dependency(connection, workspace_id, registration_paths=registration_paths)
         if registered:
-            # The Workspace and its registrant's @admin enter the permission
+            # The Workspace and its registrant's @full enter the permission
             # instance with the registration (relation rule "Workspace 登记人").
             # Portal-made Workspaces keep their place through their owner.
             from management_portal import permission_system

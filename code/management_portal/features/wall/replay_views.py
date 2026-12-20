@@ -21,7 +21,7 @@ def view(name, receipt, actor, args):
         from management_portal import permission_system
         from management_portal.resources import semantic_search_jobs as jobs
         search_id = receipt["search_id"]
-        if not permission_system.allows_roles(actor, [("@viewer", search_id)]):
+        if not permission_system.allows_roles(actor, [("@read", search_id)]):
             raise PermissionError("没有读取该搜索的权限")
         job = jobs.search_by_id("wall", search_id)
         if not job or job.get("project") != project:

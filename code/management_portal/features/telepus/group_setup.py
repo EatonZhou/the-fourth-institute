@@ -120,7 +120,7 @@ def configure(instance, state, body, actor):
         return isa_client.call(actor, method, fields, key='telepus:' + digest(scope, purpose))
     if not room:
         room = create('CreateChatroom', dict(title=('Telegram · ' + verified['title'])[:80]), 'room')['chatroom']['chatroom_id']
-    if not permission_system.allows_roles(actor, [('@admin', room)]):
+    if not permission_system.allows_roles(actor, [('@full', room)]):
         raise SetupError('需要专用聊天室的管理权限')
     isa_client.call(actor, 'GetChatroom', dict(chatroom_id=room))
     bridge = body.get('bridge') or old.get('bridge') or (group.get('bridge') if chat in ids else '')
@@ -131,7 +131,7 @@ def configure(instance, state, body, actor):
     if not bridge:
         bridge = create('CreateResident', dict(lineage_id=lineage, title='Telegram · ' + key,
                         settings=dict(allow_subagents=False, allow_request_permission=False)), 'bridge')['resident_id']
-    if not permission_system.allows_roles(actor, [('@admin', bridge)]):
+    if not permission_system.allows_roles(actor, [('@full', bridge)]):
         raise SetupError('需要桥接成员的管理权限')
     isa_client.call(actor, 'GetResident', dict(resident_id=bridge))
     duty = body.get('resident', '')
@@ -148,7 +148,7 @@ def configure(instance, state, body, actor):
     if duty:
         if any(k != key and p.get('resident') == duty for k, p in policies.items()):
             raise SetupError('请为不同群选择独立的值守成员')
-        if duty == bridge or not permission_system.allows_roles(actor, [('@contributor', duty)]):
+        if duty == bridge or not permission_system.allows_roles(actor, [('@write', duty)]):
             raise SetupError('请选择有权配置的独立值守成员')
         record = isa_client.call(actor, 'GetResident', dict(resident_id=duty))['resident']
         name = str(body.get('name') or record.get('title') or '群聊值守').strip()

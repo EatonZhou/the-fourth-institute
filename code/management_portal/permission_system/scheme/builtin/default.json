@@ -1,80 +1,8 @@
 {
-  "schema": "tfi.permission-scheme",
-  "scheme_id": "default",
-  "title": "默认方案",
-  "description": "Portal 的分级权限规则（decision_600ae27b0538）：树按 Portal 对象的自然归属分层，User 按分类（Portal 管理员、一般用户、实习用户）放在 P 树对应节点下，Portal 管理员与全员可读写在“共享”节点上，一般用户管理全部 Project，个人空间天然私有，个人 AMA 放在所有者的个人空间下，其中的 Resident 由引擎按所有者判定；受保护指令按参数要求 A 树节点：查看 @viewer、协作 @contributor、管理 @admin，给 Resident 发消息 @message，使用设备 @use_device，或使用 AI 接入 @use_backend；每个 AI 接入由登记人和 Portal 管理员管理，使用范围内的主体可以使用。",
-  "mailbox_todo_actions": {
-    "RegisterResource": "@free",
-    "SearchResources": "@admin",
-    "ReadResource": "@admin",
-    "ResolveResource": "@admin",
-    "UpdateResource": "@admin",
-    "UnregisterResource": "@admin"
-  },
+  "title": "默认权限方案",
   "trees": {
-    "P": {
-      "root": "@principals",
-      "default_parent": "@users",
-      "nodes": [
-        {
-          "id": "@principals",
-          "title": "全部主体"
-        },
-        {
-          "id": "@users",
-          "parent": "@principals",
-          "title": "User"
-        },
-        {
-          "id": "@portal_admins",
-          "parent": "@users",
-          "title": "Portal 管理员",
-          "user_category": "portal_admin"
-        },
-        {
-          "id": "@members",
-          "parent": "@users",
-          "title": "一般用户",
-          "user_category": "member"
-        },
-        {
-          "id": "@interns",
-          "parent": "@users",
-          "title": "实习用户",
-          "user_category": "intern"
-        },
-        {
-          "id": "@residents",
-          "parent": "@principals",
-          "title": "Resident"
-        },
-        {
-          "id": "@project_residents",
-          "parent": "@residents",
-          "title": "每个 Project",
-          "each": "project"
-        },
-        {
-          "id": "@lineage_residents",
-          "parent": "@project_residents",
-          "title": "每个 Lineage",
-          "each": "lineage",
-          "under": "project",
-          "otherwise": "@residents"
-        },
-        {
-          "id": "@resident",
-          "parent": "@lineage_residents",
-          "title": "每个 Resident",
-          "each": "resident",
-          "under": "lineage",
-          "otherwise": "@residents"
-        }
-      ]
-    },
     "A": {
       "root": "@actions",
-      "default_parent": "@admin",
       "nodes": [
         {
           "id": "@actions",
@@ -82,129 +10,190 @@
         },
         {
           "id": "@free",
-          "parent": "@actions",
-          "title": "免检"
+          "title": "基础放行",
+          "parent": "@actions"
         },
         {
-          "id": "@admin",
-          "parent": "@actions",
-          "title": "管理（admin）"
+          "id": "@full",
+          "title": "完整权限",
+          "parent": "@actions"
         },
         {
-          "id": "@contributor",
-          "parent": "@admin",
-          "title": "协作（contributor）"
+          "id": "@manage",
+          "title": "管理与配置",
+          "parent": "@full"
         },
         {
-          "id": "@viewer",
-          "parent": "@contributor",
-          "title": "查看（viewer）"
+          "id": "@write",
+          "title": "写入",
+          "parent": "@full"
         },
         {
-          "id": "@message",
-          "parent": "@contributor",
-          "title": "给 Resident 发消息"
+          "id": "@read",
+          "title": "读取",
+          "parent": "@write"
         },
         {
-          "id": "@use_device",
-          "parent": "@contributor",
-          "title": "使用设备"
+          "id": "@use",
+          "title": "使用与执行",
+          "parent": "@full"
         },
         {
-          "id": "@use_backend",
-          "parent": "@contributor",
-          "title": "使用 AI 接入"
+          "id": "@communicate",
+          "title": "通信",
+          "parent": "@full"
         }
-      ]
+      ],
+      "default_parent": "@full"
+    },
+    "P": {
+      "root": "@principals",
+      "nodes": [
+        {
+          "id": "@principals",
+          "title": "全部主体"
+        },
+        {
+          "id": "@users",
+          "title": "User",
+          "parent": "@principals"
+        },
+        {
+          "id": "@operators",
+          "title": "平台管理人员",
+          "parent": "@users",
+          "user_category": "portal_admin"
+        },
+        {
+          "id": "@members",
+          "title": "一般用户",
+          "parent": "@users",
+          "user_category": "member"
+        },
+        {
+          "id": "@interns",
+          "title": "实习用户",
+          "parent": "@users",
+          "user_category": "intern"
+        },
+        {
+          "id": "@residents",
+          "title": "Resident",
+          "parent": "@principals"
+        },
+        {
+          "id": "@project_residents",
+          "each": "project",
+          "title": "每个 Project",
+          "parent": "@residents"
+        },
+        {
+          "id": "@lineage_residents",
+          "each": "lineage",
+          "title": "每个 Lineage",
+          "under": "project",
+          "parent": "@project_residents",
+          "otherwise": "@residents"
+        },
+        {
+          "id": "@resident",
+          "each": "resident",
+          "title": "每个 Resident",
+          "under": "lineage",
+          "parent": "@lineage_residents",
+          "otherwise": "@residents"
+        }
+      ],
+      "default_parent": "@users"
     },
     "R": {
       "root": "@portal",
-      "default_parent": "@shared",
       "nodes": [
         {
           "id": "@portal",
           "title": "Portal"
         },
         {
+          "id": "@directory",
+          "title": "独立资源目录",
+          "parent": "@infrastructure"
+        },
+        {
           "id": "@shared",
-          "parent": "@portal",
-          "title": "共享"
+          "title": "公共知识配置",
+          "parent": "@public"
         },
         {
           "id": "@accounts",
-          "parent": "@shared",
+          "each": "user",
           "title": "每个 User 账号",
-          "each": "user"
+          "parent": "@user_directory"
         },
         {
           "id": "@chatroom",
-          "parent": "@shared",
+          "each": "chatroom",
           "title": "每个聊天室",
-          "each": "chatroom"
+          "parent": "@public"
         },
         {
           "id": "@notice",
-          "parent": "@shared",
+          "each": "notice",
           "title": "每个帖子",
-          "each": "notice"
+          "parent": "@public"
         },
         {
           "id": "@operations",
-          "parent": "@shared",
-          "title": "Portal 运维"
+          "title": "Portal 运维",
+          "parent": "@portal"
         },
         {
           "id": "@projects",
-          "parent": "@shared",
-          "title": "全部 Project"
+          "title": "全部 Project",
+          "parent": "@portal"
         },
         {
           "id": "@public",
-          "parent": "@shared",
-          "title": "公共内容"
+          "title": "公共内容",
+          "parent": "@portal"
         },
         {
           "id": "@ai_backends",
-          "parent": "@shared",
-          "title": "AI 接入"
+          "title": "AI 接入",
+          "parent": "@infrastructure"
         },
         {
           "id": "@backends",
-          "parent": "@ai_backends",
+          "each": "aibackend",
           "title": "每个 AI 接入",
-          "each": "aibackend"
+          "parent": "@ai_backends"
         },
         {
           "id": "@tool",
-          "parent": "@public",
+          "each": "tool",
           "title": "工具",
-          "each": "tool"
+          "parent": "@tools"
         },
         {
           "id": "@papers",
-          "parent": "@public",
-          "title": "论文库"
+          "title": "论文库",
+          "parent": "@public"
         },
         {
           "id": "@project",
-          "parent": "@projects",
+          "each": "project",
           "title": "每个 Project",
-          "each": "project"
+          "parent": "@projects"
         },
         {
           "id": "@project_paper",
-          "parent": "@project",
-          "title": "Project 内的论文",
           "each": "paper",
+          "title": "Project 内的论文",
           "under": "project",
+          "parent": "@project",
           "otherwise": "@papers"
         },
         {
           "id": "@project_content",
-          "parent": "@project",
-          "title": "Project 内的知识、skill、todo 与 repo",
-          "under": "project",
-          "otherwise": "@public",
           "each": [
             "article",
             "concept",
@@ -223,509 +212,427 @@
             "risk",
             "skill",
             "thinking",
-            "todo"
-          ]
+            "todo",
+            "dataset",
+            "model",
+            "direction",
+            "document",
+            "search",
+            "test"
+          ],
+          "title": "Project 内的知识、skill、todo 与 repo",
+          "under": "project",
+          "parent": "@project",
+          "otherwise": "@public"
         },
         {
           "id": "@lineage",
-          "parent": "@project",
-          "title": "每个 Lineage",
           "each": "lineage",
+          "title": "每个 Lineage",
           "under": "project",
-          "otherwise": "@shared"
+          "parent": "@project",
+          "otherwise": "@directory"
         },
         {
           "id": "@resident",
-          "parent": "@lineage",
-          "title": "每个 Resident",
           "each": "resident",
-          "under": "lineage"
+          "title": "每个 Resident",
+          "under": "lineage",
+          "parent": "@lineage"
+        },
+        {
+          "id": "@standalone_workspace",
+          "each": "workspace",
+          "title": "独立 Workspace",
+          "parent": "@directory"
+        },
+        {
+          "id": "@project_workspace",
+          "each": "workspace",
+          "title": "项目 Workspace",
+          "under": "project",
+          "parent": "@project"
+        },
+        {
+          "id": "@lineage_workspace",
+          "each": "workspace",
+          "title": "团队 Workspace",
+          "under": "lineage",
+          "parent": "@lineage"
         },
         {
           "id": "@workspace",
-          "parent": "@resident",
-          "title": "Resident 自有的 Workspace",
           "each": "workspace",
-          "under": "resident"
+          "title": "Resident 自有的 Workspace",
+          "under": "resident",
+          "parent": "@resident"
         },
         {
           "id": "@resident_report",
-          "parent": "@resident",
-          "title": "Resident 创建的汇报",
           "each": "report",
-          "under": "resident"
+          "title": "Resident 创建的汇报",
+          "under": "resident",
+          "parent": "@resident"
         },
         {
           "id": "@personal_report",
-          "parent": "@personal_space",
-          "title": "User 创建的汇报",
           "each": "report",
+          "title": "User 创建的汇报",
           "under": "personal_space",
-          "otherwise": "@shared"
+          "parent": "@personal_space",
+          "otherwise": "@directory"
         },
         {
           "id": "@project_workbench",
-          "parent": "@project",
-          "title": "Project 内的 Workbench",
           "each": "workbench",
+          "title": "Project 内的 Workbench",
           "under": "project",
+          "parent": "@project",
           "otherwise": "@public"
         },
         {
           "id": "@workbench",
-          "parent": "@lineage",
-          "title": "每个 Workbench",
           "each": "workbench",
+          "title": "每个 Workbench",
           "under": "lineage",
+          "parent": "@lineage",
           "otherwise": "@public"
         },
         {
           "id": "@family",
-          "parent": "@lineage",
-          "title": "每个 Family",
           "each": "family",
-          "under": "lineage"
+          "title": "每个 Family",
+          "under": "lineage",
+          "parent": "@lineage"
         },
         {
           "id": "@personal",
-          "parent": "@portal",
-          "title": "个人"
+          "title": "个人",
+          "parent": "@portal"
         },
         {
           "id": "@personal_space",
-          "parent": "@personal",
+          "each": "personal_space",
           "title": "每个 User 的个人空间",
-          "each": "personal_space"
+          "parent": "@personal"
         },
         {
           "id": "@personal_ama_space",
-          "parent": "@personal_space",
-          "title": "个人 AMA",
           "each": "lineage",
+          "title": "个人 AMA",
           "under": "personal_space",
+          "parent": "@personal_space",
           "otherwise": "@personal"
+        },
+        {
+          "id": "@device",
+          "each": "device",
+          "title": "设备",
+          "parent": "@devices"
+        },
+        {
+          "id": "@knowledge_tags",
+          "each": "knowledge_tags",
+          "title": "公共知识标签",
+          "parent": "@shared"
+        },
+        {
+          "id": "@user_directory",
+          "title": "用户管理",
+          "parent": "@operations"
+        },
+        {
+          "id": "@infrastructure",
+          "title": "共享基础设施",
+          "parent": "@portal"
+        },
+        {
+          "id": "@devices",
+          "title": "设备",
+          "parent": "@infrastructure"
+        },
+        {
+          "id": "@tools",
+          "title": "工具",
+          "parent": "@infrastructure"
+        },
+        {
+          "id": "@permissions",
+          "title": "权限管理",
+          "parent": "@operations"
+        },
+        {
+          "id": "@instances",
+          "title": "实例管理",
+          "parent": "@operations"
+        },
+        {
+          "id": "@settings",
+          "title": "系统设置",
+          "parent": "@operations"
         }
-      ]
+      ],
+      "default_parent": "@directory"
     }
   },
+  "schema": "tfi.permission-scheme",
   "entries": [
     {
-      "id": "exempt",
-      "effect": "permit",
-      "p": "@principals",
       "a": "@free",
+      "p": "@principals",
       "r": "@portal",
-      "title": "免检放行"
+      "id": "exempt",
+      "title": "免检放行",
+      "effect": "permit"
     },
     {
+      "a": "@read",
+      "p": "@principals",
+      "r": "@infrastructure",
       "id": "everyone_reads",
-      "effect": "permit",
-      "p": "@principals",
-      "a": "@viewer",
-      "r": "@shared",
-      "title": "全员可读"
+      "title": "基础设施可读",
+      "effect": "permit"
     },
     {
-      "id": "everyone_manages_public",
-      "effect": "permit",
+      "a": "@full",
       "p": "@principals",
-      "a": "@admin",
       "r": "@public",
-      "title": "全员可管理公共内容"
+      "id": "everyone_manages_public",
+      "title": "全体管理公共资源",
+      "effect": "permit"
     },
     {
+      "a": "@full",
+      "p": "@operators",
+      "r": "@operations",
       "id": "administrators",
-      "effect": "permit",
-      "p": "@portal_admins",
-      "a": "@actions",
-      "r": "@shared",
-      "title": "Portal 管理员"
+      "title": "管理员管理平台运维",
+      "effect": "permit"
     },
     {
-      "id": "members_manage_projects",
-      "effect": "permit",
-      "p": "@members",
-      "a": "@admin",
-      "r": "@projects",
-      "title": "一般用户管理全部 Project"
-    },
-    {
-      "id": "project_creator",
-      "effect": "permit",
-      "relation": "creator",
-      "a": "@admin",
-      "r": "@project",
-      "title": "Project 创建人"
-    },
-    {
-      "id": "chatroom_creator",
-      "effect": "permit",
-      "relation": "creator",
-      "a": "@admin",
-      "r": "@chatroom",
-      "title": "聊天室创建者"
-    },
-    {
-      "id": "post_author",
-      "effect": "permit",
-      "relation": "creator",
-      "a": "@admin",
-      "r": "@notice",
-      "title": "帖子作者"
-    },
-    {
+      "a": "@full",
+      "r": "@standalone_workspace",
       "id": "workspace_registrant",
+      "title": "独立 Workspace 登记人",
       "effect": "permit",
-      "relation": "creator",
-      "a": "@admin",
-      "r": "@workspace",
-      "title": "Workspace 登记人"
+      "relation": "creator"
     },
     {
-      "id": "account_self",
-      "effect": "permit",
-      "relation": "self",
-      "a": "@admin",
+      "a": "@full",
       "r": "@accounts",
-      "title": "账号本人"
+      "id": "account_self",
+      "title": "账号本人",
+      "effect": "permit",
+      "relation": "self"
     },
     {
-      "id": "personal_space",
-      "effect": "permit",
-      "relation": "owner",
-      "a": "@admin",
+      "a": "@full",
       "r": "@personal_space",
-      "title": "个人空间"
+      "id": "personal_space",
+      "title": "个人空间",
+      "effect": "permit",
+      "relation": "owner"
     },
     {
-      "id": "project_members",
-      "effect": "permit",
-      "relation": "belongs",
-      "a": "@admin",
+      "a": "@full",
       "r": "@project",
-      "title": "Project 内管理"
+      "id": "project_members",
+      "title": "Project 内管理",
+      "effect": "permit",
+      "relation": "belongs"
     },
     {
-      "id": "lineage_members",
+      "a": "@full",
+      "r": "@personal_ama_space",
+      "id": "ama_steward",
+      "title": "个人 AMA steward",
       "effect": "permit",
-      "relation": "belongs",
-      "a": "@admin",
-      "r": "@lineage",
-      "title": "Lineage 成员管理所属 Lineage"
+      "relation": "personal_steward"
     },
     {
-      "id": "steward",
-      "effect": "permit",
-      "relation": "steward",
-      "a": "@admin",
-      "r": "@lineage",
-      "title": "Family steward"
-    },
-    {
-      "id": "chatroom_members",
-      "effect": "permit",
-      "relation": "members",
-      "a": "@contributor",
-      "r": "@chatroom",
-      "title": "聊天室成员"
-    },
-    {
-      "id": "everyone_messages",
-      "effect": "permit",
-      "p": "@principals",
-      "a": "@message",
-      "r": "@portal",
-      "title": "全员可给 Resident 发消息（含个人 AMA）"
-    },
-    {
-      "id": "everyone_uses_devices",
-      "effect": "permit",
-      "p": "@principals",
-      "a": "@use_device",
-      "r": "@shared",
-      "title": "全员可使用所有设备"
-    },
-    {
-      "id": "aibackend_registrant",
-      "effect": "permit",
-      "relation": "creator",
-      "a": "@admin",
+      "a": "@use",
       "r": "@backends",
-      "title": "AI 接入登记人"
-    },
-    {
       "id": "aibackend_grantees",
+      "title": "AI 接入的使用范围",
       "effect": "permit",
-      "relation": "grantees",
-      "a": "@use_backend",
-      "r": "@backends",
-      "title": "AI 接入的使用范围"
+      "relation": "grantees"
+    },
+    {
+      "a": "@communicate",
+      "p": "@principals",
+      "r": "@personal",
+      "id": "message_personal",
+      "title": "非项目消息 personal",
+      "effect": "permit"
+    },
+    {
+      "a": "@communicate",
+      "p": "@principals",
+      "r": "@user_directory",
+      "id": "message_accounts",
+      "title": "向用户投递消息",
+      "effect": "permit"
+    },
+    {
+      "a": "@full",
+      "p": "@principals",
+      "r": "@devices",
+      "id": "manage_devices",
+      "title": "全体管理设备",
+      "effect": "permit"
+    },
+    {
+      "a": "@full",
+      "p": "@principals",
+      "r": "@tools",
+      "id": "manage_tools",
+      "title": "全体管理工具",
+      "effect": "permit"
+    },
+    {
+      "a": "@read",
+      "p": "@principals",
+      "r": "@user_directory",
+      "id": "read_users",
+      "title": "查看用户目录",
+      "effect": "permit"
+    },
+    {
+      "a": "@full",
+      "p": "@operators",
+      "r": "@infrastructure",
+      "id": "maintain_infrastructure",
+      "title": "维护独立资源及 AI 接入",
+      "effect": "permit"
     }
   ],
+  "scheme_id": "default",
+  "description": "按实际动作授权。写入包含读取，管理、使用和通信各自独立。项目和个人空间沿各自归属继承。",
   "instructions": {
-    "ListPortalInstances": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "SubmitPortalInstanceAction": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "GetPortalNetworkSettings": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "UpdatePortalNetworkProxy": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "GetPortalDataDirectories": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "MeasurePortalDataDirectory": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "SubmitPortalDataAreaMove": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "GetPortalInstanceOperation": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "GetPortalWallScheduling": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "GetPortalFeatureSwitch": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "SetPortalFeatureSwitch": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "GetPortalAccessControl": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "DiscoverProviderAccountDirectories": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "BrowseProviderAccountDirectories": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "GetKnowledgeTagsBinding": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ResolveMessageContextReferences": {
-      "a": "@viewer"
-    },
-    "AbsorbContext:source_resident_id": {
-      "a": "@viewer"
-    },
-    "AbsorbContext:target_resident_id": {
-      "a": "@contributor"
-    },
-    "AnswerResidentRequest": {
-      "a": "@message"
-    },
-    "CancelResidentRequest": {
-      "a": "@message"
-    },
-    "ApplyLineageChanges:lineage_id": {
-      "a": "@contributor"
-    },
-    "ApplyResearchMapChanges": {
-      "a": "@contributor"
-    },
-    "ApplyTemplate": {
-      "a": "@contributor"
-    },
-    "GetTemplateApplyPreview": {
-      "a": "@contributor"
-    },
-    "BindTelepusContact": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "BindWorkspace": {
-      "a": "@contributor"
-    },
-    "CancelInput": {
-      "a": "@contributor"
-    },
-    "CancelScriptRun": {
-      "a": "@admin"
-    },
-    "CancelSessionRestart": {
-      "a": "@contributor"
-    },
-    "ClearContext": {
-      "a": "@admin"
-    },
-    "CreateContextReset": {
-      "a": "@admin"
-    },
-    "GenerateSeedCandidates": {
-      "a": "@contributor"
-    },
-    "CreateCandidateFork": {
-      "a": "@contributor"
-    },
-    "ApplyLineageChanges:create_component": {
-      "a": "@contributor"
-    },
-    "CreatePermissionScheme": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "GetPermissionSchemeCreatePreview": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "CreateResident": {
-      "a": "@contributor"
-    },
-    "CreateTemplate:@public": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "GetTemplateCreatePreview:@public": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "CreateTemplate:from_selection.lineage_id": {
-      "a": "@viewer"
-    },
-    "GetTemplateCreatePreview:from_selection.lineage_id": {
-      "a": "@viewer"
-    },
-    "CreateUser": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "CreateTerminal": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "CreateUserInvitation": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "ApplyLineageChanges:create_wire": {
-      "a": "@contributor"
-    },
-    "CreateWorkspaceHandoff": {
-      "a": "@contributor"
-    },
-    "DeleteCandidateFork": {
-      "a": "@contributor"
-    },
-    "DeleteChatroom": {
-      "a": "@admin"
-    },
-    "ApplyLineageChanges:delete_component": {
-      "a": "@contributor"
-    },
-    "DeleteFunctionBlock": {
-      "a": "@contributor"
-    },
-    "DeleteLineage": {
-      "a": "@admin"
-    },
-    "DeletePendingDelivery": {
-      "a": "@contributor"
-    },
-    "DeletePermissionScheme": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "DeletePost": {
-      "a": "@admin"
-    },
-    "DeleteProject": {
-      "a": "@admin"
-    },
-    "ApplyLineageChanges:delete_resident.lineage_id": {
-      "a": "@contributor"
-    },
-    "ApplyLineageChanges:delete_resident.resident_id": {
-      "a": "@admin"
-    },
-    "DeleteSharedState": {
-      "a": "@contributor"
-    },
-    "CreateBoardEntry": {
-      "a": "@contributor"
-    },
-    "DeleteBoardEntry": {
-      "a": "@contributor"
-    },
-    "ListBoardEntries": {
-      "a": "@viewer"
-    },
-    "WatchBoard": {
-      "a": "@viewer"
-    },
-    "SetBoardReadPosition": {
-      "a": "@viewer"
-    },
-    "DeleteUser": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "ApplyLineageChanges:delete_wire": {
-      "a": "@contributor"
-    },
-    "DeleteWorkspaceHandoff": {
-      "a": "@contributor"
-    },
-    "DeliverMessage": {
-      "a": "@message"
-    },
-    "PrepareResidentInput": {
-      "a": "@message"
-    },
-    "DeliverUserMessage": {
-      "a": "@message"
+    "GetPost": {
+      "a": "@read"
+    },
+    "GetUser": {
+      "a": "@read"
     },
     "Familize": {
-      "a": "@contributor"
+      "a": "@write"
     },
-    "ForkResident:lineage_id": {
-      "a": "@contributor"
+    "GetPulse": {
+      "a": "@manage"
     },
-    "ForkResident:source_resident_id": {
-      "a": "@viewer"
+    "GetUsage": {
+      "a": "@read",
+      "r": "@public"
     },
-    "ForkResident:context_source_resident_id": {
-      "a": "@viewer"
+    "SyncRepo": {
+      "a": "@write"
     },
-    "ForwardMessagesToResident": {
-      "a": "@message"
+    "ListPosts": {
+      "a": "@read",
+      "r": "@public"
     },
-    "ForwardMessagesToChatroom": {
-      "a": "@contributor"
+    "ListUsers": {
+      "a": "@read",
+      "r": "@user_directory"
     },
-    "Functionalize": {
-      "a": "@contributor"
+    "RunScript": {
+      "a": "@use"
     },
-    "GetComponentRuntime": {
-      "a": "@viewer"
+    "CreatePost": {
+      "a": "@free",
+      "r": "@portal"
     },
-    "GetConversation": {
-      "a": "@viewer"
+    "CreateUser": {
+      "a": "@manage",
+      "r": "@user_directory"
     },
-    "GetDeletedResidentHistory": {
-      "a": "@admin"
+    "DeletePost": {
+      "a": "@write"
     },
-    "ListWallProjects": {
+    "DeleteUser": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "GetLineage": {
+      "a": "@read"
+    },
+    "GetMessage": {
+      "a": "@read"
+    },
+    "GetProject": {
+      "a": "@read"
+    },
+    "GetTestRun": {
+      "a": "@free"
+    },
+    "MoveDuties": {
+      "a": "@write"
+    },
+    "Unfamilize": {
+      "a": "@write"
+    },
+    "UpdatePost": {
+      "a": "@write"
+    },
+    "UpdateUser": {
+      "a": "@manage"
+    },
+    "WatchBoard": {
+      "a": "@read"
+    },
+    "CancelInput": {
+      "a": "@write"
+    },
+    "CreateReply": {
+      "a": "@communicate"
+    },
+    "DeleteReply": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetChatroom": {
+      "a": "@read"
+    },
+    "GetRepoDiff": {
+      "a": "@read"
+    },
+    "GetResident": {
+      "a": "@read"
+    },
+    "GetTemplate": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "GetTestCase": {
+      "a": "@free"
+    },
+    "GetTestDemo": {
+      "a": "@free"
+    },
+    "PromoteSeed": {
+      "a": "@write"
+    },
+    "ClearContext": {
+      "a": "@write"
+    },
+    "CompleteChat": {
+      "a": "@use"
+    },
+    "CreateUpload": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "DeleteFamily": {
+      "a": "@write"
+    },
+    "GetRepoBlame": {
+      "a": "@read"
+    },
+    "GetScriptRun": {
+      "a": "@read"
+    },
+    "GetWallBlock": {
       "a": "@free",
       "r": "@portal"
     },
@@ -733,954 +640,79 @@
       "a": "@free",
       "r": "@portal"
     },
-    "GetWallBlock": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetWallSource": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "PreviewWallDocumentation": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UnregisterWallProject": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "RegisterWallProject": {
-      "a": "@admin"
-    },
-    "CreateWallBlock": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateWallBlock": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "ApplyWallAction": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateWallAutomation": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "MarkWallBlockRead": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SetWallBlockReviewed": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "ListWallSearches": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "StartWallSearch": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "RefreshWallSearch": {
-      "a": "@contributor"
-    },
-    "DeleteWallSearch": {
-      "a": "@admin"
-    },
-    "GetWallTestBinding": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetResourceBackupOverview": {
-      "a": "@free"
-    },
-    "GetExecutionSettings": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "GetInputState": {
-      "a": "@viewer"
-    },
-    "GetInstructionExecution:instruction_id": {
-      "a": "@viewer"
-    },
-    "GetInstructionExecution:@portal": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetLineage": {
-      "a": "@viewer"
-    },
-    "GetLineageDiagnostics": {
-      "a": "@viewer"
-    },
-    "GetMailbox:resident_id": {
-      "a": "@viewer"
-    },
-    "GetMailbox:user_id": {
-      "a": "@admin"
-    },
-    "GetMessage": {
-      "a": "@viewer"
-    },
-    "GetMessageArtifact": {
-      "a": "@viewer"
-    },
-    "GetProject": {
-      "a": "@viewer"
-    },
-    "GetProjectDiscussions": {
-      "a": "@viewer"
-    },
-    "GetResearchMap": {
-      "a": "@viewer"
-    },
-    "GetResidentRequest": {
-      "a": "@viewer"
-    },
-    "GetResidentSettings": {
-      "a": "@viewer"
-    },
-    "GetResidentTextInputSnapshot": {
-      "a": "@viewer"
-    },
-    "RegisterPaper": {
-      "a": "@free"
-    },
-    "ListPaperArchives": {
-      "a": "@free"
-    },
-    "CreatePaperArchive": {
-      "a": "@free"
-    },
-    "GetPaperArchiveTree": {
-      "a": "@free"
-    },
-    "CreatePaperArchiveFolder": {
-      "a": "@free"
-    },
-    "PlacePaperInArchive": {
-      "a": "@free"
-    },
-    "SetPaperFavorite": {
-      "a": "@free"
-    },
-    "GetPaperTranslationBinding": {
-      "a": "@free"
-    },
-    "ListPaperLibrary": {
-      "a": "@free"
-    },
-    "GetPaperDetail": {
-      "a": "@free"
-    },
-    "GetPaperRegistrationDraft": {
-      "a": "@free"
-    },
-    "ListRecentPaperReading": {
-      "a": "@free"
-    },
-    "ListPaperResearchChats": {
-      "a": "@free"
-    },
-    "GetPaperReviewStatus": {
-      "a": "@free"
-    },
-    "ListPaperCollectionJobs": {
-      "a": "@free"
-    },
-    "GetPaperApiDocs": {
-      "a": "@free"
-    },
-    "ListPaperDeepReadProvenanceCandidates": {
-      "a": "@free"
-    },
-    "GetPaperDeepReadStatus": {
-      "a": "@free"
-    },
-    "GetPaperExperimentStatus": {
-      "a": "@free"
-    },
-    "ListPaperCCFVenues": {
-      "a": "@free"
-    },
-    "ListPaperCCFYears": {
-      "a": "@free"
-    },
-    "ListPaperCCFPapers": {
-      "a": "@free"
-    },
-    "CreatePaperResearchChat": {
-      "a": "@free"
-    },
-    "SelectPaperResearchChat": {
-      "a": "@free"
-    },
-    "RetryPaperResearchChat": {
-      "a": "@free"
-    },
-    "EnrichPaperCCFEntry": {
-      "a": "@free"
-    },
-    "StartPaperReview": {
-      "a": "@free"
-    },
-    "StartPaperExperiment": {
-      "a": "@free"
-    },
-    "CreatePaperNote": {
-      "a": "@free"
-    },
-    "DeletePaperNote": {
-      "a": "@free"
-    },
-    "ExtractPaperReferences": {
-      "a": "@free"
-    },
-    "RegisterPaperReference": {
-      "a": "@free"
-    },
-    "ExtractPaperFigures": {
-      "a": "@free"
-    },
-    "ExplainPaperFigure": {
-      "a": "@free"
-    },
-    "GeneratePaperFigure": {
-      "a": "@free"
-    },
-    "DeleteGeneratedPaperFigure": {
-      "a": "@free"
-    },
-    "StartPaperCollection": {
-      "a": "@free"
-    },
-    "DeletePaperCollectionJob": {
-      "a": "@free"
-    },
-    "RefreshPaperDeepReadProvenance": {
-      "a": "@free"
-    },
-    "RecoverPaperDeepRead": {
-      "a": "@free"
-    },
-    "StartPaperDeepRead": {
-      "a": "@free"
-    },
-    "SyncPaperLibrary": {
-      "a": "@free"
-    },
-    "RecordPaperReaderOpen": {
-      "a": "@free"
-    },
-    "RegisterPaperFromPage": {
-      "a": "@free"
-    },
-    "RegisterPaperCCFEntry": {
-      "a": "@free"
-    },
-    "GetPaperChatWorkspace": {
-      "a": "@free"
-    },
-    "PreparePaperChatWorkspace": {
-      "a": "@free"
-    },
-    "OpenPaperReader": {
-      "a": "@free"
-    },
-    "ReadPaperAnnotations": {
-      "a": "@free"
-    },
-    "CommitPaperAnnotations": {
-      "a": "@free"
-    },
-    "CancelPaperReaderTranslation": {
-      "a": "@free"
-    },
-    "RequestPaperReaderTranslation": {
-      "a": "@free"
-    },
-    "GetPaperReaderTranslation": {
-      "a": "@free"
-    },
-    "ExportPaperBibtex": {
-      "a": "@free"
-    },
-    "GetResidentSummaries": {
-      "a": "@viewer"
-    },
-    "GetScriptRun": {
-      "a": "@viewer"
-    },
-    "GetSentPrompt": {
-      "a": "@admin"
-    },
-    "GetSessionRestart": {
-      "a": "@viewer"
-    },
-    "GetTelepusStatus": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "StartTelepusWeixinBinding": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetTelepusWeixinBinding": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetTelepusWeixinNotifications": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateTelepusWeixinNotifications": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SubmitTelepusWeixinPin": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UnbindTelepusWeixin": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetSharedState": {
-      "a": "@viewer"
-    },
-    "GetSubagentRun": {
-      "a": "@viewer"
-    },
-    "GetTriggerPath": {
-      "a": "@viewer"
-    },
-    "CreatePermissionEntry": {
-      "a": "@admin"
-    },
-    "UpdatePermissionEntry:entry_id": {
-      "a": "@admin"
-    },
-    "UpdatePermissionEntry:r": {
-      "a": "@admin"
-    },
-    "InjectMailboxItem": {
-      "a": "@contributor"
-    },
-    "ListResidentInputHistory": {
-      "a": "@viewer"
-    },
-    "ListChatroomInputHistory": {
-      "a": "@viewer"
+    "ListArticles": {
+      "a": "@read",
+      "r": "@public"
     },
     "ListMessages": {
-      "a": "@viewer"
+      "a": "@read"
     },
-    "ListMessageAttempts": {
-      "a": "@viewer"
+    "ListProjects": {
+      "a": "@read",
+      "r": "@public"
     },
-    "ListPermissionEntries:p": {
-      "a": "@admin"
+    "ListRepoTree": {
+      "a": "@read"
     },
-    "ListPermissionEntries:r": {
-      "a": "@viewer"
+    "ReadRepoFile": {
+      "a": "@read"
     },
-    "ListPendingDeliveries": {
-      "a": "@viewer"
-    },
-    "ListRecentRounds": {
-      "a": "@viewer"
-    },
-    "ListResearchMapChanges": {
-      "a": "@viewer"
-    },
-    "ListResidentRequests": {
-      "a": "@viewer"
-    },
-    "ListScriptRuns": {
-      "a": "@viewer"
-    },
-    "ListTriggerPaths": {
-      "a": "@viewer"
-    },
-    "ListUserInvitations": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "MergeMailboxItems": {
-      "a": "@contributor"
-    },
-    "MoveLineageObjects:lineage_id": {
-      "a": "@admin"
-    },
-    "MoveLineageObjects:target_lineage_id": {
-      "a": "@admin"
-    },
-    "SetIntakeOpen": {
-      "a": "@contributor"
-    },
-    "SetComponentPaused": {
-      "a": "@contributor"
-    },
-    "UpdatePostMarks": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "CreateChatroomMessage": {
-      "a": "@contributor"
-    },
-    "RunWorkspaceHandoff": {
-      "a": "@contributor"
-    },
-    "MoveWorkspaceHandoff:lineage_id": {
-      "a": "@contributor"
-    },
-    "MoveWorkspaceHandoff:workspace_id": {
-      "a": "@contributor"
-    },
-    "GetPromptInjectionPreview": {
-      "a": "@viewer"
-    },
-    "CheckModelApi:fixed": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "CheckModelApi:api_id": {
-      "a": "@admin"
-    },
-    "PromoteSeed": {
-      "a": "@contributor"
-    },
-    "ReadScriptRunOutput": {
-      "a": "@viewer"
-    },
-    "ReadScriptRunArtifact": {
-      "a": "@viewer"
-    },
-    "RegisterResource": {
-      "a": "@contributor"
+    "ReadResource": {
+      "a": "@read"
     },
     "RelayRequest": {
-      "a": "@contributor"
+      "a": "@write"
     },
-    "KeepFacadeNotice": {
-      "a": "@contributor"
-    },
-    "ReassignRequest": {
-      "a": "@contributor"
-    },
-    "ReplyToFacadeMessage": {
-      "a": "@message"
-    },
-    "RenameProject": {
-      "a": "@admin"
-    },
-    "MoveMailboxItems": {
-      "a": "@contributor"
-    },
-    "RequestResidentSummaryRebuild": {
-      "a": "@contributor"
-    },
-    "RequeueMessage": {
-      "a": "@contributor"
-    },
-    "ResetComponentRuntime": {
-      "a": "@contributor"
-    },
-    "ResetUserPassword": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "ResolveEffectActivation": {
-      "a": "@admin"
-    },
-    "ResolveTriggerPath": {
-      "a": "@admin"
-    },
-    "RestartSession": {
-      "a": "@contributor"
-    },
-    "RetryResidentInitialization": {
-      "a": "@contributor"
-    },
-    "GetResidentInitialization": {
-      "a": "@viewer"
-    },
-    "RevokeUserInvitation": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "RevokeUserSessions": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "CreateKnowledgeFile": {
-      "a": "@contributor"
-    },
-    "UpdateKnowledgeFileName": {
-      "a": "@contributor"
-    },
-    "MoveKnowledgeItems": {
-      "a": "@contributor"
-    },
-    "UpdateDeviceSshCredential": {
-      "a": "@admin"
-    },
-    "DeleteDeviceSshCredential": {
-      "a": "@admin"
-    },
-    "CheckDeviceSsh": {
-      "a": "@viewer"
-    },
-    "RunDeviceCommand": {
-      "a": "@use_device"
-    },
-    "SetBackendUseScope": {
-      "a": "@admin"
-    },
-    "AuthorizeSshHost": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateWorkbenchPage": {
-      "a": "@contributor"
-    },
-    "UpdateWorkbenchReversePlan": {
-      "a": "@contributor"
-    },
-    "SearchResidentMessages": {
-      "a": "@viewer"
-    },
-    "SearchChatroomMessages": {
-      "a": "@viewer"
-    },
-    "SetPermissionSystemEnabled": {
-      "a": "@admin",
-      "r": "@portal"
-    },
-    "ActivatePermissionScheme": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "GetPermissionSchemeActivationPreview": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "SplitMailboxItem": {
-      "a": "@contributor"
-    },
-    "CancelSubagent": {
-      "a": "@contributor"
+    "StartTestRun": {
+      "a": "@free"
     },
     "TriggerEvent": {
-      "a": "@contributor"
-    },
-    "UnbindTelepusContact": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "UnbindWorkspace": {
-      "a": "@contributor"
-    },
-    "Unfamilize": {
-      "a": "@contributor"
-    },
-    "Unfunctionalize": {
-      "a": "@contributor"
-    },
-    "UnregisterResource": {
-      "a": "@admin"
-    },
-    "UpdateChatroom": {
-      "a": "@contributor"
-    },
-    "SetChatroomMuted": {
-      "a": "@contributor"
-    },
-    "ApplyLineageChanges:update_component": {
-      "a": "@contributor"
-    },
-    "ConfigureFlowControl": {
-      "a": "@contributor"
-    },
-    "ConfirmComponentScript": {
-      "a": "@contributor"
-    },
-    "CancelComponentScriptDraft": {
-      "a": "@contributor"
-    },
-    "UpdateExecutionSettings": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@use"
     },
     "UpdateFamily": {
-      "a": "@contributor"
-    },
-    "UpdateFunctionBlock": {
-      "a": "@contributor"
-    },
-    "ApplyLineageChanges:update_duty": {
-      "a": "@contributor"
-    },
-    "MoveDuties": {
-      "a": "@contributor"
-    },
-    "UpdateLineage:lineage_id": {
-      "a": "@contributor"
-    },
-    "UpdateLineage:changes.project_id": {
-      "a": "@admin"
-    },
-    "UpdateLineageLayout": {
-      "a": "@contributor"
-    },
-    "UpdatePendingDelivery": {
-      "a": "@contributor"
-    },
-    "UpdatePermissionScheme": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "GetPermissionSchemeUpdatePreview": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "UpdatePost": {
-      "a": "@admin"
-    },
-    "UpdateProject": {
-      "a": "@admin"
-    },
-    "UpdateResident": {
-      "a": "@contributor"
-    },
-    "UpdateResidentReporting": {
-      "a": "@contributor"
-    },
-    "UpdateResidentSettings": {
-      "a": "@contributor"
-    },
-    "UpdateResource": {
-      "a": "@contributor"
-    },
-    "UpdateProviderAccount": {
-      "a": "@admin"
-    },
-    "CreateProviderAccountLogin": {
-      "a": "@admin"
-    },
-    "UpdateProviderAccountLogin": {
-      "a": "@admin"
-    },
-    "CancelProviderAccountLogin": {
-      "a": "@admin"
-    },
-    "GetProviderAccountLogin": {
-      "a": "@admin"
-    },
-    "RegisterProviderAccount": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateProviderAccountRegistration": {
-      "a": "@admin"
-    },
-    "GetProviderAccountDeletionPlan": {
-      "a": "@admin"
-    },
-    "DeleteProviderAccount": {
-      "a": "@admin"
-    },
-    "CheckProviderAccount": {
-      "a": "@use_backend"
-    },
-    "GetProviderAccountCheck": {
-      "a": "@use_backend"
-    },
-    "GetProviderAccountSetup": {
-      "a": "@use_backend"
-    },
-    "GetProviderAccountConfiguration": {
-      "a": "@admin"
-    },
-    "UpdateProviderAccountConfiguration": {
-      "a": "@admin"
-    },
-    "UpdateSharedState": {
-      "a": "@contributor"
-    },
-    "UpdateUser": {
-      "a": "@admin"
-    },
-    "UpdateUserStatus": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "UpdateUserCategory": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "ApplyLineageChanges:update_wire": {
-      "a": "@contributor"
-    },
-    "UpdateWorkspaceHandoff": {
-      "a": "@contributor"
-    },
-    "GetConversationEvents": {
-      "a": "@viewer"
-    },
-    "WatchConversationEvents": {
-      "a": "@viewer"
+      "a": "@write"
     },
     "WatchLineage": {
-      "a": "@viewer"
+      "a": "@read"
     },
-    "WatchTriggerPath": {
-      "a": "@viewer"
+    "WatchMailbox": {
+      "a": "@manage"
     },
-    "ResolveRelayedRequest": {
-      "a": "@contributor"
+    "ApplyTemplate": {
+      "a": "@write"
     },
-    "CheckPermission": {
-      "a": "@admin"
+    "BindWorkspace": {
+      "a": "@manage"
     },
-    "CheckInstructionPermission": {
-      "a": "@admin"
-    },
-    "ClaimResidentSummaryJobs": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "ClearMailbox:resident_id": {
-      "a": "@contributor"
-    },
-    "ClearMailbox:user_id": {
-      "a": "@admin"
-    },
-    "CompleteChat": {
-      "a": "@use_backend"
-    },
-    "CreateChatroom": {
-      "a": "@free",
-      "r": "@portal"
+    "CancelTestRun": {
+      "a": "@free"
     },
     "CreateLineage": {
-      "a": "@contributor"
-    },
-    "CreateModelApi": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "CreateNotification": {
-      "a": "@message",
-      "r": "@shared"
-    },
-    "CreatePost": {
-      "a": "@free",
-      "r": "@portal"
+      "a": "@write"
     },
     "CreateProject": {
       "a": "@free",
       "r": "@portal"
     },
-    "CreateWorkspace:fixed": {
-      "a": "@admin",
-      "r": "@shared"
+    "DeleteLineage": {
+      "a": "@write"
     },
-    "CreateWorkspace:owner_id": {
-      "a": "@contributor"
+    "DeleteProject": {
+      "a": "@write"
     },
-    "RegisterWorkspace:fixed": {
-      "a": "@admin",
-      "r": "@shared"
+    "Functionalize": {
+      "a": "@write"
     },
-    "RegisterWorkspace:owner_id": {
-      "a": "@contributor"
+    "GetInputState": {
+      "a": "@read"
     },
-    "GetDirectoryCleanup": {
-      "a": "@free",
-      "r": "@portal"
+    "GetRepoCommit": {
+      "a": "@read"
     },
-    "GetProjectDeletion": {
-      "a": "@free",
-      "r": "@portal"
+    "GetSentPrompt": {
+      "a": "@manage"
     },
-    "GetResourceCreation": {
-      "a": "@viewer"
-    },
-    "CancelResourceCreation": {
-      "a": "@contributor"
-    },
-    "CreateReply": {
-      "a": "@viewer"
-    },
-    "CreateUpload": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "CreateUploadFromFile": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "CreateUserAccessToken": {
-      "a": "@admin"
-    },
-    "DeleteFamily": {
-      "a": "@admin"
-    },
-    "DeleteModelApi": {
-      "a": "@admin"
-    },
-    "DeleteReply": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "DeleteTemplate": {
-      "a": "@admin",
-      "r": "@public"
-    },
-    "ListTemplateStore": {
-      "a": "@viewer",
-      "r": "@public"
-    },
-    "GetTemplateStoreItem": {
-      "a": "@viewer",
-      "r": "@public"
-    },
-    "PublishTemplate": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "ConfirmTemplateScript": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "CancelTemplateScriptDraft": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "InstallStoreTemplate": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "UpdateInstalledTemplate": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "InstallStoreTemplateAsNew": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "UnpublishTemplate": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "UpdateChatroomMessage": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetChatroom": {
-      "a": "@viewer"
-    },
-    "GetDeviceStatus": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "GetEffectivePermissions": {
-      "a": "@admin"
-    },
-    "GetFacadeSummaryStatus": {
-      "a": "@viewer"
-    },
-    "GetFacadeSummaryInputs": {
-      "a": "@viewer"
-    },
-    "GetInstructionSchema": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetMoveOperation": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "GetPermissionNode": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetPermissionSystem": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetPermissionScheme": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetPortalOperationBinding": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetPortalStatus": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "GetPost": {
-      "a": "@viewer"
-    },
-    "GetProviderUsageEvents": {
-      "a": "@use_backend"
-    },
-    "GetPulse": {
-      "a": "@admin"
-    },
-    "GetResident": {
-      "a": "@viewer"
-    },
-    "GetResidentSummaryQueue": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "GetResourceType": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListResourceTypes": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "SetResourceTypeEnabled": {
-      "a": "@admin",
-      "r": "@shared"
-    },
-    "GetRuntimeCapacity": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "GetTemplate": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "GetUsage": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "GetUser": {
-      "a": "@viewer"
-    },
-    "GetUserNavigation": {
-      "a": "@admin"
-    },
-    "GetWorkspaceHandoff": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "RequestPermission": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "CreateTemporaryCredential": {
+    "GetWallSource": {
       "a": "@free",
       "r": "@portal"
     },
@@ -1688,481 +720,265 @@
       "a": "@free",
       "r": "@portal"
     },
-    "ListChatroomMessages": {
-      "a": "@viewer"
-    },
     "ListChatrooms": {
-      "a": "@admin"
-    },
-    "ListComponentTypes": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListInstructions": {
-      "a": "@free",
-      "r": "@portal"
+      "a": "@manage"
     },
     "ListModelApis": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListPermissionSchemes": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "ListPosts": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListProjects": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListProviderAccounts": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListAgentContextOptions": {
-      "a": "@viewer",
-      "r": "@shared"
+      "a": "@read",
+      "r": "@ai_backends"
     },
     "ListProviders": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListResidentStates": {
-      "a": "@viewer"
+      "a": "@read",
+      "r": "@ai_backends"
     },
     "ListTemplates": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListUserAccessTokens": {
-      "a": "@admin"
-    },
-    "ListUsers": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "UpdateChatroomReadPosition": {
-      "a": "@viewer"
-    },
-    "UpdateMailboxItem": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdatePostReadVersion": {
-      "a": "@viewer"
-    },
-    "SetPostUnread": {
-      "a": "@viewer"
-    },
-    "PublishPulseItem": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UnpublishPulseItem": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "ReadResource": {
-      "a": "@viewer"
-    },
-    "GetExplanationPageReview": {
-      "a": "@viewer"
-    },
-    "SubmitExplanationPageReview": {
-      "a": "@contributor"
-    },
-    "ResumeExplanationReview": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "CancelExplanationReview": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetExplanationMedia": {
-      "a": "@viewer"
-    },
-    "StartExplanationMedia": {
-      "a": "@contributor"
-    },
-    "CancelExplanationMedia": {
-      "a": "@contributor"
-    },
-    "SubmitExplanationMediaReview": {
-      "a": "@contributor"
-    },
-    "ListArticleComments": {
-      "a": "@viewer"
-    },
-    "ApplyArticleCommentAction": {
-      "a": "@contributor"
-    },
-    "GetArticleBuildSettings": {
-      "a": "@viewer"
-    },
-    "UpdateArticleBuildSettings": {
-      "a": "@contributor"
-    },
-    "GetArticleBuildPreflight": {
-      "a": "@viewer"
-    },
-    "GetArticleBuild": {
-      "a": "@viewer"
-    },
-    "CompileArticle": {
-      "a": "@contributor"
-    },
-    "StopArticleBuild": {
-      "a": "@contributor"
-    },
-    "InstallArticleDependencies": {
-      "a": "@contributor"
-    },
-    "ListArticles": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
-    "ListArticleFiles": {
-      "a": "@viewer"
-    },
-    "SearchArticleFiles": {
-      "a": "@viewer"
-    },
-    "ListResourceFiles": {
-      "a": "@viewer"
-    },
-    "ReleaseResidentSummaryJob": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "RestartPortal": {
-      "a": "@admin",
-      "r": "@operations"
-    },
-    "ResolveResource": {
-      "a": "@viewer"
-    },
-    "RestoreTemplate": {
-      "a": "@contributor",
+      "a": "@read",
       "r": "@public"
     },
-    "RetractChatroomMessage": {
+    "MoveRepoEntry": {
+      "a": "@write"
+    },
+    "RegisterPaper": {
+      "a": "@free"
+    },
+    "RenameProject": {
+      "a": "@write"
+    },
+    "RestartPortal": {
+      "a": "@manage",
+      "r": "@instances"
+    },
+    "SetIntakeOpen": {
+      "a": "@manage"
+    },
+    "SetPostUnread": {
+      "a": "@write"
+    },
+    "UpdateProject": {
+      "a": "@write"
+    },
+    "WriteRepoFile": {
+      "a": "@write"
+    },
+    "AutoCommitRepo": {
+      "a": "@write"
+    },
+    "CancelSubagent": {
+      "a": "@write"
+    },
+    "CheckDeviceSsh": {
+      "a": "@read"
+    },
+    "CompileArticle": {
+      "a": "@use"
+    },
+    "CreateChatroom": {
       "a": "@free",
       "r": "@portal"
     },
-    "DeletePermissionEntry": {
-      "a": "@admin"
-    },
-    "SearchPermissionNodes": {
+    "CreateModelApi": {
       "a": "@free",
       "r": "@portal"
     },
-    "UpdateTemporaryCredential": {
+    "CreateResident": {
+      "a": "@write"
+    },
+    "CreateTerminal": {
+      "a": "@manage",
+      "r": "@instances"
+    },
+    "DeleteChatroom": {
+      "a": "@write"
+    },
+    "DeleteModelApi": {
+      "a": "@manage"
+    },
+    "DeleteRepoFile": {
+      "a": "@write"
+    },
+    "DeleteTemplate": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "DeleteTestRuns": {
+      "a": "@free"
+    },
+    "DeliverMessage": {
+      "a": "@communicate"
+    },
+    "GetPaperDetail": {
+      "a": "@free"
+    },
+    "GetReportMedia": {
+      "a": "@read"
+    },
+    "GetResearchMap": {
+      "a": "@read"
+    },
+    "GetSharedState": {
+      "a": "@read"
+    },
+    "GetSubagentRun": {
+      "a": "@read"
+    },
+    "GetTestCatalog": {
+      "a": "@free"
+    },
+    "GetTriggerPath": {
+      "a": "@read"
+    },
+    "ListScriptRuns": {
+      "a": "@read"
+    },
+    "PreviewTestRun": {
+      "a": "@free"
+    },
+    "RequeueMessage": {
+      "a": "@write"
+    },
+    "RestartSession": {
+      "a": "@use"
+    },
+    "UpdateChatroom": {
+      "a": "@write"
+    },
+    "UpdateModelApi": {
+      "a": "@manage"
+    },
+    "UpdateResident": {
+      "a": "@write"
+    },
+    "UpdateResource": {
+      "a": "@write"
+    },
+    "UpdateTemplate": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "ApplyWallAction": {
       "a": "@free",
       "r": "@portal"
     },
-    "RevokeTemporaryCredential": {
+    "CancelScriptRun": {
+      "a": "@use"
+    },
+    "CheckPermission": {
+      "a": "@manage"
+    },
+    "CreatePaperNote": {
+      "a": "@free"
+    },
+    "CreateRepoEntry": {
+      "a": "@write"
+    },
+    "CreateWallBlock": {
       "a": "@free",
       "r": "@portal"
     },
-    "RevokeUserAccessToken": {
-      "a": "@free",
-      "r": "@portal"
+    "DeletePaperNote": {
+      "a": "@free"
     },
-    "RunScript": {
-      "a": "@admin"
-    },
-    "SearchResidents": {
-      "a": "@viewer",
-      "r": "@shared"
+    "GetArticleBuild": {
+      "a": "@read"
     },
     "GetBusinessTask": {
       "a": "@free",
       "r": "@portal"
     },
-    "ListBusinessTasks": {
-      "a": "@free",
-      "r": "@portal"
+    "GetConversation": {
+      "a": "@read"
     },
-    "SearchResources": {
-      "a": "@viewer",
-      "r": "@shared"
+    "GetDeviceStatus": {
+      "a": "@read",
+      "r": "@devices"
     },
-    "SetTelepusEnabled": {
-      "a": "@admin",
-      "r": "@shared"
+    "GetPaperApiDocs": {
+      "a": "@free"
     },
-    "UpdateChatroomReaction": {
-      "a": "@contributor"
-    },
-    "SubmitResidentSummary": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateModelApi": {
-      "a": "@admin"
-    },
-    "UpdateResearchMapLayout": {
-      "a": "@contributor"
-    },
-    "UpdateResidentWorkSummary": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateResidentSummaryConsolidation": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateFacadeSummary": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateTemplate": {
-      "a": "@contributor",
+    "GetPortalStatus": {
+      "a": "@read",
       "r": "@public"
-    },
-    "GetTemplateUpdatePreview": {
-      "a": "@contributor",
-      "r": "@public"
-    },
-    "SetUserNavigationFavorite": {
-      "a": "@admin"
-    },
-    "UpdateWorkspaceFile": {
-      "a": "@contributor"
-    },
-    "WatchMailbox": {
-      "a": "@admin"
-    },
-    "GetFamilyChatPreferences": {
-      "a": "@viewer"
     },
     "GetRelayContext": {
-      "a": "@viewer"
+      "a": "@read"
     },
-    "UpdateFamilyChatPreferences": {
-      "a": "@viewer"
-    },
-    "CheckRelayTarget": {
-      "a": "@viewer"
-    },
-    "GetLineageChangesPreview:lineage_id": {
-      "a": "@contributor"
-    },
-    "GetLineageChangesPreview:create_component": {
-      "a": "@contributor"
-    },
-    "GetLineageChangesPreview:create_wire": {
-      "a": "@contributor"
-    },
-    "GetLineageChangesPreview:delete_component": {
-      "a": "@contributor"
-    },
-    "GetLineageChangesPreview:delete_resident.lineage_id": {
-      "a": "@contributor"
-    },
-    "GetLineageChangesPreview:delete_resident.resident_id": {
-      "a": "@admin"
-    },
-    "GetLineageChangesPreview:delete_wire": {
-      "a": "@contributor"
-    },
-    "GetLineageChangesPreview:update_component": {
-      "a": "@contributor"
-    },
-    "GetLineageChangesPreview:update_duty": {
-      "a": "@contributor"
-    },
-    "GetLineageChangesPreview:update_wire": {
-      "a": "@contributor"
-    },
-    "GetTestCatalog": {
-      "a": "@free"
-    },
-    "QueryTestCaseIds": {
-      "a": "@free"
-    },
-    "GetTestCase": {
-      "a": "@free"
-    },
-    "GetTestCaseSource": {
-      "a": "@free"
-    },
-    "GetTestDemo": {
-      "a": "@free"
-    },
-    "GetRepoWorkspace": {
-      "a": "@viewer"
-    },
-    "ListRepoTree": {
-      "a": "@viewer"
-    },
-    "GetRepoStatistics": {
-      "a": "@viewer"
-    },
-    "ReadRepoFile": {
-      "a": "@viewer"
-    },
-    "SearchRepoFiles": {
-      "a": "@viewer"
+    "GetResourceType": {
+      "a": "@read",
+      "r": "@public"
     },
     "ListRepoCommits": {
-      "a": "@viewer"
+      "a": "@read"
     },
-    "GetRepoCommit": {
-      "a": "@viewer"
+    "OpenPaperReader": {
+      "a": "@free"
     },
-    "GetRepoBlame": {
-      "a": "@viewer"
+    "PublishTemplate": {
+      "a": "@write",
+      "r": "@public"
     },
-    "GetRepoDiff": {
-      "a": "@viewer"
+    "ReassignRequest": {
+      "a": "@write"
     },
-    "ListRepoCredentials": {
-      "a": "@contributor"
+    "ResolveResource": {
+      "a": "@read"
     },
-    "GetRepoLatexBuild": {
-      "a": "@viewer"
+    "RestoreTemplate": {
+      "a": "@write",
+      "r": "@public"
     },
-    "GetRepoAutomationStatus": {
-      "a": "@viewer"
+    "SearchRepoFiles": {
+      "a": "@read"
     },
-    "GenerateRepoDescriptions": {
-      "a": "@contributor"
+    "SearchResidents": {
+      "a": "@read",
+      "r": "@public"
     },
-    "WriteRepoFile": {
-      "a": "@contributor"
+    "SearchResources": {
+      "a": "@read",
+      "r": "@public"
     },
-    "CreateRepoEntry": {
-      "a": "@contributor"
+    "StartReleaseRun": {
+      "a": "@free",
+      "r": "@portal"
     },
-    "DeleteRepoFile": {
-      "a": "@contributor"
+    "StartWallSearch": {
+      "a": "@free",
+      "r": "@portal"
     },
-    "MoveRepoEntry": {
-      "a": "@contributor"
+    "UnbindWorkspace": {
+      "a": "@manage"
     },
-    "CommitRepoChanges": {
-      "a": "@contributor"
+    "Unfunctionalize": {
+      "a": "@write"
     },
-    "AutoCommitRepo": {
-      "a": "@contributor"
+    "UpdatePostMarks": {
+      "a": "@manage",
+      "r": "@settings"
     },
-    "UpdateRepoBranch": {
-      "a": "@contributor"
+    "UpdateWallBlock": {
+      "a": "@free",
+      "r": "@portal"
     },
-    "SyncRepo": {
-      "a": "@contributor"
+    "AuthorizeSshHost": {
+      "a": "@free",
+      "r": "@portal"
     },
-    "DiscardRepoChanges": {
-      "a": "@contributor"
-    },
-    "DeleteRepoCredential": {
-      "a": "@contributor"
+    "CheckRelayTarget": {
+      "a": "@read"
     },
     "CompileRepoLatex": {
-      "a": "@contributor"
+      "a": "@use"
     },
-    "GetRepoDescriptions": {
-      "a": "@viewer"
+    "CreateBoardEntry": {
+      "a": "@write"
     },
-    "ListNoticeMentionUsers": {
-      "a": "@free",
-      "r": "@portal"
+    "DeleteBoardEntry": {
+      "a": "@write"
     },
-    "GetReportByOrigin": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "ValidateReportSources": {
-      "a": "@viewer"
-    },
-    "GetReportMedia": {
-      "a": "@viewer"
-    },
-    "RefreshReportRevision": {
-      "a": "@contributor"
-    },
-    "AttachReportPresentation": {
-      "a": "@contributor"
-    },
-    "SubmitReportReview": {
-      "a": "@contributor"
-    },
-    "StartReportMedia": {
-      "a": "@contributor"
-    },
-    "CancelReportMedia": {
-      "a": "@contributor"
-    },
-    "PreviewTestRun": {
-      "a": "@free"
-    },
-    "StartTestRun": {
-      "a": "@free"
-    },
-    "GetTestRun": {
-      "a": "@free"
-    },
-    "CancelTestRun": {
-      "a": "@free"
-    },
-    "DeleteTestRuns": {
-      "a": "@free"
-    },
-    "RotateTauResident": {
-      "a": "@free"
-    },
-    "GetTestAdmission": {
-      "a": "@free"
-    },
-    "SetTestAdmission": {
-      "a": "@free"
-    },
-    "ApplyWorkbenchPlan": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "DeleteCatalogSemanticSearch": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "DeleteKnowledgeDetail": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "DeleteWorkbenchDefinition": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GenerateWorkbench": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetAccountResidentOverview": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetActiveAgentOverview": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetAgentStatusSummary": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetAgentUsageSummary": {
-      "a": "@free",
-      "r": "@portal"
+    "DeleteWallSearch": {
+      "a": "@manage"
     },
     "GetCatalogRecord": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetConversationIndexPage": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2174,7 +990,121 @@
       "a": "@free",
       "r": "@portal"
     },
-    "GetKnowledgeDetail": {
+    "GetKnowledgeItem": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetMoveOperation": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "GetRepoWorkspace": {
+      "a": "@read"
+    },
+    "GetTelepusStatus": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "GetTestAdmission": {
+      "a": "@free"
+    },
+    "KeepFacadeNotice": {
+      "a": "@write"
+    },
+    "ListArticleFiles": {
+      "a": "@read"
+    },
+    "ListBoardEntries": {
+      "a": "@read"
+    },
+    "ListInstructions": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListPaperLibrary": {
+      "a": "@free"
+    },
+    "ListRecentRounds": {
+      "a": "@read"
+    },
+    "ListTriggerPaths": {
+      "a": "@read"
+    },
+    "ListWallProjects": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListWallSearches": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "MoveMailboxItems": {
+      "a": "@write"
+    },
+    "PublishPulseItem": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "PutUIAssociation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "QueryTestCaseIds": {
+      "a": "@free"
+    },
+    "RegisterResource": {
+      "a": "@write"
+    },
+    "RunDeviceCommand": {
+      "a": "@use"
+    },
+    "SetChatroomMuted": {
+      "a": "@manage"
+    },
+    "SetPaperFavorite": {
+      "a": "@free"
+    },
+    "SetTestAdmission": {
+      "a": "@free"
+    },
+    "SplitMailboxItem": {
+      "a": "@write"
+    },
+    "StartPaperReview": {
+      "a": "@free"
+    },
+    "StartReportMedia": {
+      "a": "@use"
+    },
+    "StopArticleBuild": {
+      "a": "@use"
+    },
+    "SyncPaperLibrary": {
+      "a": "@free"
+    },
+    "UpdateRepoBranch": {
+      "a": "@write"
+    },
+    "UpdateUserStatus": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "WatchTriggerPath": {
+      "a": "@read"
+    },
+    "CancelReportMedia": {
+      "a": "@use"
+    },
+    "CommitRepoChanges": {
+      "a": "@write"
+    },
+    "DeleteSharedState": {
+      "a": "@write"
+    },
+    "ExportPaperBibtex": {
+      "a": "@free"
+    },
+    "GenerateWorkbench": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2186,33 +1116,378 @@
       "a": "@free",
       "r": "@portal"
     },
-    "GetKnowledgeItem": {
+    "GetPermissionNode": {
       "a": "@free",
       "r": "@portal"
     },
-    "GetLineageDirectory": {
+    "GetRepoLatexBuild": {
+      "a": "@read"
+    },
+    "GetRepoStatistics": {
+      "a": "@read"
+    },
+    "GetReportByOrigin": {
       "a": "@free",
       "r": "@portal"
     },
-    "GetLineageNodeMessageCounts": {
+    "GetSessionRestart": {
+      "a": "@read"
+    },
+    "GetTestCaseSource": {
+      "a": "@free"
+    },
+    "GetUserNavigation": {
+      "a": "@manage"
+    },
+    "InjectMailboxItem": {
+      "a": "@write"
+    },
+    "ListBusinessTasks": {
       "a": "@free",
       "r": "@portal"
     },
-    "GetLineageNodeMetadata": {
+    "ListPaperArchives": {
+      "a": "@free"
+    },
+    "ListPaperCCFYears": {
+      "a": "@free"
+    },
+    "ListResourceFiles": {
+      "a": "@read"
+    },
+    "ListResourceTypes": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "ListTemplateStore": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "MarkWallBlockRead": {
       "a": "@free",
       "r": "@portal"
+    },
+    "MergeMailboxItems": {
+      "a": "@write"
+    },
+    "RefreshWallSearch": {
+      "a": "@use"
+    },
+    "RequestPermission": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ResetUserPassword": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "RotateTauResident": {
+      "a": "@free"
+    },
+    "SetTelepusEnabled": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "UnpublishTemplate": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "UpdateMailboxItem": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateSharedState": {
+      "a": "@write"
+    },
+    "ApplyWorkbenchPlan": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "BindTelepusContact": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "CreateContextReset": {
+      "a": "@write"
+    },
+    "CreateNotification": {
+      "a": "@communicate",
+      "r": "@public"
+    },
+    "CreatePaperArchive": {
+      "a": "@free"
+    },
+    "DeliverUserMessage": {
+      "a": "@communicate"
+    },
+    "DiscardRepoChanges": {
+      "a": "@write"
+    },
+    "ExplainPaperFigure": {
+      "a": "@free"
+    },
+    "GetKnowledgeDetail": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetMailbox:user_id": {
+      "a": "@manage"
+    },
+    "GetMessageArtifact": {
+      "a": "@read"
     },
     "GetNativeWorkbench": {
       "a": "@free",
       "r": "@portal"
     },
-    "GetNavigationFavoriteStatuses": {
+    "GetProjectDeletion": {
       "a": "@free",
       "r": "@portal"
     },
-    "GetPortalAvatarSettings": {
+    "GetResidentRequest": {
+      "a": "@read"
+    },
+    "GetResidentSidebar": {
       "a": "@free",
       "r": "@portal"
+    },
+    "GetRuntimeCapacity": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "GetWallTestBinding": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWorkbenchFacade": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListComponentTypes": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "ListPaperCCFPapers": {
+      "a": "@free"
+    },
+    "ListPaperCCFVenues": {
+      "a": "@free"
+    },
+    "ListResidentStates": {
+      "a": "@read"
+    },
+    "ListUIAssociations": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "MoveKnowledgeItems": {
+      "a": "@write"
+    },
+    "ResolveTriggerPath": {
+      "a": "@manage"
+    },
+    "RevokeUserSessions": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "SearchArticleFiles": {
+      "a": "@read"
+    },
+    "SetBackendUseScope": {
+      "a": "@manage"
+    },
+    "SetComponentPaused": {
+      "a": "@manage"
+    },
+    "StartPaperDeepRead": {
+      "a": "@free"
+    },
+    "SubmitReportReview": {
+      "a": "@write"
+    },
+    "UnpublishPulseItem": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UnregisterResource": {
+      "a": "@write"
+    },
+    "UpdateUserCategory": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "CheckModelApi:fixed": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "CreateCandidateFork": {
+      "a": "@write"
+    },
+    "CreateKnowledgeFile": {
+      "a": "@write"
+    },
+    "DeleteCandidateFork": {
+      "a": "@write"
+    },
+    "DeleteFunctionBlock": {
+      "a": "@write"
+    },
+    "EnrichPaperCCFEntry": {
+      "a": "@free"
+    },
+    "ExtractPaperFigures": {
+      "a": "@free"
+    },
+    "GeneratePaperFigure": {
+      "a": "@free"
+    },
+    "GetComponentRuntime": {
+      "a": "@read"
+    },
+    "GetDirectoryCleanup": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetExplanationMedia": {
+      "a": "@read"
+    },
+    "GetLineageDirectory": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetPaperArchiveTree": {
+      "a": "@free"
+    },
+    "GetPermissionScheme": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetPermissionSystem": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetRepoDescriptions": {
+      "a": "@read"
+    },
+    "GetResidentSettings": {
+      "a": "@read"
+    },
+    "GetResourceCreation": {
+      "a": "@read"
+    },
+    "GetWorkspaceHandoff": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "ListArticleComments": {
+      "a": "@read"
+    },
+    "ListMessageAttempts": {
+      "a": "@read"
+    },
+    "ListNavigationPages": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListPortalInstances": {
+      "a": "@manage",
+      "r": "@instances"
+    },
+    "ListRepoCredentials": {
+      "a": "@manage"
+    },
+    "ListUserInvitations": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "PlacePaperInArchive": {
+      "a": "@free"
+    },
+    "ReadScriptRunOutput": {
+      "a": "@read"
+    },
+    "RegisterWallProject": {
+      "a": "@manage"
+    },
+    "RemoveUIAssociation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ReviseWorkbenchPlan": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RunWorkspaceHandoff": {
+      "a": "@use"
+    },
+    "SaveKnowledgeDetail": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SetResourceFavorite": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UnbindTelepusWeixin": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateFacadeSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateFunctionBlock": {
+      "a": "@write"
+    },
+    "UpdateLineageLayout": {
+      "a": "@write"
+    },
+    "UpdateWorkbenchPage": {
+      "a": "@write"
+    },
+    "UpdateWorkspaceFile": {
+      "a": "@write"
+    },
+    "CancelSessionRestart": {
+      "a": "@use"
+    },
+    "CheckModelApi:api_id": {
+      "a": "@manage"
+    },
+    "CheckProviderAccount": {
+      "a": "@use"
+    },
+    "ClearMailbox:user_id": {
+      "a": "@write"
+    },
+    "ConfigureFlowControl": {
+      "a": "@manage"
+    },
+    "CreateUploadFromFile": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "CreateUserInvitation": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "DeleteRepoCredential": {
+      "a": "@manage"
+    },
+    "GetAgentUsageSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetExecutionSettings": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "GetInstructionSchema": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetPaperReviewStatus": {
+      "a": "@free"
     },
     "GetPortalPreferences": {
       "a": "@free",
@@ -2222,51 +1497,290 @@
       "a": "@free",
       "r": "@portal"
     },
-    "GetResidentChatProjection": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetResidentNavigationTarget": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetResidentRestartOptions": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetResidentRuntimeCatalog": {
-      "a": "@free",
-      "r": "@portal"
-    },
     "GetResidentShortcuts": {
       "a": "@free",
       "r": "@portal"
     },
-    "GetResidentSidebar": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetResidentToolSettings": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetResidentWatchboard": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetResourceIndexStatus": {
-      "a": "@free",
-      "r": "@portal"
+    "GetResidentSummaries": {
+      "a": "@read"
     },
     "GetResourceReference": {
       "a": "@free",
       "r": "@portal"
     },
-    "GetScheduledTriggerOverview": {
+    "GetTemplateStoreItem": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "InstallStoreTemplate": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "ListChatroomMessages": {
+      "a": "@read"
+    },
+    "ListProviderAccounts": {
+      "a": "@read",
+      "r": "@ai_backends"
+    },
+    "ListResidentRequests": {
+      "a": "@read"
+    },
+    "ListUserAccessTokens": {
+      "a": "@manage"
+    },
+    "ListWorkbenchEntries": {
       "a": "@free",
       "r": "@portal"
     },
-    "GetWorkbenchActivationReport": {
+    "PrepareKnowledgeChat": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "PrepareResidentInput": {
+      "a": "@communicate"
+    },
+    "QueryResourceCatalog": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ReadPaperAnnotations": {
+      "a": "@free"
+    },
+    "RecoverPaperDeepRead": {
+      "a": "@free"
+    },
+    "RefreshResourceIndex": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ReplyToFacadeMessage": {
+      "a": "@communicate"
+    },
+    "RevokeUserInvitation": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "SetBoardReadPosition": {
+      "a": "@write"
+    },
+    "SetWallBlockReviewed": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "StartPaperCollection": {
+      "a": "@free"
+    },
+    "StartPaperExperiment": {
+      "a": "@free"
+    },
+    "UnbindTelepusContact": {
+      "a": "@manage",
+      "r": "@user_directory"
+    },
+    "UpdateWallAutomation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "AnswerResidentRequest": {
+      "a": "@communicate"
+    },
+    "CancelResidentRequest": {
+      "a": "@communicate"
+    },
+    "ConfirmTemplateScript": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "CreateChatroomMessage": {
+      "a": "@communicate"
+    },
+    "CreatePermissionEntry": {
+      "a": "@manage"
+    },
+    "CreateUserAccessToken": {
+      "a": "@manage"
+    },
+    "CreateWorkspace:fixed": {
+      "a": "@manage",
+      "r": "@operations"
+    },
+    "DeleteKnowledgeDetail": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "DeletePendingDelivery": {
+      "a": "@write"
+    },
+    "DeletePermissionEntry": {
+      "a": "@manage"
+    },
+    "DeleteProviderAccount": {
+      "a": "@manage"
+    },
+    "GetAgentStatusSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetConversationEvents": {
+      "a": "@read"
+    },
+    "GetLineageDiagnostics": {
+      "a": "@read"
+    },
+    "GetPaperChatWorkspace": {
+      "a": "@free"
+    },
+    "GetProjectDiscussions": {
+      "a": "@read"
+    },
+    "GetResidentWatchboard": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListMentionPrincipals": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListPendingDeliveries": {
+      "a": "@read"
+    },
+    "ListPermissionSchemes": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListResourceFavorites": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ReadScriptRunArtifact": {
+      "a": "@read"
+    },
+    "RecordPaperReaderOpen": {
+      "a": "@free"
+    },
+    "RefreshReportRevision": {
+      "a": "@write"
+    },
+    "RegisterPaperCCFEntry": {
+      "a": "@free"
+    },
+    "RegisterPaperFromPage": {
+      "a": "@free"
+    },
+    "ResetComponentRuntime": {
+      "a": "@use"
+    },
+    "ResolveRelayedRequest": {
+      "a": "@write"
+    },
+    "RevokeUserAccessToken": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SearchPermissionNodes": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "StartExplanationMedia": {
+      "a": "@use"
+    },
+    "StartWorkbenchReverse": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SubmitResidentSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UnregisterWallProject": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateChatroomMessage": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdatePendingDelivery": {
+      "a": "@write"
+    },
+    "UpdatePostReadVersion": {
+      "a": "@write"
+    },
+    "UpdateProviderAccount": {
+      "a": "@manage"
+    },
+    "ValidateReportSources": {
+      "a": "@read"
+    },
+    "CancelExplanationMedia": {
+      "a": "@use"
+    },
+    "CancelResourceCreation": {
+      "a": "@write"
+    },
+    "CommitPaperAnnotations": {
+      "a": "@free"
+    },
+    "ConfirmComponentScript": {
+      "a": "@write"
+    },
+    "CreatePermissionScheme": {
+      "a": "@manage",
+      "r": "@permissions"
+    },
+    "CreateTemplate:@public": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "CreateWorkspaceHandoff": {
+      "a": "@write"
+    },
+    "DeletePermissionScheme": {
+      "a": "@manage",
+      "r": "@permissions"
+    },
+    "DeleteWorkspaceHandoff": {
+      "a": "@write"
+    },
+    "ExtractPaperReferences": {
+      "a": "@free"
+    },
+    "GenerateSeedCandidates": {
+      "a": "@use"
+    },
+    "GetActiveAgentOverview": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetFacadeSummaryInputs": {
+      "a": "@read"
+    },
+    "GetFacadeSummaryStatus": {
+      "a": "@read"
+    },
+    "GetLineageNodeMetadata": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetMailbox:resident_id": {
+      "a": "@read"
+    },
+    "GetPaperDeepReadStatus": {
+      "a": "@free"
+    },
+    "GetPortalAccessControl": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "GetPortalFeatureSwitch": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "GetProviderUsageEvents": {
+      "a": "@use"
+    },
+    "GetResourceIndexStatus": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2278,7 +1792,7 @@
       "a": "@free",
       "r": "@portal"
     },
-    "InitializeNativeWorkbench": {
+    "GetWorkbenchPanelState": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2286,131 +1800,151 @@
       "a": "@free",
       "r": "@portal"
     },
-    "ListCatalogSemanticSearches": {
+    "ListNoticeMentionUsers": {
       "a": "@free",
       "r": "@portal"
     },
-    "ListMentionPrincipals": {
+    "ListPaperResearchChats": {
+      "a": "@free"
+    },
+    "ListRecentPaperReading": {
+      "a": "@free"
+    },
+    "ListResearchMapChanges": {
+      "a": "@read"
+    },
+    "RegisterPaperReference": {
+      "a": "@free"
+    },
+    "ResolveWorkbenchObject": {
       "a": "@free",
       "r": "@portal"
     },
-    "ListNavigationPages": {
+    "RetractChatroomMessage": {
       "a": "@free",
       "r": "@portal"
     },
-    "ListReleaseConfigurations": {
+    "RetryPaperResearchChat": {
+      "a": "@free"
+    },
+    "SearchChatroomMessages": {
+      "a": "@read"
+    },
+    "SearchResidentMessages": {
+      "a": "@read"
+    },
+    "SetPortalFeatureSwitch": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "SetResourceTypeEnabled": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "SubmitTelepusWeixinPin": {
       "a": "@free",
       "r": "@portal"
     },
-    "ListResidentForwardTargets": {
+    "UpdateChatroomReaction": {
+      "a": "@communicate"
+    },
+    "UpdatePermissionScheme": {
+      "a": "@manage",
+      "r": "@permissions"
+    },
+    "UpdateResidentSettings": {
+      "a": "@manage"
+    },
+    "UpdateWorkspaceHandoff": {
+      "a": "@write"
+    },
+    "ApplyResearchMapChanges": {
+      "a": "@write"
+    },
+    "CancelExplanationReview": {
       "a": "@free",
       "r": "@portal"
     },
-    "ListResourceFavorites": {
+    "CreatePaperResearchChat": {
+      "a": "@free"
+    },
+    "ForkResident:lineage_id": {
+      "a": "@write"
+    },
+    "GetArticleBuildSettings": {
+      "a": "@read"
+    },
+    "GetEffectivePermissions": {
+      "a": "@manage"
+    },
+    "GetKnowledgeTagsBinding": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "GetPortalAvatarSettings": {
       "a": "@free",
       "r": "@portal"
     },
-    "ListUIAssociations": {
+    "GetPortalWallScheduling": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "GetProviderAccountCheck": {
+      "a": "@use"
+    },
+    "GetProviderAccountLogin": {
+      "a": "@manage"
+    },
+    "GetProviderAccountSetup": {
+      "a": "@use"
+    },
+    "GetRepoAutomationStatus": {
+      "a": "@read"
+    },
+    "GetResidentSummaryQueue": {
+      "a": "@read",
+      "r": "@public"
+    },
+    "GetResidentToolSettings": {
       "a": "@free",
       "r": "@portal"
     },
-    "ListWorkbenchEntries": {
+    "GetTelepusWeixinBinding": {
       "a": "@free",
       "r": "@portal"
     },
-    "PrepareKnowledgeChat": {
-      "a": "@free",
-      "r": "@portal"
+    "GetTemplateApplyPreview": {
+      "a": "@write"
     },
-    "PublishWorkbenchRevision": {
-      "a": "@free",
-      "r": "@portal"
+    "ListAgentContextOptions": {
+      "a": "@read",
+      "r": "@public"
     },
-    "PutUIAssociation": {
-      "a": "@free",
-      "r": "@portal"
+    "ListPaperCollectionJobs": {
+      "a": "@free"
     },
-    "QueryResourceCatalog": {
-      "a": "@free",
-      "r": "@portal"
+    "ListPermissionEntries:p": {
+      "a": "@manage"
+    },
+    "ListPermissionEntries:r": {
+      "a": "@read"
     },
     "ReadLinkedWorkspaceFile": {
       "a": "@free",
       "r": "@portal"
     },
-    "RefreshAgentStatusSummary": {
+    "RegisterProviderAccount": {
       "a": "@free",
       "r": "@portal"
     },
-    "RefreshCatalogSemanticSearch": {
-      "a": "@free",
-      "r": "@portal"
+    "RegisterWorkspace:fixed": {
+      "a": "@manage",
+      "r": "@operations"
     },
-    "RefreshResourceIndex": {
-      "a": "@free",
-      "r": "@portal"
+    "ResolveEffectActivation": {
+      "a": "@manage"
     },
-    "RegisterExplanationReport": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "RemoveUIAssociation": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "ResolveExplanationReport": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "ReviseWorkbenchPlan": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SaveKnowledgeDetail": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "StartReleaseRun": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SaveReleaseConfiguration": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SearchResidentDiscoveries": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SetResourceFavorite": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "StartCatalogSemanticSearch": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "StartWorkbenchReverse": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SuggestCatalogResources": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdatePortalPreferences": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateWorkbenchDefinition": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetWorkbenchFacade": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetWorkbenchPanelState": {
+    "ResumeExplanationReview": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2418,17 +1952,539 @@
       "a": "@free",
       "r": "@portal"
     },
-    "ResolveWorkbenchObject": {
+    "SelectPaperResearchChat": {
+      "a": "@free"
+    },
+    "SuggestCatalogResources": {
       "a": "@free",
       "r": "@portal"
     },
-    "ObserveWorkbenchReferences": {
+    "UpdateExecutionSettings": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "UpdateInstalledTemplate": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "UpdateKnowledgeFileName": {
+      "a": "@write"
+    },
+    "UpdatePermissionEntry:r": {
+      "a": "@manage"
+    },
+    "UpdatePortalPreferences": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateResearchMapLayout": {
+      "a": "@write"
+    },
+    "UpdateResidentReporting": {
+      "a": "@write"
+    },
+    "WatchConversationEvents": {
+      "a": "@read"
+    },
+    "ActivatePermissionScheme": {
+      "a": "@manage",
+      "r": "@permissions"
+    },
+    "AttachReportPresentation": {
+      "a": "@write"
+    },
+    "ClaimResidentSummaryJobs": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ClearMailbox:resident_id": {
+      "a": "@write"
+    },
+    "CreatePaperArchiveFolder": {
+      "a": "@free"
+    },
+    "CreateWorkspace:owner_id": {
+      "a": "@write"
+    },
+    "DeletePaperCollectionJob": {
+      "a": "@free"
+    },
+    "GenerateRepoDescriptions": {
+      "a": "@use"
+    },
+    "GetArticleBuildPreflight": {
+      "a": "@read"
+    },
+    "GetConversationIndexPage": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetExplanationPageReview": {
+      "a": "@read"
+    },
+    "GetFamilyChatPreferences": {
+      "a": "@read"
+    },
+    "GetPaperExperimentStatus": {
+      "a": "@free"
+    },
+    "GetPortalDataDirectories": {
+      "a": "@manage",
+      "r": "@instances"
+    },
+    "GetPortalNetworkSettings": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "GetTemplateUpdatePreview": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "ListChatroomInputHistory": {
+      "a": "@read"
+    },
+    "ListResidentInputHistory": {
+      "a": "@read"
+    },
+    "PreviewWallDocumentation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "PublishWorkbenchRevision": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ResolveExplanationReport": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SaveReleaseConfiguration": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SubmitPortalDataAreaMove": {
+      "a": "@manage",
+      "r": "@instances"
+    },
+    "UpdateLineage:lineage_id": {
+      "a": "@write"
+    },
+    "UpdatePortalNetworkProxy": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "ApplyArticleCommentAction": {
+      "a": "@write"
+    },
+    "CancelTemplateScriptDraft": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "CreateTemporaryCredential": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "DeleteDeviceSshCredential": {
+      "a": "@manage"
+    },
+    "DeleteWorkbenchDefinition": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ForwardMessagesToChatroom": {
+      "a": "@communicate"
+    },
+    "ForwardMessagesToResident": {
+      "a": "@communicate"
+    },
+    "GetDeletedResidentHistory": {
+      "a": "@manage"
+    },
+    "GetPaperReaderTranslation": {
+      "a": "@free"
+    },
+    "GetPaperRegistrationDraft": {
+      "a": "@free"
+    },
+    "GetPortalOperationBinding": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetPromptInjectionPreview": {
+      "a": "@read"
+    },
+    "GetResidentChatProjection": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentInitialization": {
+      "a": "@read"
+    },
+    "GetResidentRestartOptions": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentRuntimeCatalog": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResourceBackupOverview": {
+      "a": "@free"
+    },
+    "InitializeNativeWorkbench": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "InstallStoreTemplateAsNew": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "ListReleaseConfigurations": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "PreparePaperChatWorkspace": {
+      "a": "@free"
+    },
+    "RefreshAgentStatusSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RegisterExplanationReport": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ReleaseResidentSummaryJob": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RevokeTemporaryCredential": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SearchResidentDiscoveries": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SetUserNavigationFavorite": {
+      "a": "@write"
+    },
+    "StartTelepusWeixinBinding": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateDeviceSshCredential": {
+      "a": "@manage"
+    },
+    "UpdateResidentWorkSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateTemporaryCredential": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateWorkbenchDefinition": {
       "a": "@free",
       "r": "@portal"
     },
     "BrowseWorkbenchDirectories": {
       "a": "@free",
       "r": "@portal"
+    },
+    "CancelComponentScriptDraft": {
+      "a": "@write"
+    },
+    "CancelProviderAccountLogin": {
+      "a": "@manage"
+    },
+    "CheckInstructionPermission": {
+      "a": "@manage"
+    },
+    "CreateProviderAccountLogin": {
+      "a": "@manage"
+    },
+    "DeleteGeneratedPaperFigure": {
+      "a": "@free"
+    },
+    "GetAccountResidentOverview": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetPaperTranslationBinding": {
+      "a": "@free"
+    },
+    "GetPortalInstanceOperation": {
+      "a": "@manage",
+      "r": "@instances"
+    },
+    "InstallArticleDependencies": {
+      "a": "@use"
+    },
+    "ListResidentForwardTargets": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "MeasurePortalDataDirectory": {
+      "a": "@manage",
+      "r": "@instances"
+    },
+    "ObserveWorkbenchReferences": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RegisterWorkspace:owner_id": {
+      "a": "@write"
+    },
+    "SetPermissionSystemEnabled": {
+      "a": "@manage",
+      "r": "@permissions"
+    },
+    "StartCatalogSemanticSearch": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SubmitPortalInstanceAction": {
+      "a": "@manage",
+      "r": "@instances"
+    },
+    "UpdateArticleBuildSettings": {
+      "a": "@manage"
+    },
+    "UpdateChatroomReadPosition": {
+      "a": "@write"
+    },
+    "UpdateProviderAccountLogin": {
+      "a": "@manage"
+    },
+    "UpdateWorkbenchReversePlan": {
+      "a": "@write"
+    },
+    "DeleteCatalogSemanticSearch": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetLineageNodeMessageCounts": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentNavigationTarget": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetScheduledTriggerOverview": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListCatalogSemanticSearches": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RetryResidentInitialization": {
+      "a": "@use"
+    },
+    "SubmitExplanationPageReview": {
+      "a": "@write"
+    },
+    "UpdateFamilyChatPreferences": {
+      "a": "@write"
+    },
+    "CancelPaperReaderTranslation": {
+      "a": "@free"
+    },
+    "GetResidentTextInputSnapshot": {
+      "a": "@read"
+    },
+    "GetWorkbenchActivationReport": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RefreshCatalogSemanticSearch": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SubmitExplanationMediaReview": {
+      "a": "@write"
+    },
+    "GetNavigationFavoriteStatuses": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetTelepusWeixinNotifications": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "MoveLineageObjects:lineage_id": {
+      "a": "@manage"
+    },
+    "RequestPaperReaderTranslation": {
+      "a": "@free"
+    },
+    "RequestResidentSummaryRebuild": {
+      "a": "@use"
+    },
+    "ApplyLineageChanges:lineage_id": {
+      "a": "@write"
+    },
+    "GetProviderAccountDeletionPlan": {
+      "a": "@manage"
+    },
+    "RefreshPaperDeepReadProvenance": {
+      "a": "@free"
+    },
+    "UpdatePermissionEntry:entry_id": {
+      "a": "@manage"
+    },
+    "ApplyLineageChanges:create_wire": {
+      "a": "@write"
+    },
+    "ApplyLineageChanges:delete_wire": {
+      "a": "@write"
+    },
+    "ApplyLineageChanges:update_duty": {
+      "a": "@write"
+    },
+    "ApplyLineageChanges:update_wire": {
+      "a": "@write"
+    },
+    "ForkResident:source_resident_id": {
+      "a": "@read"
+    },
+    "GetInstructionExecution:@portal": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetProviderAccountConfiguration": {
+      "a": "@manage"
+    },
+    "MoveWorkspaceHandoff:lineage_id": {
+      "a": "@write"
+    },
+    "ResolveMessageContextReferences": {
+      "a": "@read"
+    },
+    "AbsorbContext:source_resident_id": {
+      "a": "@read"
+    },
+    "AbsorbContext:target_resident_id": {
+      "a": "@write"
+    },
+    "BrowseProviderAccountDirectories": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "GetPermissionSchemeCreatePreview": {
+      "a": "@manage",
+      "r": "@permissions"
+    },
+    "GetPermissionSchemeUpdatePreview": {
+      "a": "@manage",
+      "r": "@permissions"
+    },
+    "GetTemplateCreatePreview:@public": {
+      "a": "@write",
+      "r": "@public"
+    },
+    "UpdateLineage:changes.project_id": {
+      "a": "@manage"
+    },
+    "UpdateTelepusWeixinNotifications": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "MoveWorkspaceHandoff:workspace_id": {
+      "a": "@write"
+    },
+    "UpdateProviderAccountRegistration": {
+      "a": "@manage"
+    },
+    "DiscoverProviderAccountDirectories": {
+      "a": "@manage",
+      "r": "@settings"
+    },
+    "UpdateProviderAccountConfiguration": {
+      "a": "@manage"
+    },
+    "UpdateResidentSummaryConsolidation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetLineageChangesPreview:lineage_id": {
+      "a": "@write"
+    },
+    "ApplyLineageChanges:create_component": {
+      "a": "@write"
+    },
+    "ApplyLineageChanges:delete_component": {
+      "a": "@write"
+    },
+    "ApplyLineageChanges:update_component": {
+      "a": "@write"
+    },
+    "GetLineageChangesPreview:create_wire": {
+      "a": "@write"
+    },
+    "GetLineageChangesPreview:delete_wire": {
+      "a": "@write"
+    },
+    "GetLineageChangesPreview:update_duty": {
+      "a": "@write"
+    },
+    "GetLineageChangesPreview:update_wire": {
+      "a": "@write"
+    },
+    "GetPermissionSchemeActivationPreview": {
+      "a": "@manage",
+      "r": "@permissions"
+    },
+    "MoveLineageObjects:target_lineage_id": {
+      "a": "@manage"
+    },
+    "ListPaperDeepReadProvenanceCandidates": {
+      "a": "@free"
+    },
+    "GetInstructionExecution:instruction_id": {
+      "a": "@read"
+    },
+    "ForkResident:context_source_resident_id": {
+      "a": "@read"
+    },
+    "CreateTemplate:from_selection.lineage_id": {
+      "a": "@read"
+    },
+    "GetLineageChangesPreview:create_component": {
+      "a": "@write"
+    },
+    "GetLineageChangesPreview:delete_component": {
+      "a": "@write"
+    },
+    "GetLineageChangesPreview:update_component": {
+      "a": "@write"
+    },
+    "ApplyLineageChanges:delete_resident.lineage_id": {
+      "a": "@write"
+    },
+    "ApplyLineageChanges:delete_resident.resident_id": {
+      "a": "@write"
+    },
+    "GetTemplateCreatePreview:from_selection.lineage_id": {
+      "a": "@read"
+    },
+    "GetLineageChangesPreview:delete_resident.lineage_id": {
+      "a": "@write"
+    },
+    "GetLineageChangesPreview:delete_resident.resident_id": {
+      "a": "@manage"
     }
+  },
+  "mailbox_todo_scope": "personal_space",
+  "new_project_admins": true,
+  "mailbox_todo_actions": {
+    "ReadResource": "@read",
+    "UpdateResource": "@write",
+    "ResolveResource": "@read",
+    "SearchResources": "@read",
+    "RegisterResource": "@free",
+    "UnregisterResource": "@write"
   }
 }

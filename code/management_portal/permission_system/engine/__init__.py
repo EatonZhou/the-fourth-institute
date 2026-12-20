@@ -94,11 +94,15 @@ class Engine:
     # -- questions -------------------------------------------------------------------
 
     def decide(self, principal: str, requests: Sequence[tuple[str, str]], *,
-               snapshot: Snapshot | None = None, deny_only: frozenset[int] = frozenset()) -> list[Decision]:
+               snapshot: Snapshot | None = None, deny_only: frozenset[int] = frozenset(), trace=None) -> list[Decision]:
         """One decision per ``(action, resource)`` for the principal."""
         if not requests:
             return []
         _path, grants, paths = self.grants(principal, [resource for _action, resource in requests], snapshot=snapshot)
+        if trace is not None:
+            trace.extend({"p_path": list(_path), "a_path": list(self.a_path(action)),
+                          "r_path": list(paths[resource]), "deny_only": index in deny_only}
+                         for index, (action, resource) in enumerate(requests))
         now = self.clock()
         return [grants.decide(self.a_path(action), paths[resource], now, deny_only=index in deny_only)
                 for index, (action, resource) in enumerate(requests)]

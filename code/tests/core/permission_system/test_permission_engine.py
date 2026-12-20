@@ -85,7 +85,7 @@ def portal_facts():
 def levels(engine, scheme, principal, resource):
     """The widest of the default scheme's A nodes @admin ⊃ @contributor ⊃ @viewer the principal holds on ``resource``."""
     names = [name for name in ("admin", "contributor", "viewer")]
-    decisions = engine.decide(principal, [(f"@{name}", resource) for name in names])
+    decisions = engine.decide(principal, [({"admin": "@full", "contributor": "@write", "viewer": "@read"}[name], resource) for name in names])
     return next((name for name, decision in zip(names, decisions) if decision.allowed), "none")
 
 
@@ -966,20 +966,6 @@ def test_workspace_and_team_inherit_project_without_registrant_grant(store):
     from management_portal.permission_system.facts import fact_from_record
 
     doc = deepcopy(builtin_documents()["default"])
-    nodes = doc["trees"]["R"]["nodes"]
-    next(n for n in nodes if n["id"] == "@projects")["parent"] = "@portal"
-    start = next(i for i, n in enumerate(nodes) if n["id"] == "@workspace")
-    nodes[start:start] = [
-        dict(id="@standalone", parent="@shared", each="workspace"),
-        dict(id="@team_ws", parent="@lineage", under="lineage", each="workspace"),
-        dict(id="@project_ws", parent="@project", under="project", each="workspace"),
-    ]
-    doc["entries"] = [e for e in doc["entries"] if e["id"] != "lineage_members"]
-    for e in doc["entries"]:
-        if e["id"] == "workspace_registrant":
-            e["r"] = "@standalone"
-        if e["id"] == "steward":
-            e.update(r="@personal_ama_space", relation="personal_steward")
     scheme = compile_scheme(doc)
     ama, family = "lineage_888888888888", "family_888888888888"
     personal = Fact("family", family, {"lineage": ama}, steward=STEWARD)
@@ -999,21 +985,28 @@ def test_workspace_and_team_inherit_project_without_registrant_grant(store):
     instance.sync(owned[1:])
     engine = engine_for(scheme, store)
     grants = rows(instance.store)
-    assert (PROJECT, "@admin", PROJECT) in grants
-    assert (team, "@admin", team) not in grants
-    assert (STEWARD, "@admin", OTHER_LINEAGE) not in grants
-    assert (STEWARD, "@admin", ama) in grants
-    assert (OTHER, "@admin", independent.id) in grants
+    assert (PROJECT, "@full", PROJECT) in grants
+    assert (team, "@full", team) not in grants
+    assert (STEWARD, "@full", OTHER_LINEAGE) not in grants
+    assert (STEWARD, "@full", ama) in grants
+    assert (OTHER, "@full", independent.id) in grants
     for w in owned:
         assert not any(r == w.id for p, a, r in grants)
         assert levels(engine, scheme, RESIDENT, w.id) == "admin"
         assert levels(engine, scheme, OTHER, w.id) == "none"
     instance.sync([replace(personal, steward=RESIDENT)])
-    assert (STEWARD, "@admin", ama) not in rows(instance.store)
-    assert (RESIDENT, "@admin", ama) in rows(instance.store)
+    assert (STEWARD, "@full", ama) not in rows(instance.store)
+    assert (RESIDENT, "@full", ama) in rows(instance.store)
     instance.complete([*facts, *owned, independent])
     assert rows(instance.store) == grants
     instance.sync([workspace(3, team)])
-    assert (OTHER, "@admin", independent.id) not in rows(instance.store)
+    assert (OTHER, "@full", independent.id) not in rows(instance.store)
     assert levels(engine, scheme, RESIDENT, independent.id) == "admin"
     assert levels(engine, scheme, OTHER, independent.id) == "none"
+
+    instance.complete([*facts, *owned, independent])
+    assert (OTHER, "@full", independent.id) in rows(instance.store)
+    instance.complete([*facts, *owned, workspace(3, team)])
+    assert (OTHER, "@full", independent.id) not in rows(instance.store)
+    instance.unregister("user", ["alice"])
+    assert not any("personal_space:alice" in row for row in rows(instance.store))

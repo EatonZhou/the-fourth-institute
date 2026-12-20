@@ -95,7 +95,7 @@ export default (() => {
       return `<div class="permInstView" data-instance-view>
         <p class="permSchemeHelp">${esc(t("实例表是这套方案判定时实际查询的权限表。每一行允许（permit）或拒绝（deny）P、A、R 三个节点之下全部元素的组合，deny 优先；落在 deny 之内的 permit 照常保存，但不起作用。新对象出现时 Portal 按规则写入它的表项；对象删除时引用它的表项一起删除。这里的增删改只改这一行，不做其他检查。"))}</p>
         ${builtin ? `<p class="permSchemeHelp" data-builtin-instance>${esc(t("发布改变内置规则的树或表规则时，实例按新规则重新生成，这里的编辑写回；引用的节点已不存在的表项写不回，列在上次随发布重新生成的记录中。发布只改指令分类时，实例不动。"))}</p>`
-          : `<p class="permSchemeHelp">${esc(t("保存修改过的树或表规则时，实例按新规则重新生成，这里的编辑不保留。"))}${dirty() ? ` <strong>${esc(t("规则有未保存的修改；这里显示的是当前保存的实例。"))}</strong>` : ""}</p>`}
+          : `<p class="permSchemeHelp">${esc(t("修改规则时保留手工授权、停用状态和删除记录。若引用节点将消失，请先处理相关表项。"))}${dirty() ? ` <strong>${esc(t("规则有未保存的修改；这里显示的是当前保存的实例。"))}</strong>` : ""}</p>`}
         ${noInstance ? `<p class="permSchemeNotice" data-no-instance>${esc(t("这套方案还没有实例。设为当前方案时会按规则和 Portal 现有对象生成实例，之后即可添加表项。"))}</p>` : ""}
         ${filters}
         ${inst.error ? `<p class="permSchemeNotice" data-tone="error" role="alert">${esc(inst.error)}</p>` : ""}

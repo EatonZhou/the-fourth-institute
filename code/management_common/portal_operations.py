@@ -7,10 +7,10 @@ from management_common.site.config import read_site_config
 
 
 OPERATIONS = {
-    "publish_release": "@admin",
-    "install_provider_runtime": "@admin",
-    "article_restore": "@admin",
-    "colab_session": "@contributor",
+    "publish_release": "@full",
+    "install_provider_runtime": "@full",
+    "article_restore": "@full",
+    "colab_session": "@write",
 }
 
 

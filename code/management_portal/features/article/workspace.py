@@ -4,7 +4,7 @@ from management_portal.features.article import files, settings
 
 
 def require_write(article_id: str, actor: str) -> None:
-    if not permission_system.allows_roles(actor, [("@contributor", article_id)]):
+    if not permission_system.allows_roles(actor, [("@write", article_id)]):
         raise PermissionError("需要当前 Article 的协作权限才能修改。")
 
 

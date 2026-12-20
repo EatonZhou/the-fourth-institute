@@ -154,7 +154,7 @@ def browse_directories(inv):
 @_result
 def tags_binding(inv):
     return {"resource_id": KNOWLEDGE_TAGS_ID,
-            "can_update": permission_system.allows_roles(inv.caller, [("@admin", "@shared")])}
+            "can_update": permission_system.allows_roles(inv.caller, [("@full", KNOWLEDGE_TAGS_ID)])}
 
 
 HANDLERS = {

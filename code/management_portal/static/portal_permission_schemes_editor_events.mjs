@@ -91,10 +91,14 @@ export default (() => {
         if (field === "title" || field === "id") { doc.entries[Number(index)][field] = input.value.trim(); changed({rerender: false}); }
       } else if (data.instructionFilter !== undefined) { state.filter = input.value; render(); }
       else if (data.check) {
+        if (data.check === "instruction") state.checkInput.arguments = {};
         state.checkInput[data.check] = input.value.trim();
         state.checkResult = null;
         if (data.check === "instruction") render();
-      } else if (data.checkArgument) state.checkInput.arguments[data.checkArgument] = input.value.trim();
+      } else if (data.checkArgument) {
+        state.checkInput.arguments[data.checkArgument] = input.value.trim();
+        state.checkResult = null;
+      }
     });
 
     root.addEventListener("change", event => {

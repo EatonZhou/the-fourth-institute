@@ -56,8 +56,8 @@ def _validate(arguments, service):
 
 def _authorize(actor, arguments, source_root):
     from management_portal import permission_system
-    requirements = [('@admin', arguments['article_id']), ('@admin', arguments['resident_id']),
-                    ('@viewer', source_root), ('@contributor', arguments['project_id'])]
+    requirements = [('@full', arguments['article_id']), ('@full', arguments['resident_id']),
+                    ('@read', source_root), ('@write', arguments['project_id'])]
     if not permission_system.allows_roles(actor, requirements):
         raise PermissionError('Article admin, history admin, source read and target project write are required')
 

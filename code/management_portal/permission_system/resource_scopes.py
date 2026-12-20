@@ -5,7 +5,6 @@ The original instruction's explicit denies still veto the request. No caller
 field can override the saved User, and nothing is cached across requests.
 """
 from dataclasses import replace
-from functools import lru_cache
 import re
 from collections.abc import Mapping
 from management_common.principal.principal_core import actor_principal, validate_user_id
@@ -39,13 +38,6 @@ def targets(instruction, argument_sets):
     return resource_facts().todo_owners(identifiers)
 
 
-@lru_cache(maxsize=1)
-def _legacy_actions():
-    # Schemes saved before the mapping existed inherit the published default.
-    from .scheme.repository import builtin_documents
-    return builtin_documents()["default"]["mailbox_todo_actions"]
-
-
 def requests(instruction, arguments, caller, users, original, *, actions=None, scope="user"):
     creating = instruction == "RegisterResource" and arguments.get("resource_type") == "mailbox_todo"
     searching = instruction == "SearchResources" and arguments.get("resource_type") == "mailbox_todo"
@@ -68,9 +60,10 @@ def requests(instruction, arguments, caller, users, original, *, actions=None, s
         if instruction in {"UpdateResource", "UnregisterResource"} or creating:
             raise PermissionError("只能管理本人待办")
         raise RecordNotFound(identifier or user)
-    role = (actions if actions is not None else _legacy_actions())[instruction]
+    if actions is None:
+        raise PermissionError("权限方案未声明待办操作")
+    role = actions[instruction]
     # Account administration and personal resources can be separate R subtrees.
-    # Old schemes still use the account, including their existing grants.
     from .fact_projection import personal_space
     target = personal_space(user) if scope == "personal_space" else user
     result = [Request(role, target, Slot(element=role, a=role), display_resource=identifier or user)]

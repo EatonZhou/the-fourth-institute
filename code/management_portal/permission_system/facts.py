@@ -91,7 +91,7 @@ def fact_from_record(record: Mapping[str, Any], kind: str) -> Fact:
         if resource_id != "knowledge_tags_7d4e9a2c6f10" or record.get("resource_type") != kind:
             raise ValueError("Knowledge tags permission facts must name the registered singleton")
         # No creator/Project relations can turn the shared configuration into
-        # a project-owned or personal object. The provider also checks @shared.
+        # a project-owned or personal object.
         return Fact(kind, resource_id, {})
     creator = principal_id(attributes.get("created_by") or record.get("created_by") or record.get("author"))
     created_for = principal_id(attributes.get("created_for") or record.get("created_for")) if creator else ""
@@ -197,21 +197,34 @@ class Instance(FactProjection):
                 changed = self._sync(connection, fact) or changed
         return changed
 
+    def _workspace_delta(self, fact, parent, creators):
+        """Only change derived rows when crossing the standalone/owned boundary."""
+        pattern = self.scheme.pattern_of("R", "workspace", {})
+        if not pattern or (parent == pattern.fallback) == (not fact.owners):
+            return set(), set()
+        standalone = set(self.derive(replace(fact, owners={}), creators))
+        if fact.owners:
+            owned = set(self.derive(fact, creators))
+        else:
+            from .requests import resource_type
+            previous = replace(fact, owners={resource_type(parent, named="project"): parent})
+            owned = set(self.derive(previous, creators))
+        before, after = (standalone, owned) if fact.owners else (owned, standalone)
+        return before - after, after - before
+
     def _sync(self, connection, fact: Fact) -> bool:
         if not fact.active:
             return self._unregister(connection, fact)
         changed = False
         known = self.store.objects(connection, [fact.id], lock=True)
-        # A standalone directory can become a Lineage-owned handoff. Retire only
-        # the grants derived from its former standalone pattern on that transition.
-        if fact.kind == "workspace" and fact.id in known and fact.creators and fact.owners:
+        if fact.kind == "workspace" and fact.id in known and fact.creators:
             previous = self.store.paths("R", [fact.id], connection).get(fact.id, ())
-            standalone = self.scheme.pattern_of("R", "workspace", {})
-            if standalone and previous and previous[-2] == standalone.fallback:
-                creators = self._principals(connection, fact.creators)
-                obsolete = set(self.derive(replace(fact, owners={}), creators)) - set(self.derive(fact, creators))
-                if obsolete:
-                    changed = bool(self.store.delete_contents(connection, obsolete))
+            if len(previous) >= 2:
+                removed, added = self._workspace_delta(fact, previous[-2], self._principals(connection, fact.creators))
+                if removed or added:
+                    self.store.delete_contents(connection, removed)
+                    self.store.add_contents(connection, added)
+                    changed = True
         for tree in ("R", "P"):
             parent_path = self._parent_path(connection, tree, fact)
             if parent_path is not None and self.store.place(connection, tree, fact.id, parent_path, kind=fact.kind):
@@ -254,8 +267,11 @@ class Instance(FactProjection):
             # The rows its relations gave that name neither it nor its place: a steward's row on the Lineage.
             removed += self.store.delete_contents(connection, self.relation_rows(forgotten[fact.id]))
         changed = bool(removed or forgotten)
-        for dependent in fact.dependents:
-            changed = self._unregister(connection, Fact(dependent.kind, dependent.id, dependent.owners, False)) or changed
+        dependents = list(fact.dependents)
+        if fact.kind == "user" and not any(d.kind == PERSONAL_SPACE for d in dependents):
+            dependents.append(Fact(PERSONAL_SPACE, personal_space(fact.id), active=False))
+        for dependent in dependents:
+            changed = self._unregister(connection, dependent) or changed
         return changed
 
     def unregister(self, kind: str, resource_ids: Iterable[str], *, connection=None) -> list[str]:
@@ -335,7 +351,6 @@ class Instance(FactProjection):
             temporary = self.store.entries(connection, where="expires_at IS NOT NULL")
             edited = [entry for entry in lasting if entry.disabled or _content(entry) not in baseline]
             deleted = baseline - {_content(entry) for entry in lasting}
-            edited, deleted = _migrate_access(previous, self.scheme, edited, deleted)
             report = self.generate(facts, connection=connection)
             stored = self.store.nodes(connection)
 
@@ -389,7 +404,7 @@ class Instance(FactProjection):
 
         lasting = [entry for entry in entries if not entry.temporary and entry.content in completed.entries]
         edited = [entry for entry in lasting if entry.disabled or entry.content not in baseline]
-        edited, deleted = _migrate_access(previous, self.scheme, edited, baseline - completed.entries.keys())
+        deleted = baseline - completed.entries.keys()
         temporary = [entry for entry in entries if entry.temporary
                      and not any(tree in {"P", "R"} for tree in missing(entry, previous, completed.nodes))]
         unrestored = [{**_listed(entry), "missing": missing(entry, self.scheme, targets)}
@@ -460,6 +475,10 @@ class Instance(FactProjection):
             objects: dict[str, frozenset[Relation]] = {}
             personal = self.personal_lineages(active.values())
             for fact in active.values():
+                if fact.kind == "workspace" and fact.id in known and ("R", fact.id) in stored:
+                    removed, added = self._workspace_delta(fact, stored["R", fact.id][0], creators.get(fact.id, ()))
+                    removals.update(removed)
+                    adds.update(added)
                 relations = self.object_relations(fact, personal.__contains__)
                 if fact.id not in known:
                     adds.update(self.derive(fact, creators.get(fact.id, ())))
@@ -513,23 +532,6 @@ def _flatten(facts: Iterable[Fact]) -> Iterable[Fact]:
 def flatten(facts: Iterable[Fact]) -> list[Fact]:
     """The facts with their dependents, live ones only."""
     return [fact for fact in _flatten(facts) if fact.active]
-
-
-def _migrate_access(previous, current, edited, deleted):
-    """Keep named grants and manual deletions across the role-to-action tree transition.
-
-    Only carry the two equivalent access levels. Other changed capabilities and
-    temporary loans follow the usual explicit unrestored/expiry handling.
-    """
-    if (previous.project_access != "@admin" or current.project_access != "@full"
-            or "@admin" not in previous.trees["A"].nodes):
-        return edited, deleted
-
-    def rename(a):
-        return current.domain_action(a) if a in {"@admin", "@viewer"} else a
-
-    return ([replace(row, a=rename(row.a)) for row in edited],
-            {(effect, p, rename(a), r) for effect, p, a, r in deleted})
 
 
 def _content(entry) -> Content:

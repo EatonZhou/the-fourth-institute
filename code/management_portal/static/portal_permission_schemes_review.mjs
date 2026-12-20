@@ -68,21 +68,20 @@ export default (() => {
       const body = [
         group("新增的表项", added, entryText),
         group("删除的表项", removed, entryText),
-        !pending.merge ? group("将丢失的实例修改", lost, lostLine)
+        !pending.merge ? group("阻止保存的实例修改", lost, lostLine)
           : pending.unrestored?.length ? rows("写不回的表项", pending.unrestored, unrestoredHtml, "data-pending-unrestored")
             : group("写不回的表项", lost, lostLine),
-        pending.merge ? rows("因你删过而没加回的行", pending.deleted_again, deletedAgainHtml, "data-pending-deleted-again") : "",
+        pending.deleted_again?.length ? rows("因你删过而没加回的行", pending.deleted_again, deletedAgainHtml, "data-pending-deleted-again") : "",
       ].join("");
       const head = !pending.regenerates ? t("保存后实例的表项不变；指令映射的修改移动了下列 A 元素，授权随之改变。")
-        : pending.merge
-          ? t("合并保存：实例按合并后的规则重新生成，实例中的编辑和临时凭证写回：增加和停用的行带原 ID 写回，删掉的行仍删掉；节点已不存在的表项写不回。")
-          : t("保存后按新规则重新生成这套方案的实例，此前对实例的编辑不保留。");
+        : lost?.total ? t("有表项引用的节点将消失。请先返回编辑，处理这些表项后再保存。")
+          : t("按新规则更新实例，保留手工编辑和临时凭证。已删除的规则行不会自动加回。");
       return `<section class="permSchemePendingSave" data-pending-save role="alertdialog" aria-label="${esc(t("确认保存规则"))}">
         <p><strong>${esc(head)}</strong></p>
         ${authDiffHtml(pending.auth, pending.rules)}
         ${body || (pending.regenerates ? `<p class="permSchemeMuted">${esc(t("实例的表项不会变化。"))}</p>` : "")}
         <div class="permSchemeButtons">
-          <button type="button" class="portalButton is-primary is-compact" data-action="confirm-save" ${state.busy ? "disabled" : ""}>${esc(t("确认保存"))}</button>
+          <button type="button" class="portalButton is-primary is-compact" data-action="confirm-save" ${state.busy || lost?.total ? "disabled" : ""}>${esc(t("确认保存"))}</button>
           <button type="button" class="portalButton is-compact" data-action="cancel-save">${esc(t("返回编辑"))}</button>
         </div></section>`;
     }

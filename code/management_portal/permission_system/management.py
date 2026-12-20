@@ -56,6 +56,7 @@ class Management:
     def _check(self, actor: str, arguments: Mapping[str, Any], *, instruction_mode: bool) -> dict[str, Any]:
         principal = _text(arguments, "principal_id", required=True)
         scheme, _engine, _instance = self.permissions.current()
+        trace = []
         if instruction_mode:
             instruction = _text(arguments, "instruction", required=True)
             call = arguments.get("arguments") or {}
@@ -92,11 +93,13 @@ class Management:
                         return [(req.action, req.resource) for req in checks]
 
                     scheme, items, decisions = self.permissions._decide_built(
-                        principal, scoped, deny_only=lambda: frozenset(guards))
+                        principal, scoped, trace=trace, deny_only=lambda: frozenset(guards))
                 else:
-                    items = [(request.action, request.resource)
-                             for request in self.permissions._requests(scheme, instruction, call, caller=principal)]
-                    scheme, decisions = self.permissions._decide(principal, items)
+                    def requirements(current):
+                        return [(req.action, req.resource)
+                                for req in self.permissions._requests(current, instruction, call, caller=principal)]
+
+                    scheme, items, decisions = self.permissions._decide_built(principal, requirements, trace=trace)
             except Unresolved as exc:
                 raise ValueError(str(exc)) from exc
             except RecordNotFound as exc:
@@ -106,10 +109,10 @@ class Management:
             if a not in scheme.trees["A"].nodes:
                 raise ValueError(f"{a} 不是 A 树的节点")
             items = [(a, _text(arguments, "resource_id", required=True))]
-            scheme, decisions = self.permissions._decide(principal, items)
+            scheme, decisions = self.permissions._decide(principal, items, trace=trace)
         results = []
         for (action, resource), decision in zip(items, decisions):
-            item = {"action": action, "resource": resource, "allowed": decision.allowed, "reason": decision.reason}
+            item = {**trace[len(results)], "action": action, "resource": resource, "allowed": decision.allowed, "reason": decision.reason}
             if decision.permit is not None:
                 item["permit"] = decision.permit.to_dict()
             if decision.deny is not None:
@@ -133,9 +136,6 @@ class Management:
     def issue_temporary(self, actor: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         scheme, engine, _instance = self.permissions.current()
         action = _text(arguments, "a", required=True)
-        # Installed Workbench scripts still request the legacy collaboration role.
-        if action == "@contributor":
-            action = scheme.domain_action(action)
         if _text(arguments, "message_id"):
             return temporary.issue_prepared(engine, scheme, issuer=actor,
                 recipient=_text(arguments, "principal_id", required=True), a=action,
@@ -156,10 +156,6 @@ class Management:
         return temporary.revoke(engine.store, _text(arguments, "credential_id", required=True), actor=actor)
 
     # -- analysis (interface only) ----------------------------------------------------------
-
-    def explain(self, actor: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
-        """Why a request is refused, across every entry that touches it.  Not implemented yet."""
-        raise NotImplementedError("拒绝解释尚未实现")
 
     def reach(self, actor: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         """What a principal can do through everyone it may call (decision_b820faf42218 §2).  Not implemented yet."""

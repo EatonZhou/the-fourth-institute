@@ -12,7 +12,7 @@ WORKSPACE_MUTATIONS = frozenset({"init", "stage", "commit", "pull", "fetch", "pu
 
 
 def require_git_write(article_id: str, actor: str) -> None:
-    if not permission_system.allows_roles(actor, [("@contributor", article_id)]):
+    if not permission_system.allows_roles(actor, [("@write", article_id)]):
         raise PermissionError("需要当前 Article 的协作权限才能修改源代码仓库。")
 
 

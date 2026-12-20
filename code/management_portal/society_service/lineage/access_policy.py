@@ -36,7 +36,7 @@ def personal_scope_allows(lineage, actor, *, operation):
     if is_personal_lineage(lineage):
         from ..resident.access_scope import action_for
         resource_id = str(lineage.get("lineage_id") or "")
-        action = "GetLineage" if operation == "read" else "@admin" if operation == "manage" else operation
+        action = "GetLineage" if operation == "read" else "@full" if operation == "manage" else operation
         if operation in {"read", "manage"} and not personal_ama.acts_for(actor, lineage.get("created_by")):
             action = action_for(resource_id, action)
         if not personal_ama.reaches(actor, lineage.get("created_by"), resource_id, action=action):

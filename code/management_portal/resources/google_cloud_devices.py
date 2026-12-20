@@ -74,7 +74,7 @@ def colab_ssh_command(device_id: str, *remote_command: str) -> list[str]:
 def change_colab_session(device_id: str, action: str, payload: dict, *, actor: str) -> dict:
     from management_portal import permission_system
 
-    if not permission_system.allows_roles(actor, [("@contributor", device_id)]):
+    if not permission_system.allows_roles(actor, [("@write", device_id)]):
         raise PermissionError("Colab requires contributor permission on the target device")
     session = colab_session(device_id)
     if not session or action not in {"colab.start", "colab.stop"}:
@@ -87,7 +87,7 @@ def change_colab_session(device_id: str, action: str, payload: dict, *, actor: s
     cli = _colab_command()
     lock = portal_path("secrets") / "colab-cli" / "session-action.lock"
     with lock.open("a+b") as stream, lock_stream(stream):
-        if not permission_system.allows_roles(actor, [("@contributor", device_id)]):
+        if not permission_system.allows_roles(actor, [("@write", device_id)]):
             raise PermissionError("Colab requires contributor permission on the target device")
         status = _read([*cli, "status", "-s", session])
         absent = f"[colab] Session '{session}' not found." in status.splitlines()

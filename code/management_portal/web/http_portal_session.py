@@ -81,11 +81,11 @@ class PortalSessionHttp:
         from management_portal.resources.project_registry import KNOWLEDGE_TAGS_ID
 
         actor = http_auth._get_request_actor(request) or ""
-        if not permission_system.allows_roles(actor, [("@viewer", "@shared")]):
+        if not permission_system.allows_roles(actor, [("@read", KNOWLEDGE_TAGS_ID)]):
             return http_responses._serve_json(request, 403, {"error": "当前身份没有读取知识标签的权限"})
         return http_responses._serve_json(request, 200, {
             "resource_id": KNOWLEDGE_TAGS_ID,
-            "can_update": permission_system.allows_roles(actor, [("@admin", "@shared")]),
+            "can_update": permission_system.allows_roles(actor, [("@full", KNOWLEDGE_TAGS_ID)]),
         })
 
     def operation_binding(self, request, parsed, _actor):

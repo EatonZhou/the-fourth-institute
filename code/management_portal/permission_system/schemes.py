@@ -350,9 +350,8 @@ def update_scheme(context: Context, actor: str, arguments: Mapping[str, Any], *,
     empty = {"total": 0, "items": []}
     store = context.store
     facts = context.facts() if regenerate else []
-    # A merge writes back what people did to the instance, the same as an automatic merge (§5.11);
-    # rules a person edits and saves generate the instance again (§5.3).
-    keeping = bool(merged) and saved is not None and regenerate
+    # All rule edits preserve instance overrides, including direct project membership.
+    keeping = saved is not None and regenerate
     kept: dict[str, Any] = {"unrestored": [], "deleted_again": []}
     previous = context.schemes.compiled(scheme_id)
     if keeping:
@@ -379,6 +378,8 @@ def update_scheme(context: Context, actor: str, arguments: Mapping[str, Any], *,
             report = Instance(new, store).regenerate_keeping_edits(facts, previous, changes=True, auth_limit=limit,
                                                                    connection=connection, represents=represents)
             diff = _merge_diff(report, limit)
+            if diff["lost_edits"]["total"]:
+                raise SchemeConflict("规则变更会丢失实例授权，请先在预览中处理失效表项")
             kept = {name: report.pop(name) for name in kept}
             auth = report.pop("auth_diff")
             regenerated = {name: value for name, value in report.items() if name not in {"added", "removed"}}
@@ -392,8 +393,10 @@ def update_scheme(context: Context, actor: str, arguments: Mapping[str, Any], *,
                                          connection=connection, **kept)
     context.changed()
     result = {"scheme_id": scheme_id, "version": version, "diff": diff, "auth_diff": auth, "regenerated": regenerated}
+    if keeping:
+        result.update(kept)
     if merged:
-        result.update(source_digest=merged, **kept)
+        result.update(source_digest=merged)
     return result
 
 

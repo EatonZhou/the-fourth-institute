@@ -263,7 +263,7 @@ def test_source_merge_failure_rolls_back_edits_and_retries(database, monkeypatch
     owner = PARPermissions(store)
     owner.regenerate(facts, 'custom')
     with store.scoped('custom').transaction() as con:
-        store.scoped('custom').add(con, [Entry('hand_edit', 'permit', 'reader', '@viewer', '@operations', disabled=True)])
+        store.scoped('custom').add(con, [Entry('hand_edit', 'permit', 'reader', '@read', '@operations', disabled=True)])
     _release_changed_entries(store)
     restarted = PARPermissions(Store(database))
     before = snapshot(store)

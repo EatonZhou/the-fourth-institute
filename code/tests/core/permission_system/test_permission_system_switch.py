@@ -112,12 +112,13 @@ def test_listing_a_resources_entries_tells_its_grant_and_delete_buttons(monkeypa
     try:
         permissions.users("alice", "bob", category="intern")
         permissions.place(Fact("project", "Demo", creator="alice"))
+        permissions.grant("alice", "Demo", "@full")
         listed = lambda actor: permission_system.manage("ListPermissionEntries", {"r": "Demo", "r_scope": "ancestors"}, actor=actor)  # noqa: E731
         assert listed("alice")["allows"] == {"CreatePermissionEntry": True, "DeletePermissionEntry": True}
         assert listed("bob")["allows"] == {"CreatePermissionEntry": False, "DeletePermissionEntry": False}
         rows = {(entry["r"], entry["allows"]["UpdatePermissionEntry"], entry["allows"]["DeletePermissionEntry"])
                 for entry in listed("alice")["entries"]}
-        assert ("Demo", True, True) in rows and ("@shared", False, False) in rows
+        assert ("Demo", True, True) in rows and ("@portal", False, False) in rows
         assert not any(entry["allows"]["DeletePermissionEntry"] for entry in listed("bob")["entries"])
         assert "allows" not in permission_system.manage("ListPermissionEntries", {"p": "alice"}, actor="alice")
     finally:
@@ -204,7 +205,7 @@ def test_generating_reads_every_current_object(isolated_portal_case, monkeypatch
         report = permissions.regenerate(facts.values())
         assert report["scheme_id"] == "default" and not permissions.stale_builtin()
         paths = permissions.store.paths("R", [workspace, "decision_111111111111", "notice_111111111111", "personal_space:bob"])
-        assert paths[workspace] == ["@portal", "@shared", "@projects", "AI员工", LINEAGE, resident, workspace]
+        assert paths[workspace] == ["@portal", "@projects", "AI员工", LINEAGE, resident, workspace]
         assert paths["decision_111111111111"][-2] == "AI员工"
-        assert paths["notice_111111111111"][-2] == "@shared"
+        assert paths["notice_111111111111"][-2] == "@public"
         assert paths["personal_space:bob"] == ["@portal", "@personal", "personal_space:bob"]

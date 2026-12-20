@@ -48,7 +48,7 @@ def _archive_owner(actor, owner, *, named):
         raise PermissionError("Resident archive collaboration is disabled")
     # A platform setting enables the feature. Only the target User's own
     # authorization can delegate control of their private archive structure.
-    if not permission_system.enforcement_enabled() or not permission_system.allows_roles(actor, [("@admin", owner)]):
+    if not permission_system.enforcement_enabled() or not permission_system.allows_roles(actor, [("@full", owner)]):
         raise PermissionError("管理他人的论文档案需要目标用户的管理权限")
     return owner
 

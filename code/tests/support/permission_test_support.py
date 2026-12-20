@@ -67,8 +67,8 @@ class Permissions:
         self.account(principal)
         permission_system.set_user_category(principal, "portal_admin" if granted else "member", actor="test-actor")
 
-    def grant(self, principal: str, resource: str, a: str = "@contributor", *, effect: str = PERMIT) -> Entry:
-        """An entry added by hand naming A node ``a`` of the default scheme (``@viewer``, ``@contributor``, ``@admin``, …)."""
+    def grant(self, principal: str, resource: str, a: str = "@write", *, effect: str = PERMIT) -> Entry:
+        """An entry added by hand naming A node ``a`` of the default scheme (``@read``, ``@write``, ``@full``, …)."""
         entry = Entry(new_entry_id(), effect, principal, a, resource)
         store = self.store
         with store.transaction() as connection:
@@ -77,7 +77,7 @@ class Permissions:
                                       " AND r_node = %s", parameters=entry.content)[0]
         return entry
 
-    def deny(self, principal: str, resource: str, a: str = "@viewer") -> Entry:
+    def deny(self, principal: str, resource: str, a: str = "@read") -> Entry:
         return self.grant(principal, resource, a, effect=DENY)
 
     def holds(self, principal: str, a: str, resource: str) -> bool:

@@ -23,8 +23,8 @@ UPDATE_CONTRACT = {
 def _authorize(address: str, actor: str, role: str) -> None:
     if address != project_registry.KNOWLEDGE_TAGS_ID:
         raise KeyError(address)
-    if not permission_system.allows_roles(actor, [(role, "@shared")]):
-        raise PermissionError("知识标签配置需要共享资源上的 " + role + " 权限")
+    if not permission_system.allows_roles(actor, [(role, address)]):
+        raise PermissionError("知识标签配置需要该资源上的 " + role + " 权限")
 
 
 def _record(configuration):
@@ -35,7 +35,7 @@ def _record(configuration):
 
 def install_resolver(service):
     def resolve(address, *, actor="", **_context):
-        _authorize(address, actor, "@viewer")
+        _authorize(address, actor, "@read")
         configuration = project_registry.knowledge_tags_configuration()
         return {"address": address, "root_id": address, "resource_type": "knowledge_tags",
                 "target_kind": "knowledge_tags", "record": _record(configuration),
@@ -53,7 +53,7 @@ def install_resolver(service):
 
 def install_mutation_provider(service):
     def update(resource_id, payload, *, actor="", **_context):
-        _authorize(resource_id, actor, "@admin")
+        _authorize(resource_id, actor, "@full")
         if set(payload) != {"content", "expected_version"} or not isinstance(payload["content"], str):
             raise ValueError("知识标签只支持完整 JSON 正文 content 和必填 expected_version")
         expected = payload["expected_version"]

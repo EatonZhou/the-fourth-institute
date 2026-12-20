@@ -212,7 +212,7 @@ def _unregister(payload: dict[str, Any], actor: str) -> dict[str, Any]:
             _require_project_change(actor, parent)
         else:
             from management_portal import permission_system
-            if not permission_system.allows_roles(actor, [("@admin", "@operations")]):
+            if not permission_system.allows_roles(actor, [("@full", "@operations")]):
                 raise PermissionError("清理父项目已不存在的 WALL 登记需要 Portal 管理权限")
         return _release_registration(record, actor, orphan=orphan is not None)
 

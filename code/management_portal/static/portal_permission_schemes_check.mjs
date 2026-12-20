@@ -22,13 +22,14 @@ export default (() => {
       const input = state.checkInput;
       const active = state.current?.active && !dirty();
       // The arguments a call is judged on are the instruction's declared argument slots.
-      const slots = elementsOf(input.instruction).filter(slot => slot.argument);
+      const byAction = input.instruction.startsWith("@");
+      const slots = byAction ? [] : elementsOf(input.instruction).filter(slot => slot.argument);
       // A via argument takes record IDs: the server reads the record and judges the object it names.
       const records = state.vocabulary.records || [];
       const field = (name, label, placeholder, hint = "") => `<label class="portalField"><span>${esc(label)}</span>
         <input data-check-argument="${esc(name)}" data-focus="check-${esc(name)}" value="${esc(input.arguments[name] || "")}" placeholder="${esc(placeholder)}" />
         ${hint ? `<small class="permSchemeMuted" data-check-place>${esc(hint)}</small>` : ""}</label>`;
-      const args = slots.map(slot => {
+      const args = byAction ? field("resource_id", t("资源 R"), t("资源 ID")) : slots.map(slot => {
         // A place slot takes the new object's type name and the IDs of the objects it will belong to (dotted paths
         // name nested arguments, e.g. fields.project_id).
         if (slot.place) {
@@ -42,21 +43,26 @@ export default (() => {
         <input data-check-argument="${esc(slot.argument)}" data-focus="check-${esc(slot.argument)}" value="${esc(input.arguments[slot.argument] || "")}" placeholder="${esc(record ? tx`${t(record.record_title)} ID` : slot.via ? t("记录 ID") : t("资源 ID"))}" />
         ${hint ? `<small class="permSchemeMuted" data-check-via>${esc(hint)}</small>` : ""}</label>`;
       }).join("");
-      const options = instructionNames().map(name => `<option value="${esc(name)}"></option>`).join("");
+      const options = [...(state.draft?.trees?.A?.nodes || []).map(node => node.id), ...instructionNames()].map(name => `<option value="${esc(name)}"></option>`).join("");
       const result = state.checkResult;
       const reason = item => (item.allowed ? t("允许") : item.reason === "denied" ? t("命中 deny 表项") : t("没有覆盖它的 permit 表项"));
+      const path = (key, nodes) => nodes?.length ? `<div>${key} · <code>${esc(nodes.join(" → "))}</code></div>` : "";
+      const hit = (kind, row) => row ? `<div>${kind} <code>${esc([row.p, row.a, row.r, row.entry_id].filter(Boolean).join(" · "))}</code></div>` : "";
       const resultHtml = !result ? "" : result.error
         ? `<p class="permSchemeNotice" data-tone="error">${esc(result.error)}</p>`
         : `<div class="permSchemeCheckResult" data-allowed="${Boolean(result.allowed)}"><strong>${esc(result.allowed ? t("允许") : t("拒绝"))}</strong>
-            <ul>${(result.requests || []).map(item => `<li><code>${esc(item.action || "")}</code> · <code>${esc(item.resource || "")}</code>：${esc(reason(item))}${item.permit ? ` · permit <code>${esc(item.permit.entry_id || "")}</code>` : ""}${item.deny ? ` · deny <code>${esc(item.deny.entry_id || "")}</code>` : ""}</li>`).join("")}</ul></div>`;
+            ${result.portal_admin ? esc(t("由 Portal 管理员身份允许，未查询 PAR 表项")) : ""}
+            <ul>${(result.requests || []).map(item => `<li><code>${esc(item.action || "")}</code> · <code>${esc(item.resource || "")}</code>：${esc(item.deny_only && item.allowed ? t("仅检查拒绝项，未命中") : reason(item))}
+              ${path("P", item.p_path)}${path("A", item.a_path)}${path("R", item.r_path)}
+              ${hit("permit", item.permit)}${hit("deny", item.deny)}</li>`).join("")}</ul></div>`;
       if (!active) {
         return `<div class="permSchemeCheckView"><p class="permSchemeHelp">${esc(t("试判定仅适用于当前方案。请先保存修改并将此方案设为当前方案。"))}</p></div>`;
       }
       return `<div class="permSchemeCheckView">
-        <p class="permSchemeHelp">${esc(t("按当前方案的实例模拟判定，只看执行者自身的权限。"))}</p>
+        <p class="permSchemeHelp">${esc(t("模拟当前方案中的权限判定。业务条件仍由实际操作检查。"))}</p>
         <div class="permSchemeInline">
           <label class="portalField"><span>${esc(t("执行者（留空为自己）"))}</span><input data-check="principal" data-focus="check-principal" value="${esc(input.principal)}" placeholder="resident_… / username" /></label>
-          <label class="portalField"><span>${esc(t("指令"))}</span><input list="permSchemeInstructions" data-check="instruction" data-focus="check-instruction" value="${esc(input.instruction)}" /></label>
+          <label class="portalField"><span>${esc(t("指令或动作分类"))}</span><input list="permSchemeInstructions" data-check="instruction" data-focus="check-instruction" value="${esc(input.instruction)}" /></label>
           <datalist id="permSchemeInstructions">${options}</datalist>
         </div>
         <div class="permSchemeInline">${args || (input.instruction ? `<span class="permSchemeMuted">${esc(elementsOf(input.instruction).length ? t("这条指令只有固定槽，没有要填的参数。") : t("Portal 中没有这条指令。"))}</span>` : "")}</div>
@@ -80,7 +86,9 @@ export default (() => {
       try {
         // principal_id is required; an empty field means the signed-in user.
         const principal = input.principal || (await window.PortalIdentity.load()).username;
-        state.checkResult = await run("CheckInstructionPermission", {
+        state.checkResult = input.instruction.startsWith("@")
+          ? await run("CheckPermission", {principal_id: principal, a: input.instruction, resource_id: args.resource_id})
+          : await run("CheckInstructionPermission", {
           principal_id: principal, instruction: input.instruction, arguments: args,
         });
       } catch (error) {

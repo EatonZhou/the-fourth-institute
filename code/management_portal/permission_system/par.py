@@ -89,12 +89,12 @@ class PARPermissions:
     def forget(self) -> None:
         self._scheme_cache = {}
 
-    def _decide(self, principal: str, items: list[tuple[str, str]]):
+    def _decide(self, principal: str, items: list[tuple[str, str]], *, trace=None):
         """Decisions under the active scheme for fixed ``(action, resource)`` items."""
-        scheme, _items, decisions = self._decide_built(principal, lambda _scheme: items)
+        scheme, _items, decisions = self._decide_built(principal, lambda _scheme: items, trace=trace)
         return scheme, decisions
 
-    def _decide_built(self, principal: str, build: Callable[[CompiledScheme], list[tuple[str, str]]], *, deny_only=None):
+    def _decide_built(self, principal: str, build: Callable[[CompiledScheme], list[tuple[str, str]]], *, deny_only=None, trace=None):
         """Decisions for the items ``build`` makes from the active scheme's instruction map.
 
         One read gives the version number, the active scheme and the paths.
@@ -113,7 +113,7 @@ class PARPermissions:
             items = build(scheme)
             snapshot = engine.snapshot(principal, [resource for _action, resource in items])
         guards = deny_only() if deny_only is not None else frozenset()
-        decisions = engine.decide(principal, items, snapshot=snapshot, deny_only=guards)
+        decisions = engine.decide(principal, items, snapshot=snapshot, deny_only=guards, trace=trace)
         return scheme, items, decisions
 
     # -- entry checks -------------------------------------------------------------------
@@ -277,10 +277,9 @@ class PARPermissions:
         principal = _principal(actor)
         if principal is None or principal.kind not in {"user", "resident"}:
             return _is_portal(actor)
-        scheme, resolved, decisions = self._decide_built(
-            principal.id, lambda current: [(current.domain_action(a), r) for a, r in items])
+        scheme, decisions = self._decide(principal.id, items)
         # A missing role must not fall through to the scheme's default node.
-        return (bool(items) and all(action in scheme.trees["A"].nodes for action, _ in resolved)
+        return (bool(items) and all(action in scheme.trees["A"].nodes for action, _ in items)
                 and len(decisions) == len(items) and all(item.allowed for item in decisions))
 
     def allows_elements(self, actor, items: list[tuple[str, str]]) -> bool:
@@ -450,7 +449,7 @@ class PARPermissions:
             paths = store.paths("P", selected, connection)
             if selected != {u for u, path in paths.items() if path[-2] in scheme.user_categories.values()}:
                 raise ValueError("project_users 包含无效用户")
-        store.add_contents(connection, [("permit", user, scheme.project_access, fact.id) for user in sorted(selected)])
+        store.add_contents(connection, [("permit", user, "@full", fact.id) for user in sorted(selected)])
 
     def unregister_resources(self, resource_ids: Iterable[str], *, connection=None) -> list[str]:
         from .requests import resource_type
@@ -575,6 +574,8 @@ class PARPermissions:
                 version = self.schemes.update(scheme_id, merged, expected_version=version, actor="portal", connection=connection)
             self.schemes.record_source(scheme_id, record["scheme_id"], connection=connection)
             unrestored = instance.pop("unrestored") if instance else []
+            if unrestored:
+                raise SchemeConflict("来源合并会丢失实例授权，请先处理失效表项")
             deleted_again = instance.pop("deleted_again") if instance else []
             # What the merge granted and took away (§5.12); the editor's last-merge panel shows it.
             auth_diff = instance.pop("auth_diff") if instance else authdiff.kept(

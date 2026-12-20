@@ -708,7 +708,7 @@ def get_device_status(inv: Invocation) -> dict[str, Any]:
             report = {"transfers": None, **device}
             if ((device.get("stale") or device.get("status") == "warning")
                     and actor_principal(inv.caller).kind == "user"
-                    and permission_system.allows_roles(inv.caller, [("@admin", drive_id)])):
+                    and permission_system.allows_roles(inv.caller, [("@full", drive_id)])):
                 command = google_cloud_devices.drive_login_command()
                 if command:
                     report["login_command"] = command

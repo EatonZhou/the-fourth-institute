@@ -10,8 +10,8 @@ How it is computed without deciding every triple.  A principal's decisions
 depend only on which nodes named by some row lie on its path, so principals
 with the same such nodes before and after form one class; resources the
 same.  Each pair of classes is decided once per side as a bit set over the
-A class nodes (the levels instructions ask for: @viewer, @contributor,
-@admin …); a class whose rows and a class whose path are unchanged on both
+A class nodes (the levels instructions ask for: @read, @write,
+@full …); a class whose rows and a class whose path are unchanged on both
 sides need no decision.  Pairs that differ are merged into groups with the
 same change, and each group's principals and resources are named by the
 node holding them in the new trees, with the nodes it leaves out.  A

@@ -58,7 +58,7 @@ DECLARATIONS = (
         R("message", "object", "回复内容", properties=MESSAGE), P("business_ref", description="调用方业务记录"),
     ), (R("status", description="回复结果"), P("message_id", description="回复 ID"))),
     _d("GetFacadeSummaryStatus", ON_RESIDENT,
-       "门面本人、本 Family Steward 或拥有该门面 @admin 权限的调用者可以读取成员摘要与来源版本。"
+       "门面本人、本 Family Steward 或拥有该门面 @full 权限的调用者可以读取成员摘要与来源版本。"
        "读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。", (
         R("resident_id", description="门面 Resident"),
         P("overview_only", "boolean", "只返回是否变化及待归纳 Resident/版本/层级，不返回摘要正文"),

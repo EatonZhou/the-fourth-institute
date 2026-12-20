@@ -27,7 +27,7 @@ DECLARATIONS = (
                 "以及当前权限方案下的调用要求 permission"),)),
     D(name="GetInstructionExecution", category="isa", owner="entry",
       description="读取一次指令执行的状态和业务引用；可用执行 ID，或当前调用者的原指令名与幂等键定位。查询不重执行；未找到不代表未受理。"
-                  "属于 Lineage 的回执按回执保存的 Lineage 判定（via: instruction_execution.lineage，默认方案要求 @viewer），"
+                  "属于 Lineage 的回执按回执保存的 Lineage 判定（via: instruction_execution.lineage，默认方案要求 @read），"
                   "调用者作用域的回执只对原调用者开放。",
       decides=(On("instruction_id", via="instruction_execution.lineage", optional=True), Fixed("@portal")),
       parameters=(P("instruction_id", description="与 instruction+idempotency_key 互斥"),

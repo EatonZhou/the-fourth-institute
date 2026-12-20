@@ -26,7 +26,7 @@ _CREDENTIAL = ("临时凭证：credential_id、principal_id（接收者）、a�
                "撤回或权限状态变化可更早使调用拒绝，回执不保证后台任务继续有权，失效后不能用同一授权消息重签")
 _PRINCIPAL = "要查看的主体；查看自己时也写明；按方案中本指令对 principal_id 的要求判定"
 _DIFF = ("重新生成的差异：added、removed、lost_edits 各含 total 与 items（最多 diff_limit 项）；added/removed 每项含 effect、p、a、r、disabled，"
-         "lost_edits 每项含 kind（added 人工新增、deleted 人工删除、disabled 人工停用）与 entry")
+         "lost_edits 非空时阻止保存，列出无法恢复的表项和缺失节点")
 _AUTH_DIFF = ("授权差报告（decision_b820faf42218 §5.12），只报告、不拦截：在现有对象上比较变化前后的实例给出的授权；"
               "改指令分类是移动 A 元素，实例不变时也报告它带来的得失。"
               "kind 为 neutral（中性）、tightening（收紧）、loosening（放宽）或 mixed（混合）；complete 为 false 表示计算超过时间上限，"
@@ -126,7 +126,7 @@ DECLARATIONS = (
         P("nodes", "integer", "新实例的节点数"), P("entries", "integer", "新实例的表项数"),
         P("valid", "boolean", "预览时：规则是否编译通过"),
         P("errors", "array", _ERRORS), P("unmapped", "array", _UNMAPPED)), target="scheme_id", one_of=(("source_scheme_id",), ("rules",))),
-    _d("UpdatePermissionScheme", FIXED, "保存自定义规则；信封 expected_version 比较版本。来源合并保留实例编辑与临时凭证。", (
+    _d("UpdatePermissionScheme", FIXED, "保存自定义规则；信封 expected_version 比较版本。所有规则修改保留实例编辑与临时凭证，无法保留时拒绝保存。", (
         R("scheme_id", description="要修改的自定义方案"), R("rules", "object", _RULES),
 
         P("diff_limit", "integer", "差异每类最多列出的项数，也是授权差最多列出的组数，默认 50", minimum=1, maximum=500),
@@ -137,8 +137,8 @@ DECLARATIONS = (
         P("source_digest", description="带 source_digest 保存时：这次合并针对的来源规则摘要"),
         P("regenerated", "object", "重新生成的实例：nodes、entries；未重新生成时为 null"),
         P("regenerates", "boolean", "保存是否会重新生成实例"),
-        P("unrestored", "array", "带 source_digest 时：不能写回的实例中的编辑与临时凭证，每项带 missing"),
-        P("deleted_again", "array", "带 source_digest 时：人删掉、因此没有加回的规则行"),
+        P("unrestored", "array", "不能写回的实例中的编辑与临时凭证，每项带 missing"),
+        P("deleted_again", "array", "人删掉、因此没有加回的规则行"),
         P("valid", "boolean", "规则是否编译通过"), P("errors", "array", _ERRORS), P("unmapped", "array", _UNMAPPED)),
         mutates=True, target="scheme_id"),
     _d("GetPermissionSchemeUpdatePreview", FIXED, '只读校验规则并计算拟保存的实例差异及授权差。diff=false 仅编译；source_digest 比较来源摘要。不会保存规则、更新来源、补齐实例或写入后回滚。', (
@@ -153,8 +153,8 @@ DECLARATIONS = (
         P("source_digest", description="带 source_digest 保存时：这次合并针对的来源规则摘要"),
         P("regenerated", "object", "重新生成的实例：nodes、entries；未重新生成时为 null"),
         P("regenerates", "boolean", "预览时：保存是否会重新生成实例"),
-        P("unrestored", "array", "带 source_digest 时：不能写回的实例中的编辑与临时凭证，每项带 missing"),
-        P("deleted_again", "array", "带 source_digest 时：人删掉、因此没有加回的规则行"),
+        P("unrestored", "array", "不能写回的实例中的编辑与临时凭证，每项带 missing"),
+        P("deleted_again", "array", "人删掉、因此没有加回的规则行"),
         P("valid", "boolean", "预览时：规则是否编译通过"), P("errors", "array", _ERRORS), P("unmapped", "array", _UNMAPPED)),
         target="scheme_id"),
     _d("DeletePermissionScheme", FIXED, "删除一个自定义方案及其实例；内置方案和启用中的方案不能删除。"
@@ -225,7 +225,7 @@ DECLARATIONS = (
         P("effect", enum=("permit", "deny"), description=_EFFECT), P("disabled", "boolean", _DISABLED),
     ), (R("scheme_id", description="写入表项的方案"), R("entry", "object", _ENTRY)), mutates=True, target="r"),
     _d("UpdatePermissionEntry", (On("entry_id", via="permission_entry.r"), On("r", optional=True)), "修改一条表项的 p、a、r、effect 或停用状态（disabled）；临时凭证不能修改。"
-       "入口按表项已保存的 r 判定（声明经 permission_entry.r 取得，默认方案要求这个 r 上的 @admin）；"
+       "入口按表项已保存的 r 判定（声明经 permission_entry.r 取得，默认方案要求这个 r 上的 @full）；"
        "改 r 时新的 r 也判定；表项不存在时返回不存在。"
        "调用信封的 expected_version 给表项的 version 时按它比较。", (
         P("scheme_id", description=_SCHEME_ID), R("entry_id", description="要修改的表项"),

@@ -73,7 +73,7 @@ def searches(inv):
         visible = []
         for row in records:
             search_id = row["search_id"]
-            if permission_system.allows_roles(actor, [("@viewer", search_id)]):
+            if permission_system.allows_roles(actor, [("@read", search_id)]):
                 visible.append(jobs.get_search("wall", search_id, actor))
                 if len(visible) == 80:
                     break

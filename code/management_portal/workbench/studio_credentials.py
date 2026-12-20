@@ -72,7 +72,7 @@ def studio_script(prompt: str) -> str:
         + quote(prompt) + '}] }',
         'prepared=$(PrepareResidentInput resident_id="${endpoint.target}" message="${message}" activation_policy="enqueue_and_trigger")',
         'if [ "${prepared.status}" != "prepared" ] && [ "${prepared.status}" != "released" ]; then fail "准备输入已取消或不可用"; fi',
-        'CreateTemporaryCredential principal_id="${endpoint.target}" message_id="${prepared.message_id}" a="@contributor" resource_id="${request.workbench_id}"',
+        'CreateTemporaryCredential principal_id="${endpoint.target}" message_id="${prepared.message_id}" a="@write" resource_id="${request.workbench_id}"',
         'delivered=$(DeliverMessage resident_id="${endpoint.target}" message="${message}" activation_policy="enqueue_and_trigger")',
         'output resident_id="${delivered.resident_id}" message_id="${delivered.message_id}"',
     ])

@@ -100,7 +100,7 @@ export default (() => {
             if (preview.valid === false) return refuse(preview);
             const diff = preview.diff || {};
             const auth = preview.auth_diff || null;
-            const kept = merge ? {unrestored: preview.unrestored || [], deleted_again: preview.deleted_again || []} : {};
+            const kept = {unrestored: preview.unrestored || [], deleted_again: preview.deleted_again || []};
             const reported = auth && (auth.groups?.total || auth.remapped?.total || auth.complete === false);
             if (diff.added?.total || diff.removed?.total || diff.lost_edits?.total || kept.unrestored?.length || kept.deleted_again?.length || reported) {
               state.pendingSave = {rules, diff, auth, regenerates: preview.regenerates !== false, merge: Boolean(merge), ...kept};
