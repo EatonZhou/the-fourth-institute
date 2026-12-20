@@ -23011,6 +23011,10 @@
     "en": "Applies to the whole system. Request times are recorded when they can be obtained reliably; unknown times stay empty. The switch does not change how model requests are routed and does not interrupt requests in progress.",
     "zh-CN": "全系统生效。记录可以可靠取得的请求时间，未知时间留空。开关不改变模型请求路径，也不会中断正在进行的请求。"
   },
+  "全不选": {
+    "en": "Deselect all",
+    "zh-CN": "全不选"
+  },
   "全选": {
     "en": "Select all",
     "zh-CN": "全选"

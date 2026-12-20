@@ -83,16 +83,23 @@ export default (() => {
           onState: view => {
             if (menuState.nodeMenuContext !== context) return;
             context.runtimeBusy = view.loading;
-            context.runtimeSaving = view.busy || context.orderSaving;
-            context.saving = context.runtimeSaving || context.reportingSaving;
+            context.runtimeSaving = view.busy;
+            context.saving = view.busy || context.reportingSaving;
             const extras = context.runtimeExtras;
-            extras.inert = view.busy && !context.orderSaving;
+            extras.inert = view.busy;
             if (view.loading || view.busy) return;
             const disabled = !view.canEdit || ["accepted", "submitting", "confirming", "cancelling"].includes(view.restart?.status);
             const showMessages = !context.family && view.runtimeSettingsResidentId === context.residentId;
             const showQuota = typeof view.quotaSwitch?.auto_switch_on_quota === "boolean" && !!view.runtimeSettingsResidentId;
             const detail = view.runtimeDetail;
-            const settings = view.settings || {};
+            const scope = JSON.stringify([view.runtimeSettingsResidentId, detail?.execution_account?.account_id,
+              detail?.provider_session?.account_id, view.settings?.model]);
+            if (context.quotaScope !== scope) {
+              context.quotaScope = scope;
+              context.quotaDraft = {};
+              context.quotaStatus = "";
+            }
+            const settings = {...view.settings, ...context.quotaDraft};
             const key = JSON.stringify(showMessages || showQuota ? [
               showMessages, settings.auto_merge, settings.auto_inject, showQuota,
               view.runtimeSettingsResidentId, disabled, detail?.execution_account?.account_id,
@@ -101,12 +108,12 @@ export default (() => {
               settings.model, settings.switch_on_quota_close, settings.auto_switch_on_quota, settings.emergency_switch_on_quota,
               settings.quota_alert_percent, settings.quota_candidate_percent,
             ] : null);
-            if (key === context.runtimeExtrasKey && (context.orderSaving || context.quotaOrderKey === orderKey(settings))) return;
+            if (key === context.runtimeExtrasKey && context.quotaOrderKey === orderKey(settings)) return;
             context.runtimeExtrasKey = key;
             context.quotaOrderKey = orderKey(settings);
             extras.replaceChildren();
             if (showMessages || showQuota) {
-              renderRuntimeExtras(extras, context, view, disabled, {showMessages, showQuota});
+              renderRuntimeExtras(extras, context, {...view, settings}, disabled, {showMessages, showQuota});
             }
           },
           onChanged: () => {
@@ -162,10 +169,10 @@ export default (() => {
         title.textContent = t(label);
         root.append(title);
       }
-      function switchRow(key, label, help, marker, showHelp = false) {
+      function switchRow(key, label, help, marker, immediate = false) {
         const row = document.createElement("div");
-        row.className = showHelp ? "menuRow" : "familyAutoMigrateSetting";
-        const title = document.createElement(showHelp ? "strong" : "span");
+        row.className = immediate ? "menuRow" : "familyAutoMigrateSetting";
+        const title = document.createElement(immediate ? "strong" : "span");
         title.textContent = t(label);
         const button = document.createElement("button");
         button.type = "button";
@@ -175,8 +182,12 @@ export default (() => {
         button.setAttribute("aria-label", title.textContent);
         button.setAttribute("aria-checked", String(settings[key] === true));
         button.disabled = disabled;
-        button.onclick = () => save({[key]: settings[key] !== true});
-        if (showHelp) {
+        button.onclick = () => {
+          if (immediate) return save({[key]: settings[key] !== true});
+          stage(key, settings[key] !== true);
+          void context.runtimeController.load();
+        };
+        if (immediate) {
           const copy = document.createElement("div");
           copy.className = "menuRowCopy";
           const description = document.createElement("small");
@@ -197,6 +208,46 @@ export default (() => {
       }
       if (!showQuota) return;
       heading("额度切换");
+      const actions = document.createElement("div");
+      actions.className = "residentQuotaActions";
+      const feedback = document.createElement("span");
+      feedback.setAttribute("role", "status");
+      const submit = document.createElement("button");
+      submit.type = "button";
+      submit.className = "portalButton is-compact";
+      submit.textContent = t("保存");
+      actions.append(feedback, submit);
+      root.append(actions);
+      const draft = context.quotaDraft;
+      function paintDraft() {
+        const dirty = Object.keys(draft).length > 0;
+        submit.disabled = disabled || !dirty || !!root.querySelector("input:invalid");
+        feedback.textContent = context.quotaStatus || (dirty ? t("未保存") : "");
+      }
+      function stage(key, value) {
+        settings[key] = draft[key] = value;
+        context.quotaOrderKey = orderKey(settings);
+        context.quotaStatus = "";
+        paintDraft();
+      }
+      submit.onclick = async () => {
+        if (submit.disabled || context.saving) return;
+        submit.disabled = true;
+        context.quotaStatus = feedback.textContent = t("保存中");
+        try {
+          await context.runtimeController.saveSettings({...draft});
+          if (context.quotaDraft !== draft) return;
+          for (const key of Object.keys(draft)) delete draft[key];
+          context.quotaStatus = t("已保存");
+          paintDraft();
+          await context.runtimeController.load();
+        } catch (error) {
+          if (context.quotaDraft !== draft) return;
+          context.quotaStatus = error.message;
+          paintDraft();
+        }
+      };
+      paintDraft();
       switchRow("auto_switch_on_quota", "自动账号切换", "自动账号切换", "menuQuotaSwitch");
       if (!settings.auto_switch_on_quota) return;
       switchRow("switch_on_quota_close", "因额度不足暂停接单时自动换号",
@@ -207,8 +258,12 @@ export default (() => {
         const input = document.createElement("input");
         Object.assign(input, {type: "number", min: "0", max: "100", step: "1", required: true,
           value: settings[key] ?? fallback, disabled});
+        input.oninput = () => {
+          if (input.validity.valid) stage(key, input.valueAsNumber);
+          else paintDraft();
+        };
         input.onchange = () => {
-          if (input.reportValidity()) save({[key]: input.valueAsNumber});
+          if (input.reportValidity() && key === "quota_candidate_percent") refreshLists?.();
         };
         row.append(t(description), input, "%");
         root.append(row);
@@ -222,39 +277,7 @@ export default (() => {
       const backups = document.createElement("section");
       if (settings.emergency_switch_on_quota) root.append(backups);
 
-      // Keep both lists interactive. Each edit supplies a complete ordering, so
-      // only the latest value per field needs to follow an in-flight write.
-      let pending, retryBatch;
-      async function saveOrder(changes) {
-        if (changes) pending = {...pending, ...changes};
-        if (context.orderSaving) return;
-        context.orderSaving = context.saving = context.runtimeSaving = true;
-        const others = [...root.children].filter(child => child !== peers && child !== backups);
-        for (const child of others) child.inert = true;
-        context.extrasSaveState = {message: t("保存中")};
-        paintStatus();
-        try {
-          while ((retryBatch || pending) && root.contains(peers) && menuState.nodeMenuContext === context) {
-            if (!retryBatch) {
-              retryBatch = pending;
-              pending = null;
-            }
-            // Retry an uncertain write with its original payload and idempotency key.
-            const result = await context.runtimeController.saveSettings(retryBatch);
-            retryBatch = null;
-            context.quotaOrderKey = orderKey(result.settings);
-          }
-          context.extrasSaveState = {message: t("已保存")};
-        } catch (error) {
-          context.extrasSaveState = {message: error.message, retry: () => saveOrder()};
-        } finally {
-          context.orderSaving = context.runtimeSaving = false;
-          context.saving = context.reportingSaving;
-          for (const child of others) child.inert = false;
-          context.paintExtrasStatus?.();
-        }
-      }
-
+      let refreshLists;
       function orderedList(host, title, field, entries) {
         const list = document.createElement("ol");
         list.className = "residentQuotaOrder";
@@ -275,7 +298,7 @@ export default (() => {
           const visible = order.map(id => byKey.get(id).value);
           let index = 0;
           const merged = saved.map(value => byKey.has(key(value)) ? visible[index++] : value);
-          saveOrder({[field]: [...merged, ...visible.slice(index)]});
+          stage(field, [...merged, ...visible.slice(index)]);
         }
         function move(from, to, focus) {
           if (disabled || from === to || to < 0 || to >= order.length) return;
@@ -291,6 +314,25 @@ export default (() => {
           }
           if (focus) (focus.disabled ? item.querySelector("button:enabled") : focus)?.focus({preventScroll: true});
           persist();
+        }
+        if (field === "quota_model_order") {
+          label.className = "residentQuotaBulk";
+          for (const [caption, enabled] of [["全选", true], ["全不选", false]]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "portalButton is-compact";
+            button.textContent = t(caption);
+            button.disabled = disabled;
+            button.onclick = () => {
+              for (const [index, id] of order.entries()) {
+                const entry = byKey.get(id);
+                entry.value = {...entry.value, enabled};
+                list.children[index].querySelector("input").checked = enabled;
+              }
+              persist();
+            };
+            label.append(button);
+          }
         }
         let dragging = null;
         for (const [index, id] of order.entries()) {
@@ -361,7 +403,7 @@ export default (() => {
         }
         const kind = current.migration_type.id;
         const model = settings.model || current.selection_catalog?.default_model;
-        const rows = accounts.filter(a => a.account_id !== current.account_id && a.migration_type?.id
+        const candidates = () => accounts.filter(a => a.account_id !== current.account_id && a.migration_type?.id
           && a.enabled !== false && !["logged_out", "login_expired"].includes(a.login_state))
           .filter(account => {
             const quota = account.quota_reserve;
@@ -373,32 +415,38 @@ export default (() => {
             if (valid(quota.remaining)) values.push(quota.remaining);
             return values.length > 0 && Math.min(...values) > (settings.quota_candidate_percent ?? 15);
           });
-        const accountEntries = rows.filter(a => a.migration_type.id === kind)
-          .sort((a, b) => compare(a.account_id, b.account_id)).map(a => ({
-            value: a.account_id, label: a.registration?.label || a.label || a.account_id,
-          }));
-        orderedList(peers, t("同类账号优先级（保持当前模型）"), "quota_account_order", accountEntries);
-        if (!settings.emergency_switch_on_quota) return;
-        const kinds = new Map();
-        for (const account of rows) {
-          const type = account.migration_type;
-          if (!kinds.has(type.id)) kinds.set(type.id, {label: type.label, models: new Set()});
-          if (account.selection_catalog?.fresh !== true) continue;
-          for (const choice of account.selection_catalog.models || []) {
-            if (type.id !== kind || choice !== model) kinds.get(type.id).models.add(choice);
+        refreshLists = () => {
+          peers.replaceChildren();
+          backups.replaceChildren();
+          const rows = candidates();
+          const accountEntries = rows.filter(a => a.migration_type.id === kind)
+            .sort((a, b) => compare(a.account_id, b.account_id)).map(a => ({
+              value: a.account_id, label: a.registration?.label || a.label || a.account_id,
+            }));
+          orderedList(peers, t("同类账号优先级（保持当前模型）"), "quota_account_order", accountEntries);
+          if (!settings.emergency_switch_on_quota) return;
+          const kinds = new Map();
+          for (const account of rows) {
+            const type = account.migration_type;
+            if (!kinds.has(type.id)) kinds.set(type.id, {label: type.label, models: new Set()});
+            if (account.selection_catalog?.fresh !== true) continue;
+            for (const choice of account.selection_catalog.models || []) {
+              if (type.id !== kind || choice !== model) kinds.get(type.id).models.add(choice);
+            }
           }
-        }
-        const selected = new Map((settings.quota_model_order || []).map(row =>
-          [JSON.stringify([row.kind, row.model]), row]));
-        const sameProvider = row => row.kind.split(":")[0] === current.provider;
-        const entries = defaults.filter(row => kinds.get(row.kind)?.models.has(row.model))
-          .sort((a, b) => Number(sameProvider(b)) - Number(sameProvider(a)))
-          .map(row => ({
-            label: kinds.get(row.kind).label + " · " + row.model,
-            value: selected.get(JSON.stringify([row.kind, row.model])) || {...row,
-              enabled: row.enabled && (row.kind === kind || row.kind.endsWith(":subscription_login"))},
-          }));
-        orderedList(backups, t("备用顺序"), "quota_model_order", entries);
+          const selected = new Map((settings.quota_model_order || []).map(row =>
+            [JSON.stringify([row.kind, row.model]), row]));
+          const sameProvider = row => row.kind.split(":")[0] === current.provider;
+          const entries = defaults.filter(row => kinds.get(row.kind)?.models.has(row.model))
+            .sort((a, b) => Number(sameProvider(b)) - Number(sameProvider(a)))
+            .map(row => ({
+              label: kinds.get(row.kind).label + " · " + row.model,
+              value: selected.get(JSON.stringify([row.kind, row.model])) || {...row,
+                enabled: row.enabled && (row.kind === kind || row.kind.endsWith(":subscription_login"))},
+            }));
+          orderedList(backups, t("备用顺序"), "quota_model_order", entries);
+        };
+        refreshLists();
       }).catch(error => { if (root.contains(peers)) peers.textContent = error.message; });
     }
 
