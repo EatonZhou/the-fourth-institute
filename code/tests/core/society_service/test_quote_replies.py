@@ -368,7 +368,8 @@ def _answer_on_facade(family, source_id, answer="登录页"):
         ]}}, actor="sample_admin")
 
 
-def test_questions_a_member_asks_on_the_facade_are_answered_back_to_that_member(family, monkeypatch):
+@pytest.mark.parametrize("running", [False, True])
+def test_questions_a_member_asks_on_the_facade_are_answered_back_to_that_member(family, monkeypatch, running):
     """成员在 Family 门面上提出的问题集，回答引用原回复并以同一答复 ID 转交给该成员
 
     A member reply shown on the facade may ask a question set (decision_1e2eb869bc10): the
@@ -381,12 +382,19 @@ def test_questions_a_member_asks_on_the_facade_are_answered_back_to_that_member(
     facade, member = family["facade"], family["member"]
     record = _find_resident(facade)
     repository = resident_conversation_stream.get_repository()
-    # The member's turn on the request has ended with its questions; nothing else waits.
-    # This reply comes from an admitted turn. Preserve its immutable relay
-    # mark in the member's trace before releasing the execution slot.
-    repo = resident_conversation_stream.get_repository()
-    repo.commit_user_message(member, repo.stored_message(member, "msg_00000000000001c1"))
-    run("CancelInput", {"resident_id": member, "message_id": "msg_00000000000001c1"}, actor="sample_admin").raise_for_error()
+    repository.commit_user_message(member, repository.stored_message(member, "msg_00000000000001c1"))
+    if running:
+        resident_protocol.change_resident_state(member, "sample_admin", state_domain="intake", transition="open")
+        target = _find_resident(member)
+        job = resident_execution_work.read(target)
+        if not job.get("execution_id"):
+            head, *waiting = job["queue"]
+            job = {**head, "execution_id": "execution-" + "1" * 24, "queue": waiting}
+        job["submitted_at"] = "2026-10-14T00:00:00Z"
+        resident_execution_work.write(target, job)
+        assert resident_execution_work.is_active(resident_execution_work.read(target))
+    else:
+        run("CancelInput", {"resident_id": member, "message_id": "msg_00000000000001c1"}, actor="sample_admin").raise_for_error()
     _say(member, "msg_00000000000001d2", ASKS, reply_to_message_id="msg_00000000000001c1")
     shown = family_facade.projected_reply(record, "msg_00000000000001d2")
     asked = next(part for part in shown["content_parts"] if part["type"] == "async_questions")
@@ -406,6 +414,11 @@ def test_questions_a_member_asks_on_the_facade_are_answered_back_to_that_member(
     monkeypatch.setattr(family_quota.execution_port, "service", lambda: type("S", (), {"accounts": lambda self: {}})())
     relayed = relay_domain.relay_message(facade, answered, member, "sample_admin")
     assert relayed == {"status": "relayed", "member_id": member, "message_id": answered}
+    if running:
+        current = resident_execution_work.read(target)
+        staged, = resident_execution_work.send_now_inputs(current)
+        assert staged["user_message_id"] == answered
+        assert not current.get("queue")
     copy = _stored(member, answered)
     assert copy["quote"]["message_id"] == "msg_00000000000001d2"
     assert repository.question_set_state(member, "msg_00000000000001d2") == "answered"

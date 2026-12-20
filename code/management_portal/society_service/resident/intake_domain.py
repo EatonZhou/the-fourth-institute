@@ -1042,17 +1042,17 @@ def _queue_prepared(request, record, prepared, settings):
         answered = _answer_command(request, record, settings, prepared)
         if answered is not None:
             return answered
-    automatic = _automatic_queue_policy(request, prepared, settings)
-    running, append_only = _work_ahead(record, request.message_id if prepared.deferred_delivery and not automatic else "")
+    inject, merge = _automatic_queue_policy(request, prepared, settings)
+    running, append_only = _work_ahead(record, request.message_id if prepared.deferred_delivery and not (inject or merge) else "")
     if not running and not resident_backend.record_session_id(record):
         return _bootstrap_session(request, record, prepared)
     try:
-        return _enqueue(request, record, prepared, settings, running, append_only, automatic=automatic)
+        return _enqueue(request, record, prepared, settings, running, append_only, inject=inject, merge=merge)
     except resident_execution_work.ExistingTraceInput:
         # A trace or group can outlive its local receipt. The tentative
         # transaction rolled back. Resolve ancestry and replay under the lock.
         running, _ = _work_ahead(record, "")
-        return _enqueue(request, record, prepared, settings, running, False, automatic=automatic)
+        return _enqueue(request, record, prepared, settings, running, False, inject=inject, merge=merge)
 
 
 def _prepared_input(
@@ -1260,13 +1260,21 @@ def _bootstrap_session(request: ResidentInput, record: dict[str, Any], prepared:
     return _receipt(request, deferred_delivery=prepared.deferred_delivery)
 
 
-def _automatic_queue_policy(request, prepared, settings):
-    if not (settings.get("auto_inject") or settings.get("auto_merge")):
-        return False
+def _automatic_queue_policy(request, prepared, settings) -> tuple[bool, bool]:
+    """Choose injection and waiting-queue merge at the receiving Resident."""
+    from management_common.async_questions import answered_set
+
     if not prepared.deferred_delivery or not request.activation.starts_turn or request.isolated:
-        return False
-    from management_common.async_questions import ANSWER_PART
-    return not any(part.get("type") == ANSWER_PART for part in ((request.protocol_input or {}).get("content_parts") or []))
+        return False, False
+    # The active turn may be waiting for this answer. Keep its own delivery
+    # identity even when the provider cannot append and it must start a turn.
+    if answered_set(request.protocol_input) or any(
+        part.get("type") == "question_answer_revision" and part.get("source_message_id")
+        and part["source_message_id"] == (request.quote or {}).get("message_id")
+        for part in (request.protocol_input or {}).get("content_parts") or []
+    ):
+        return True, False
+    return bool(settings.get("auto_inject")), bool(settings.get("auto_merge"))
 
 
 def _can_auto_inject(record, job):
@@ -1286,7 +1294,8 @@ def _enqueue(
     running: dict[str, Any],
     append_only: bool,
     *,
-    automatic: bool,
+    inject: bool,
+    merge: bool,
 ) -> dict[str, Any]:
     """Queue the input behind the Job that runs, or start a Job with it."""
 
@@ -1323,12 +1332,12 @@ def _enqueue(
         job[resident_state.INTAKE_FIELD] = intake_state
     elif not append_only:
         job[resident_state.INTAKE_FIELD] = intake_state
-        if (automatic and runtime_settings.get("auto_inject") and intake_state == resident_state.INTAKE_OPEN
+        if (inject and intake_state == resident_state.INTAKE_OPEN
                 and _can_auto_inject(record, job)):
             resident_input_queue_domain.stage_injection(job, queue_item, request.actor_id)
         else:
             job["queue"] = [*resident_execution_work.normalized_queue(job), queue_item]
-            merge_waiting = automatic and runtime_settings.get("auto_merge") and len(job["queue"]) > 1
+            merge_waiting = merge and len(job["queue"]) > 1
         job["updated_at"] = now
     with _input_commit(request) as connection:
         if merge_waiting:

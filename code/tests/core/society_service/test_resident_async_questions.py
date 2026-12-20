@@ -17,7 +17,7 @@ from tests.support.execution_test_support import execution_outputs_from_events
 from management_portal.society_service.resident import intake_domain as resident_intake_domain
 from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain
 from management_portal.society_service.resident import session_backend_domain as resident_session_backend_domain
-from management_portal.society_service.resident import access as resident_access, execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, prompt_domain as resident_prompt_domain, protocol as resident_protocol, queue_control_domain as resident_queue_control_domain
+from management_portal.society_service.resident import access as resident_access, execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, prompt_domain as resident_prompt_domain, protocol as resident_protocol
 from management_portal.society_service.resident.questions import prepare_question_answer
 from tests.support.resident_execution_test_support import resident_record
 from management_portal.execution import slash_commands
@@ -444,11 +444,14 @@ def test_question_answer_accepts_non_owner_and_preserves_author(resident_record,
     assert repository.question_set_state(resident_id, source["message_id"]) == "answered"
 
 
-def test_running_resident_queues_one_canonical_answer_on_replay(resident_record):
-    """运行中的 Resident 收到问题回答后排队，重复投递只排队一次"""
+def test_stopping_resident_queues_one_canonical_answer_on_replay(resident_record):
+    """停止中的 Resident 收到问题回答后排队，重复投递只排队一次"""
     from tests.support.resident_delivery_test_support import published_delivery
     source = persist_question(resident_record)
     resident_id = resident_record["resident_id"]
+    job = resident_execution_work.read(resident_record)
+    job["stop_requested_at"] = "2026-10-14T00:01:00Z"
+    resident_execution_work.write(resident_record, job)
     answer = reply(resident_id, source)
     with (
         mock.patch.object(resident_execution_work, "execution_snapshot", return_value={
@@ -473,23 +476,71 @@ def test_running_resident_queues_one_canonical_answer_on_replay(resident_record)
     )
 
 
-def test_question_answer_queues_like_a_normal_message(monkeypatch, isolated_portal_case):
-    """问题回答像普通消息一样排队，不插入正在运行的轮次
+def test_answer_after_turn_ends_starts_work_once(resident_record):
+    """提问轮已经结束时，以回答正常启动下一轮。"""
+    rid = resident_record["resident_id"]
+    answer = reply(rid, persist_question(resident_record))
+    resident_execution_work.clear(resident_record)
+    for _ in range(2):
+        resident_protocol.deliver_resident_input({"resident_id": rid, "message": answer}, "CASE-A")
+    current = resident_execution_work.read(resident_record)
+    assert current["user_message_id"] == answer["message_id"]
+    assert not current.get("queue")
+    assert not resident_execution_work.send_now_inputs(current)
 
-    An answer from a card is a new user message (decision_1e2eb869bc10): while
-    the Resident works it waits in the queue like any other message; it is not
-    pushed into the running turn or ahead of the queue."""
-    with isolated_portal_case():
-        resident_id = "resident_aaaaaaaaaaaa"
-        answer = reply(resident_id, {"message_id": "msg_question"})
-        queued = {"message_id": answer["message_id"], "input_state": {"state": "queued"}}
-        enqueue = mock.Mock(return_value=deepcopy(queued))
-        inject = mock.Mock()
-        monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", enqueue)
-        monkeypatch.setattr(resident_queue_control_domain, "inject_resident_queue_input_into_active_turn", inject)
-        monkeypatch.setattr(resident_protocol, "_with_conversation_controls", lambda result, *_args: result)
-        result = resident_protocol.deliver_resident_input({"resident_id": resident_id, "message": answer}, "CASE-A")
-        enqueue.assert_called_once()
-        assert enqueue.call_args.kwargs.get("activation_policy", "enqueue_and_trigger") == "enqueue_and_trigger"
-        inject.assert_not_called()
-        assert result["input_state"]["state"] == "queued"
+
+def test_revised_answer_joins_current_turn_but_plain_quote_waits(resident_record):
+    """重新回答也注入，普通引用仍排队。"""
+    rid = resident_record["resident_id"]
+    source = persist_question(resident_record)
+    original = reply(rid, source)
+    quote = {"message_id": source["message_id"]}
+    plain = {"message_id": "msg_" + "c" * 32, "role": "user", "quote": quote,
+             "content_parts": [{"type": "text", "text": "我重新回答了以下问题"}]}
+    revised = {**plain, "message_id": "msg_" + "d" * 32, "content_parts": [
+        {"type": "text", "text": "我重新回答了以下问题：选择测试范围？全部"},
+        {"type": "question_answer_revision", "source_message_id": source["message_id"],
+         "question_key": original["message_id"], "answers": [{"question_index": 0, "answer": "全部"}]},
+    ]}
+    for message in (original, plain, revised):
+        resident_protocol.deliver_resident_input({"resident_id": rid, "message": message}, "CASE-A")
+    job = resident_execution_work.read(resident_record)
+    assert [item["user_message_id"] for item in resident_execution_work.send_now_inputs(job)] == [
+        original["message_id"], revised["message_id"]]
+    assert [item["user_message_id"] for item in job["queue"]] == [plain["message_id"]]
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_answer_joins_current_turn_once_ahead_of_waiting_input(resident_record, monkeypatch, refused):
+    """问题回答直接追加给当前轮，后端拒收时保留为下一轮输入。"""
+    from management_portal.society_service.domain_ports import execution_port
+    from tests.support import society_publication_test_support as pub
+
+    rid = resident_record["resident_id"]
+    source = persist_question(resident_record)
+    answer = reply(rid, source)
+    waiting = {"message_id": "msg_" + "b" * 32, "role": "user",
+               "content_parts": [{"type": "text", "text": "下一件事"}]}
+    service = mock.Mock()
+    service.input_control.return_value = None
+
+    def append(eid, **kwargs):
+        if refused:
+            raise ValueError("turn has ended")
+        return dict(status="delivered", execution_id=eid, control_id=kwargs["control_id"])
+
+    service.append_input.side_effect = append
+    monkeypatch.setattr(execution_port, "service", lambda: service)
+    for message in (waiting, answer, answer):
+        resident_protocol.deliver_resident_input({"resident_id": rid, "message": message}, "CASE-A")
+    job = resident_execution_work.read(resident_record)
+    staged, = resident_execution_work.send_now_inputs(job)
+    assert staged["user_message_id"] == answer["message_id"]
+    assert "选择测试范围？" in staged["input_message"]["content_parts"][0]["text"]
+    assert [item["user_message_id"] for item in job["queue"]] == [waiting["message_id"]]
+    pub.drain(rid)
+    service.append_input.assert_called_once()
+    job = resident_execution_work.read(resident_record)
+    assert not resident_execution_work.send_now_inputs(job)
+    expected = [answer["message_id"]] if refused else []
+    assert [item["user_message_id"] for item in job["queue"]] == [*expected, waiting["message_id"]]

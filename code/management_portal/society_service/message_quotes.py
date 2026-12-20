@@ -30,6 +30,14 @@ def quote_text(message: Mapping[str, Any]) -> str:
         str(part.get("text") or "")
         for part in parts if part.get("type") == "text"
     ).strip()
+    if not text:
+        # A question card can be the entire message. Family routing and
+        # revised answers still need a quote anchored to the original card.
+        from management_common.async_questions import question_set
+        card = question_set(message)
+        if card:
+            text = "\n".join(str(q.get("title") or "") for q in card.get("questions") or []
+                             if isinstance(q, Mapping)).strip()
     attachments = "\n".join(
         f"[{({'image': '图片', 'file': '文件'})[part['type']]}] {str(part.get('name') or '').strip()}".rstrip()
         for part in parts if part.get("type") in ("image", "file")
@@ -49,7 +57,7 @@ def _shown(record: Mapping[str, Any], message_id: str) -> dict[str, Any] | None:
 
 
 def quote_of(record: Mapping[str, Any], message_id: str) -> dict[str, str]:
-    """A shown message's quote; empty when there is no text, image or file to quote."""
+    """Quote a shown message's text, question titles or attachments."""
 
     shown = _shown(record, message_id) if message_id else None
     text = quote_text(shown) if shown else ""
