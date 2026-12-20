@@ -6,6 +6,7 @@
   --sheet-head: color-mix(in srgb, var(--sheet-accent) 8%, var(--sheet-bg));
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -26,12 +27,21 @@
   padding: 7px 12px;
   border-block-end: 1px solid var(--sheet-line);
 }
-.sheetBar { flex-wrap: wrap; }
+.sheetBar {
+  flex-flow: row nowrap;
+  min-width: 0;
+  white-space: nowrap;
+  padding-inline: clamp(6px, 2.5cqi, 12px);
+  gap: clamp(6px, 2.5cqi, 12px);
+}
+.sheetBar > :is(strong, label, button) { flex: none; width: auto; }
 .sheetDimensions { font-weight: 600; }
-.sheetBar label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.sheetBar label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .sheetBar input[type=checkbox] { margin: 0; accent-color: var(--sheet-accent); }
 .sheetBar input.sheetSearch {
-  width: min(200px, 100%);
+  flex: 0 1 200px;
+  width: 200px;
+  box-sizing: border-box;
   min-width: 0;
   margin-inline-start: auto;
   padding: 5px 10px;
@@ -41,7 +51,12 @@
   border: 1px solid var(--sheet-line);
   background: var(--sheet-stripe);
 }
-.sheetGrid { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+@container (max-width: 360px) {
+  .sheetBar { font-size: 12px; gap: 6px; padding-inline: 6px; }
+  .sheetBar input.sheetSearch { padding-inline: 6px; }
+}
+/* A wider table can scroll horizontally while its host owns vertical scrolling. */
+.sheetGrid { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior-x: contain; }
 .sheetGrid table { table-layout: fixed; border-collapse: separate; border-spacing: 0; width: 100%; font: inherit; color: inherit; }
 .sheetGrid :is(th,td) {
   height: 32px;
@@ -97,7 +112,6 @@
 .portalFileDocument > .sheetPreview { height: 100%; }
 .sheetPreview > .sheetSource { flex: 1; min-height: 0; overflow: auto; }
 .sheetBar > button { color: var(--sheet-accent); background: var(--sheet-head); }
-.sheetBar > button, .sheetBar > label { white-space: nowrap; }
 .sheetBar > .sheetSearch[hidden] + button { margin-inline-start: auto; }
 
 .sheetDivider {

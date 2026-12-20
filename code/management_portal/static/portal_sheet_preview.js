@@ -62,6 +62,22 @@
     const value = node("div", "sheetValue");
     value.hidden = true;
     root.replaceChildren(bar, viewport, value, foot);
+
+    // The fixed controls are siblings of the scroller. Only consume wheel
+    // motion they can pass to the visible grid, leaving page scroll and zoom native.
+    function scrollFromControls(event) {
+      if (event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey
+        || event.shiftKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const target = viewport.hidden ? root.querySelector(".sheetSource") : viewport;
+      if (!target || target.scrollHeight <= target.clientHeight) return;
+      const unit = event.deltaMode === 1 ? (table.rows[0]?.offsetHeight || 32)
+        : event.deltaMode === 2 ? target.clientHeight : 1;
+      const before = target.scrollTop;
+      target.scrollTop += event.deltaY * unit;
+      if (target.scrollTop !== before) event.preventDefault();
+    }
+    bar.addEventListener("wheel", scrollFromControls, {passive:false});
+    foot.addEventListener("wheel", scrollFromControls, {passive:false});
     if (data.raw != null) {
       const raw = node("div", "sheetSource");
       raw.hidden = true;

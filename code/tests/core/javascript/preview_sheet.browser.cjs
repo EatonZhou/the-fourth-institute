@@ -17,7 +17,7 @@ const XLSX = require(staticPath('vendor/sheetjs/xlsx.full.min.js'));
   const server = http.createServer((req, res) => {
     const path = new URL(req.url,'http://fixture').pathname;
     if (path === '/') return res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'})
-      .end('<style>body{margin:0;color:#182337}#previewBox{height:400px}</style><div id="previewBox"></div>');
+      .end('<link rel="stylesheet" href="/static/portal_workbench.css"><link rel="stylesheet" href="/static/portal_design_system.css"><style>body{margin:0;color:#182337}#host{height:400px}</style><div id="host" class="portalPreviewPanelComponent"><div id="previewBox"></div></div>');
     if (path.startsWith('/static/')) {
       const file = staticPath(path.slice(8));
       if (fs.existsSync(file)) return res.writeHead(200, {'Content-Type':path.endsWith('.css')?'text/css':'application/javascript'}).end(fs.readFileSync(file));
@@ -62,10 +62,38 @@ const XLSX = require(staticPath('vendor/sheetjs/xlsx.full.min.js'));
     assert.ok(await rows.first().locator('td').nth(6).evaluate(cell=>cell.scrollWidth<=cell.clientWidth));
     assert.equal(await entry.getAttribute('aria-sort'),null);
     await page.locator('.sheetGrid').evaluate(grid=>{grid.scrollLeft=0;});
-    assert.ok(await page.locator('.sheetGrid').evaluate(grid=>{
-      grid.scrollTop=200;
-      return grid.scrollTop===200 && Math.abs(grid.querySelector('thead th').getBoundingClientRect().top-grid.getBoundingClientRect().top)<1;
-    }));
+    const host = page.locator('#host');
+    for (const width of [986, 330, 1080]) {
+      await host.evaluate((el, w) => { el.style.width = w + 'px'; }, width);
+      const bar = await page.locator('.sheetBar').evaluate(el => {
+        const rects = [...el.children].map(child=>child.getBoundingClientRect());
+        return {
+          aligned: rects.every(r=>Math.abs(r.y+r.height/2-rects[0].y-rects[0].height/2)<1),
+          fits: el.scrollWidth <= el.clientWidth && rects.at(-1).width >= 85,
+        };
+      });
+      assert.deepEqual(bar, {aligned:true, fits:true}, 'toolbar at ' + width);
+    }
+    const grid = page.locator('.sheetGrid');
+    const wheel = async (target, delta) => {
+      await target.hover();
+      await page.mouse.wheel(0,delta);
+    };
+    await wheel(grid, 200);
+    await page.waitForFunction(()=>document.querySelector('.sheetGrid').scrollTop>0);
+    assert.ok(await grid.evaluate(el=>Math.abs(el.querySelector('thead th').getBoundingClientRect().top-el.getBoundingClientRect().top)<1));
+    const top = await grid.evaluate(el=>el.scrollTop);
+    await wheel(page.locator('.sheetSearch'), 180);
+    await page.waitForFunction(y=>document.querySelector('.sheetGrid').scrollTop>y,top);
+    await wheel(page.locator('.sheetFoot'), -600);
+    await page.waitForFunction(()=>document.querySelector('.sheetGrid').scrollTop===0);
+    // A host can own the vertical scrollbar while the grid only scrolls horizontally.
+    await host.evaluate(el=>{el.style.display='block';el.style.overflow='auto';});
+    assert.ok(await host.evaluate(el=>el.scrollHeight>el.clientHeight));
+    await page.mouse.move(215,180);
+    await page.mouse.wheel(0,240);
+    await page.waitForFunction(()=>document.getElementById('host').scrollTop>0);
+    await host.evaluate(el=>{el.scrollTop=0;el.removeAttribute('style');});
     await page.locator('.sheetFoot > button').last().click();
     assert.equal(await rows.count(),21);
     await page.locator('.sheetSearch').fill('跨行');
