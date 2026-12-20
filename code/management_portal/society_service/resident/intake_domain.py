@@ -555,7 +555,7 @@ def _input_request(
     message_id = resident_message_contract.message_identity(message_id)
     activation = ACTIVATION_POLICIES[resident_message_contract.activation_policy(activation_policy)]
     scope, intent = resident_prepared_input_admission.admission_identity(resident_id, message_id)
-    isolated = resident_input_scope.permitted(scope, actor_id)
+    isolated = resident_input_scope.permitted(scope, actor_id, resident_id)
     if isolated:
         _check_isolated_input(scope["profile"], message, activation, carries_more=bool(
             context_refs or input_media or working_directory or runtime_context or additional_skills

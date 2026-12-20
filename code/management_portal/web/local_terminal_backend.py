@@ -180,7 +180,7 @@ def start_terminal(
     with _LOCK:
         _cleanup_locked()
         existing = _SESSIONS.get(str(session_id or ""))
-        if existing and existing.actor == actor_id and existing.process.poll() is None:
+        if existing and not existing.device_id and _session_allowed(existing, actor_id) and existing.process.poll() is None:
             return _public_state(existing)
     # Process creation may wait on the host; unrelated sessions must remain
     # readable and controllable while this new session is not yet registered.
@@ -244,7 +244,7 @@ def _start_device_process(
     with _LOCK:
         _cleanup_locked()
         existing = _SESSIONS.get(str(session_id or ""))
-        if (existing and existing.actor == actor_id and existing.device_id == device_id
+        if (existing and existing.device_id == device_id and _session_allowed(existing, actor_id)
                 and existing.credential_resource_id == via_resource_id
                 and existing.process.poll() is None):
             return _public_state(existing)
@@ -298,12 +298,23 @@ def open_terminal(
     return start_terminal(actor, session_id, cols, rows, cwd)
 
 
+def _session_allowed(session, actor):
+    """Recheck the same target grant on every access, including after revocation."""
+    if not actor or actor == "anonymous":
+        return False
+    if session.device_id:
+        from management_portal.resources import device_identity_backend as devices
+        return devices.allows_device_ssh(actor, session.device_id)
+    from management_portal import permission_system
+    return permission_system.allows(actor, "CreateTerminal", {})
+
+
 def read_terminal(actor: str, session_id: str, cursor: object = 0) -> dict:
     actor_id = str(actor or "anonymous")
     with _LOCK:
         _cleanup_locked()
         session = _SESSIONS.get(str(session_id or ""))
-        if not session or session.actor != actor_id:
+        if not session or not _session_allowed(session, actor_id):
             raise KeyError("terminal session not found")
         result = _public_state(session, cursor)
         if not result["alive"]:
@@ -316,7 +327,7 @@ def write_terminal(actor: str, session_id: str, text: str) -> dict:
     actor_id = str(actor or "anonymous")
     with _LOCK:
         session = _SESSIONS.get(str(session_id or ""))
-        if not session or session.actor != actor_id:
+        if not session or not _session_allowed(session, actor_id):
             raise KeyError("terminal session not found")
     clean_text = str(text or "")
     if len(clean_text) > 8192:
@@ -333,7 +344,7 @@ def resize_terminal(actor: str, session_id: str, cols: object = None, rows: obje
     actor_id = str(actor or "anonymous")
     with _LOCK:
         session = _SESSIONS.get(str(session_id or ""))
-        if not session or session.actor != actor_id:
+        if not session or not _session_allowed(session, actor_id):
             raise KeyError("terminal session not found")
     clean_cols, clean_rows = _safe_size(cols, rows)
     with session.lock:
@@ -357,7 +368,7 @@ def control_terminal(
     if action_id == "restart":
         with _LOCK:
             previous = _SESSIONS.get(str(session_id or ""))
-            if previous and previous.actor != actor_id:
+            if previous and not _session_allowed(previous, actor_id):
                 raise KeyError("terminal session not found")
         # Reauthorize the requested device (which may inherit a parent credential)
         # and resolve its current SSH settings before replacing a live session.
@@ -370,7 +381,7 @@ def control_terminal(
         return result
     with _LOCK:
         session = _SESSIONS.get(str(session_id or ""))
-        if not session or session.actor != actor_id:
+        if not session or not _session_allowed(session, actor_id):
             raise KeyError("terminal session not found")
         if action_id == "resize":
             return resize_terminal(actor_id, session.session_id, cols, rows)

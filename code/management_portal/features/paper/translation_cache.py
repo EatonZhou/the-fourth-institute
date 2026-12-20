@@ -38,9 +38,6 @@ class TranslationCache:
         return actor
 
     def _authorize(self, context, actor, payload):
-        access = payload['access']
-        if access['kind'] == 'private' and access['actor'] != actor:
-            raise PermissionError('private translation')
         self.authorize_access(context, payload)
 
     def request(self, context, *, operation_id, request, refresh=False, lineage_id=""):
@@ -98,8 +95,6 @@ class TranslationCache:
                 ON t.kind='paper-translation' AND t.task_id=r.task_id WHERE r.task_id=%s""", (task_id,)).fetchone()
         if not row: raise KeyError('translation task missing')
         self._authorize(context, actor, row[0])
-        if execution_owner and actor != row[5]:
-            raise PermissionError('task execution must use its original authenticated requester')
         value = dict(task_id=task_id, status=('running' if row[1] == 'expiring' else row[1]), text=row[2], error=row[3] or None)
         if row[4] is not None: value['outcome'] = row[4]
         return value, row[0], row[6]

@@ -164,10 +164,7 @@ def test_registration_pdf_upload_creates_owned_background_draft_contracts(tmp_pa
             assert paper_registration._paper_registration_draft_pdf(draft['upload_id']).read_bytes().startswith(b'%PDF')
             start.assert_called_once()
             assert paper_registration.get_paper_registration_draft(draft['upload_id'], 'alice') == draft
-            with pytest.raises(PermissionError):
-                paper_registration.get_paper_registration_draft(draft['upload_id'], 'bob')
-            with pytest.raises(PermissionError):
-                paper_registration.register_paper({'registration_upload_id': draft['upload_id'], 'actor': 'alice'}, 'bob')
+            assert paper_registration.get_paper_registration_draft(draft['upload_id'], 'bob') == draft
             for key in ("pdf_path", "analysis_path"):
                 with mock.patch.object(paper_store, "ALLOWED_FILE_ROOTS", [store.root]), pytest.raises(PermissionError):
                     paper_registration.register_paper({key: str(paper_registration._paper_registration_draft_pdf(draft['upload_id']))}, 'bob')
@@ -269,7 +266,7 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
             paper_metadata.write("draft", draft_dir, {
                     "upload_id": upload_id,
                     "filename": "fixture.pdf",
-                    "actor": "alice",
+                    "actor": "bob",
                     "status": draft_status,
                     "created_at": 1,
                     "updated_at": 1,

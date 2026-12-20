@@ -25,16 +25,11 @@ def change_avatar(store, subject: str, value: Any, caller: str) -> dict[str, Any
         raise ValueError("avatar 只能是 {sprite_index}、{upload_id} 或 null")
     if "sprite_index" in value:
         return store.update(subject, {"kind": "sprite", "sprite_index": value["sprite_index"]})
-    from management_common.actor_identity import same_actor
-    from management_portal import permission_system
     from .upload_records import upload_directory, read_upload
 
     upload = read_upload(str(value["upload_id"]))
     if upload.get("purpose") != UPLOAD_PURPOSE:
         raise ValueError(f"头像需要 purpose={UPLOAD_PURPOSE} 的图片上传")
-    # Where uploads stay their creator's, an avatar may only publish the caller's own.
-    if permission_system.owners_only() and not same_actor(upload.get("created_by"), caller):
-        raise ValueError("头像只能使用自己上传的图片")
     if not upload.get("ready"):
         raise ValueError("头像上传尚未完成")
     data = Path(str(upload["path"])).read_bytes()

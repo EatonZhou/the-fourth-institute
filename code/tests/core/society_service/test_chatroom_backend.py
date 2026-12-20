@@ -30,6 +30,13 @@ def _texts(chatroom_id: str, actor: str = ALICE) -> list[tuple[str, str, str]]:
     return [(item["role"], item["author_id"], chatroom_backend._message_text(item)) for item in messages]
 
 
+def test_user_delivery_keeps_actual_author(lineage):
+    from management_portal.society_service import outward_messages
+    result = outward_messages.deliver_to_user(ALICE, BOB, [{"type": "text", "text": "hello"}],
+                                              message_id="msg_" + "1" * 32)
+    assert _texts(result["chatroom_id"], BOB)[-1] == ("user", ALICE, "hello")
+
+
 def test_members_are_users_and_any_member_renames_and_adds_users(lineage):
     """Chatroom 成员只能是用户，任一成员可改名和邀请用户并留下系统消息"""
     for members, error in (([HELPER], ValueError), ([CAROL], ValueError), (["nobody"], ValueError)):

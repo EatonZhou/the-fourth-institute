@@ -83,8 +83,7 @@ def test_cache_operation_and_private_scope(owner, submit_translation):
     assert owner.finish('alice', task['task_id'], token, result='translated')['status'] == 'succeeded'
     assert ask(owner, 'next', context='alice')['cache'] == 'hit'
     assert ask(owner, 'other-account', context='b')['cache'] == 'miss'
-    with pytest.raises(PermissionError):
-        owner.get('b', task['task_id'])
+    assert owner.get('b', task['task_id'])['status'] == 'succeeded'
     assert submit_translation('original', text='changed').status_code == 409
     assert submit_translation('original').json()['result']['task_id'] == task['task_id']
 
@@ -157,7 +156,7 @@ def test_server_verified_shared_scope(owner):
     with pytest.raises(PermissionError): ask(owner, value=value)
     first = ask(owner, value=value, context='shared-a')
     assert ask(owner, value=value, context='shared-b')['task_id'] == first['task_id']
-    with pytest.raises(PermissionError): owner.claim('shared-b', first['task_id'])
+    assert owner.claim('shared-b', first['task_id'])
     with pytest.raises(PermissionError): owner.get('a', first['task_id'])
     other = deepcopy(value); other['access']['scope'] = 'other-resource'
     assert ask(owner, 'other', other, context='shared-a')['task_id'] != first['task_id']

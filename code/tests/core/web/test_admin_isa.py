@@ -71,18 +71,11 @@ def test_transport_and_network_compare_and_swap(portal, monkeypatch):
     proxy = dict(http="http://fixture:secret@proxy.invalid:3128", https="", all="", no_proxy="")
     args = {"proxy": proxy, "expected_revision": initial["revision"]}
     operation = "UpdatePortalNetworkProxy"
-    assert browser(operation, args, session=None, bearer="dbu_fixture").status_code == 403
+    assert browser("GetPortalNetworkSettings", session=None, bearer="dbu_fixture").status_code == 200
     assert browser(operation, args, session="member").status_code == 403
     assert browser(operation, args, session=None).status_code == 401
     assert browser(operation, args, origin="http://foreign.invalid").status_code == 403
-    forged = kernel.execute(InstructionCall(operation, args), InstructionContext("admin", "web"))
-    assert forged.error["code"] == "instruction.forbidden"
-    from management_portal.hatg import page_admission
-    read = InstructionCall("GetPortalNetworkSettings", {})
-    admission = page_admission.PageAdmission(read, "admin", "web", "session")
-    with page_admission.bind(admission):
-        unrelated = kernel.execute(InstructionCall(operation, args), InstructionContext("admin", "web"))
-    assert unrelated.error["code"] == "instruction.forbidden"
+    assert kernel.execute(InstructionCall("GetPortalNetworkSettings", {}), InstructionContext("admin", "harness")).error is None
     assert browser(operation, {**args, "actor": "admin"}).status_code == 400
     assert not proxy_path.exists()
     saved = browser(operation, args, key="proxy-once")

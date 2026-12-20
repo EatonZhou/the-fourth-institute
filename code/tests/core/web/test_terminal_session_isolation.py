@@ -109,7 +109,7 @@ def test_terminal_routes_use_selected_policy_for_scoped_users(
 def test_terminal_a_still_requires_login(method, terminal_prefix, monkeypatch):
     """Terminal 统一授权与会话隔离
 
-    验证 A 下所有已登录 User 可使用本机与设备终端，B 保留入口限制，未登录访问、错误配置及跨用户会话访问不获得新增权限。
+    验证 A 下所有已登录 User 可使用本机与设备终端，B 保留入口限制，每次访问均按当前调用者的目标权限判断。
     """
     monkeypatch.setattr(http_auth, "_check_session", lambda _handler: False)
     with _server(_QuietHandler) as server:
@@ -124,15 +124,16 @@ def test_terminal_a_still_requires_login(method, terminal_prefix, monkeypatch):
 
 
 @pytest.mark.parametrize("operation", ["read", "input", "control"])
-def test_terminal_a_does_not_share_other_users_sessions(operation, monkeypatch):
+def test_terminal_refuses_sessions_without_target_permission(operation, monkeypatch):
     """Terminal 统一授权与会话隔离
 
-    验证 A 下所有已登录 User 可使用本机与设备终端，B 保留入口限制，未登录访问、错误配置及跨用户会话访问不获得新增权限。
+    验证 A 下所有已登录 User 可使用本机与设备终端，B 保留入口限制，每次访问均按当前调用者的目标权限判断。
     """
     from management_portal.web import local_terminal_backend
 
     monkeypatch.setattr(local_terminal_backend, "_cleanup_locked", lambda: None)
-    monkeypatch.setattr(local_terminal_backend, "_SESSIONS", {"other-user": SimpleNamespace(actor="sample_admin")})
+    monkeypatch.setattr("management_portal.permission_system.allows", lambda *a: False)
+    monkeypatch.setattr(local_terminal_backend, "_SESSIONS", {"other-user": SimpleNamespace(actor="sample_admin", device_id="")})
     with pytest.raises(KeyError, match="terminal session not found"):
         if operation == "read":
             local_terminal_backend.read_terminal("sample_reader", "other-user")
@@ -140,3 +141,16 @@ def test_terminal_a_does_not_share_other_users_sessions(operation, monkeypatch):
             local_terminal_backend.write_terminal("sample_reader", "other-user", "whoami")
         else:
             local_terminal_backend.control_terminal("sample_reader", "other-user", "close")
+
+
+def test_terminal_cross_actor_grant_and_revocation(monkeypatch):
+    """跨主体访问会话按当前权限判断，撤销后立即失效。"""
+    from management_portal.web import local_terminal_backend as backend
+
+    session = SimpleNamespace(actor="alice", device_id="")
+    grants = {"bob"}
+    monkeypatch.setattr("management_portal.permission_system.allows",
+                        lambda actor, action, args: actor in grants and action == "CreateTerminal")
+    assert backend._session_allowed(session, "bob")
+    grants.clear()
+    assert not backend._session_allowed(session, "bob")

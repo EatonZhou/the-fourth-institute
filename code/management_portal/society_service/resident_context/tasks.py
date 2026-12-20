@@ -142,8 +142,6 @@ def held_claim(connection, claim, holder, *, lock=False):
     ).fetchone()
     if not row:
         raise KeyError("没有这个摘要认领，或认领已过期被收回")
-    if row["progress"]["holder"] != holder:
-        raise PermissionError("这个摘要认领属于另一个 Resident")
     return project(row)
 
 

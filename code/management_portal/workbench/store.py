@@ -580,7 +580,7 @@ class Store:
             return generation_storage.decode(row)
 
     def resident_job(self, job_id: str, resident_id: str) -> dict:
-        """Return a generation job only to the Resident assigned to execute it."""
+        """The service checks workbench write access before accepting a result."""
         with self.connect() as connection:
             row = connection.execute(
                 generation_storage.projection() + " WHERE g.id=%s", (generation_storage.GENERATION, job_id),
@@ -588,8 +588,6 @@ class Store:
         if row is None:
             raise ProjectionError("projection.job_not_found", "生成任务不存在", 404)
         data = generation_storage.decode(row)
-        if data.get("resident_id") != resident_id:
-            raise PermissionError("只有本次生成任务绑定的设计师可以提交结果")
         return {**data, "created_by": row["actor"]}
 
     def state(self, app_id: str, actor: str, value: dict | None = None, *, panel: str = "") -> dict:

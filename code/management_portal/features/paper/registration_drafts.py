@@ -4,7 +4,6 @@ from pathlib import Path
 import re
 
 from management_common.principal.principal_core import is_user_or_resident
-from management_common.actor_identity import same_actor
 from .job_records import effect_guard
 from . import store
 from .records import _now
@@ -57,8 +56,8 @@ def _paper_registration_draft(upload_id: object, *, actor: str) -> dict:
     draft = paper_metadata.read("draft", path, {})
     if not draft:
         raise KeyError("paper registration upload not found")
-    if not is_user_or_resident(actor) or not same_actor(actor, draft.get("actor")):
-        raise PermissionError("paper registration upload belongs to another principal")
+    if not is_user_or_resident(actor):
+        raise PermissionError("authenticated principal required")
     return draft
 
 

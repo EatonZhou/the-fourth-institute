@@ -201,10 +201,9 @@ def test_a_facade_request_carries_its_images_and_files_to_the_member(facade, mon
     assert repository.input_state(resident_id, "msg_00000000000000a1")["state"] == "queued"
     assert repository.message(resident_id, "msg_00000000000000a1")["content_parts"] == parts
     assert resident_execution_work.read(_find_resident(resident_id)) == {}
-    # Someone else's upload is not the sender's to send.
+    # Upload ownership does not override the send grant.
     foreign = _upload("other.png", "image/png", PNG, owner="sample_admin")
-    with pytest.raises(PermissionError, match="只能发送自己上传的附件"):
-        send("msg_00000000000000a2", [parts[0], {**parts[1], "upload_id": foreign}])
+    send("msg_00000000000000a2", [parts[0], {**parts[1], "upload_id": foreign}])
     with pytest.raises(ValueError, match="info 消息只包含消息内容"):
         send("msg_00000000000000a3", parts, activation_policy="attach_to_next")
 
@@ -224,9 +223,6 @@ def test_a_facade_request_carries_its_images_and_files_to_the_member(facade, mon
                         lambda business_ref, actor: (resident_id, "msg_00000000000000a1") if business_ref == mark else None)
     monkeypatch.setattr(family_facade, "relay_delegates", lambda source, member_id: source is not None)
 
-    # A relay that alters the message is read with the relayer's own access.
-    with pytest.raises(PermissionError, match="只能发送自己上传的附件"):
-        send("msg_00000000000000b0", [{"type": "text", "text": "改过的请求"}, *parts[1:]], actor=router)
     send("msg_00000000000000b1", parts, actor=router)
 
     job = resident_execution_work.read(_find_resident(resident_id))

@@ -139,14 +139,14 @@ def _run_summary_job(paper_id: str, actor: str = "", job_id: str = "") -> None:
     """Serialize the same job through submission, observation and artifact save.
 
     Private worker entry, not a new authorization endpoint. Callers must use
-    their current actor; the persisted caller is checked, never impersonated.
+    their current actor; the original caller is never impersonated.
     """
     if not job_id:
         raise ValueError("summary job_id required")
     with _summary_job_lock(paper_id, job_id):
         job = _paper_run_record_by_job_id(paper_id, job_id)
-        if not job or not actor or job.get("actor") != actor:
-            raise PermissionError("Summary recovery requires the original current caller")
+        if not job or not actor:
+            raise PermissionError("Summary recovery requires an authenticated caller and job")
         if job.get("kind") != "summary":
             raise ValueError("Summary job required")
         if job.get("status") == "done":

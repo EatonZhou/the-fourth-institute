@@ -198,8 +198,7 @@ def deliver_to_user(
     """Send a user a message from a Resident, written in the Conversation it is sent from."""
 
     sender_id = canonical_actor_id(sender)
-    if actor_principal(sender_id).kind != "resident":
-        raise PermissionError("只有 Resident 可以给用户发消息")
+    sender_kind = actor_principal(sender_id).kind
     try:
         recipient = Principal("user", str(user_id or "").strip()).to_dict()
     except ValueError as exc:
@@ -214,6 +213,13 @@ def deliver_to_user(
     } - USER_MESSAGE_PART_TYPES)
     if unsupported:
         raise ValueError("发给用户的消息只包含文字和资源引用：" + "、".join(unsupported))
+    if sender_kind == "user":
+        from management_portal.features.chatroom.backend import create_chatroom
+        initial = {"message_id": message_id, "content_parts": parts}
+        if business_ref:
+            initial["business_ref"] = str(business_ref).strip()[:500]
+        result = create_chatroom(sender_id, [recipient["id"]], initial_message=initial)
+        return {**result, "message_id": message_id, "sender_id": sender_id, "recipients": [recipient]}
     speaker = speaking_identity(sender_id, recipient)
     record = _find(speaker)
     if not record:

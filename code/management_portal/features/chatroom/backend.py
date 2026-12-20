@@ -656,7 +656,7 @@ def _active_deliveries(room: Mapping[str, Any]) -> list[dict[str, Any]]:
     return active
 
 
-def create_chatroom(actor: object, members: object, title: object = "") -> dict[str, Any]:
+def create_chatroom(actor: object, members: object, title: object = "", *, initial_message=None) -> dict[str, Any]:
     from management_common.resource.identity import get_resource_type_registry
 
     viewer = _actor(actor)
@@ -683,7 +683,17 @@ def create_chatroom(actor: object, members: object, title: object = "") -> dict[
         rooms[room["chatroom_id"]] = room
         notice = _notice(room, "created", f"{creator} 创建了聊天室")
         _mark_read(room, creator, notice["ordinal"])
+        if initial_message is not None:
+            message = _append(room, {**initial_message, "role": "user", "author_id": creator,
+                "content_parts": _validated_parts(initial_message["content_parts"], room["chatroom_id"], creator)})
+            _mark_read(room, creator, message["ordinal"])
+            room["last_message"]["mentioned_users"] = others
+            for member in others:
+                room.setdefault("user_mentions", {}).setdefault(member.casefold(), []).append(
+                    {"message_id": message["message_id"], "ordinal": message["ordinal"]})
     _publish(room, fields=["members", "messages"])
+    if initial_message is not None:
+        return {"chatroom_id": room["chatroom_id"], "message": message}
     return _public_room(room, viewer)
 
 

@@ -56,20 +56,14 @@ def _resolve(*, actor, target_resident_id, reference):
     if subject.startswith('draft:'):
         from .registration_drafts import _paper_registration_draft
         draft = _paper_registration_draft(subject[6:], actor=actor)
-        if draft.get('actor') != actor:
-            raise PermissionError('Registration draft belongs to another caller')
         label = draft.get('filename') or subject
     elif subject.startswith('collector:'):
         from .state_store import collection_job
         job = collection_job(subject[10:])
         if not job:
             raise KeyError('Collection history not found')
-        if job.get('created_by') != actor:
-            raise PermissionError('Collection history belongs to another caller')
         label = job.get('direction') or job.get('query') or subject
     elif subject.startswith('request:'):
-        if not subject.startswith('request:' + actor + ':'):
-            raise PermissionError('Catalogue request belongs to another caller')
         label = context['application'] + ' · ' + subject.rsplit(':', 1)[-1][:12]
     else:
         from ...resources import get_resource_service

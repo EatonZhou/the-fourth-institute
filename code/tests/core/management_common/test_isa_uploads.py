@@ -447,11 +447,6 @@ def test_avatar_uploads_must_belong_to_the_caller(monkeypatch):
             return {"kind": "upload", "version": "v1"}
 
     monkeypatch.setattr('management_portal.identity.user_avatar.user_avatar_store', lambda: Store())
-    monkeypatch.setattr(permission_system, "owners_only", lambda: True)
-    with pytest.raises(InstructionError, match="只能使用自己上传"):
-        web_isa._set_avatar("bob", {"upload_id": upload_id}, "bob")
-    assert "bob" not in stored
-    monkeypatch.setattr(permission_system, "owners_only", lambda: False)
     assert web_isa._set_avatar("bob", {"upload_id": upload_id}, "bob")["kind"] == "upload"
     assert web_isa._set_avatar("alice", {"upload_id": upload_id}, "alice") == {"kind": "upload", "version": "v1"}
     assert stored["alice"]["kind"] == "upload"

@@ -282,15 +282,6 @@ def permitted_ids(actor: str, instruction: str, parameter: str, resource_ids: It
     return {resource_id for resource_id, allowed in permitted(actor, instruction, parameter, resource_ids) if allowed}
 
 
-def owners_only() -> bool:
-    """Whether an object kept for the Users who made it (a Graph Draft, an upload) stays theirs alone.
-
-    Retracting one's own message and personal to-dos are the actor's own
-    records and keep their owner whatever this answers.
-    """
-    return True
-
-
 def users_permitted(instruction: str, parameter: str, resource_id: str) -> list[str]:
     """Active Users with lasting grants for this instruction and resource."""
     return active().users_permitted(instruction, parameter, resource_id)

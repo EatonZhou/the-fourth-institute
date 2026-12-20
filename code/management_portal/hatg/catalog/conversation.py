@@ -91,11 +91,11 @@ DECLARATIONS = (
         P("credential_recipient_id", description="审批输入返回的凭证接收 Resident，用作 CreateTemporaryCredential 的 principal_id"),
         P("credential_message_id", description="审批输入绑定的消息 ID，用作 CreateTemporaryCredential 的 message_id")),
        mutates=True, target="resident_id"),
-    _d("DeliverUserMessage", (On("user_id", "user"),), "Resident 向用户投递消息，写入发送方对话及收件人 Mailbox。", (
+    _d("DeliverUserMessage", (On("user_id", "user"),), "向用户投递消息，Resident 使用发送方对话，User 创建带首条消息的聊天室。", (
         R("user_id", description="收件用户"),
         R("message", "object", "消息正文与附件引用", properties={key: val for key, val in MESSAGE.items() if key != "quote"}),
         P("business_ref", description="调用方业务记录的统一 ID 或地址"),
-    ), (R("resident_id", description="发送方对话所属 Resident"), *DELIVERED,
+    ), (P("resident_id", description="发送方对话所属 Resident"), P("chatroom_id", description="用户消息所在聊天室"), *DELIVERED,
         P("sender_id", description="实际发送身份"), P("recipients", "array", "收件人")), mutates=True, target="user_id"),
     _d("ForwardMessagesToResident", (On("target_resident_id", "resident"),), "把可读消息转发给指定 Resident。", (
         R("target_resident_id", description="收件 Resident"), *FORWARD_INPUT,

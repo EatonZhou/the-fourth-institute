@@ -60,8 +60,8 @@ def summary_state(paper_id, job_id, actor):
 
 
 def validate_job(job: dict, actor: str) -> dict:
-    if not actor or job.get("actor") != actor:
-        raise PermissionError("Summary recovery requires the original current caller")
+    if not actor:
+        raise PermissionError("Summary recovery requires an authenticated caller")
     if job.get("kind") != "summary":
         raise ValueError("Summary job required")
     state = job.get("summary_input")

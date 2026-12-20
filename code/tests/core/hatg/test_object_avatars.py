@@ -96,12 +96,8 @@ def test_update_resident_changes_only_the_avatar_when_no_title_is_given(monkeypa
             residents.update_resident(invoke("UpdateResident", {"lineage_id": LINEAGE, "resident_id": RESIDENT, **arguments}))
         assert error.value.code == "instruction.invalid_arguments"
     saved = resident_avatar.get_avatar(RESIDENT)
-    # Where uploads stay their creator's, someone else's is not theirs to publish as an avatar.
-    monkeypatch.setattr("management_portal.permission_system.owners_only", lambda: True)
-    with pytest.raises(InstructionError) as error:
-        residents.update_resident(invoke("UpdateResident", {"lineage_id": LINEAGE, "resident_id": RESIDENT, "avatar": {"upload_id": uploaded()}}, caller="bob"))
-    assert error.value.code == "instruction.invalid_arguments"
-    assert resident_avatar.get_avatar(RESIDENT) == saved
+    residents.update_resident(invoke("UpdateResident", {"lineage_id": LINEAGE, "resident_id": RESIDENT, "avatar": {"upload_id": uploaded()}}, caller="bob"))
+    saved = resident_avatar.get_avatar(RESIDENT)
     residents.update_resident(invoke("UpdateResident", {"lineage_id": LINEAGE, "resident_id": RESIDENT, "title": "新名字"}))
     assert rename.call_args.args[1] == {"resident_id": RESIDENT, "title": "新名字"}
     residents.update_resident(invoke("UpdateResident", {"lineage_id": LINEAGE, "resident_id": RESIDENT, "description": ""}))

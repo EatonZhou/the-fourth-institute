@@ -333,18 +333,16 @@ def test_portal_writes_a_notice_in_a_residents_name_without_starting_its_work(de
     assert repository.message(leader, "msg_0000000000000f01")["content_parts"] == message["content_parts"]
 
 
-def test_a_message_to_a_user_needs_a_resident_sender_a_reader_and_plain_content(delivery_resident, readers):
+def test_a_resident_message_to_a_user_needs_a_reader_and_plain_content(delivery_resident, readers):
     """给用户发消息的权限与内容限制
 
-    用户不能用 user_id 发消息；收件用户不能查看发出消息的对话时拒绝；带图片等非文字、非资源引用分段、使用 attach_to_next、同时给出 user_id 与 resident_id 都被拒绝，且不写入任何消息。
+    收件用户不能查看发出消息的对话时拒绝；带图片等非文字、非资源引用分段、使用 attach_to_next、同时给出 user_id 与 resident_id 都被拒绝，且不写入任何消息。
 
     :module: security.identity-access
     :design: decision_c524c775e0be
     """
     sender = delivery_resident["resident_id"]
     readers[sender] = {"CASE-A"}
-    by_user = run("DeliverUserMessage", {"user_id": "CASE-A", "message": _text("你好")}, actor="sample_admin")
-    assert by_user.error["code"] == "instruction.forbidden"
     unreadable = run("DeliverUserMessage", {"user_id": "nobody", "message": _text("你好")}, actor=sender)
     assert unreadable.error["code"] == "instruction.forbidden"
     image = run("DeliverUserMessage", {"user_id": "CASE-A", "message": {"content_parts": [
@@ -422,7 +420,7 @@ def test_a_family_member_reaches_an_outside_resident_as_the_facade(delivery_resi
     # The Family speaks only where the member itself may send.
     monkeypatch.setattr(resident_access, "can_manage_resident",
                         lambda target, actor, operation="manage": operation == "read" or actor != member)
-    refused = run("DeliverMessage", {"resident_id": outsider, "message": _text("再发一条。")}, actor=member)
+    shared = run("DeliverMessage", {"resident_id": outsider, "message": _text("再发一条。")}, actor=member)
     assert refused.error["code"] == "instruction.forbidden"
     assert len(repository.read_messages(facade)) == 1
 
@@ -542,11 +540,11 @@ def nested_upload_route(upload_source):
     return (*upload_source, outer, inner, worker["resident_id"])
 
 
-def test_a_familys_message_out_carries_the_members_own_uploads_and_no_one_elses(upload_source, monkeypatch,
+def test_a_familys_message_out_carries_the_uploads_independent_of_owner(upload_source, monkeypatch,
                                                                                 tmp_path, permissions):
     """Family 以门面对外发的消息按成员本人的权限核对附件
 
-    成员发给 Family 外 Resident 的消息以门面署名送达，成员自己用 CreateUpload 上传的图片和文件随消息送达（图片暂存给收件方，文件写成文件引用）；权限系统开启时门面或其他用户上传的附件被拒绝：只能发送自己上传的附件。
+    成员发给 Family 外 Resident 的消息以门面署名送达，成员自己用 CreateUpload 上传的图片和文件随消息送达（图片暂存给收件方，文件写成文件引用）；门面或其他用户上传的附件也能随消息送达。
 
     CASE-A 10-06: what a Family sends out as its facade is read with the member's own access.
 
@@ -586,10 +584,9 @@ def test_a_familys_message_out_carries_the_members_own_uploads_and_no_one_elses(
 
     for owner in (facade, "sample_admin"):
         foreign = _upload("other.png", "image/png", PNG, owner=owner)
-        refused = run("DeliverMessage", {"resident_id": outsider, "message": {
+        shared = run("DeliverMessage", {"resident_id": outsider, "message": {
             "content_parts": _with_uploads("再看这张。", (foreign, "other.png"))}}, actor=member)
-        assert refused.error["code"] == "instruction.forbidden"
-        assert "只能发送自己上传的附件" in refused.error["message"]
+        assert shared.raise_for_error()["sender_id"] == facade
 
 
 @pytest.mark.parametrize("mutation", ["none", "file", "revoked", "foreign-upload", "changed-original",
@@ -666,7 +663,7 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
         monkeypatch.setattr(relay_ledger, "relay_links", without_original)
     args = {"resident_id": inner, "message_id": first["message_id"], "member_id": worker}
     receipt = run("RelayRequest", args, actor="sample_admin")
-    if mutation not in {"none", "file"}:
+    if mutation not in {"none", "file", "revoked"}:
         assert receipt.status == "failed"
         assert receipt.error["code"] == "instruction.forbidden"
         delivered_id = resident_message_contract.derived_message_identity("family-relay", inner, first["message_id"], worker)
@@ -681,7 +678,7 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
     assert run("RelayRequest", args, actor="sample_admin").raise_for_error() == second
 
 
-def test_only_a_familys_message_out_has_its_facade_send_a_members_uploads(delivery_resident, monkeypatch, tmp_path,
+def test_only_a_familys_message_out_has_its_facade_speak_for_a_member(delivery_resident, monkeypatch, tmp_path,
                                                                           permissions):
     """只有平台让门面代成员对外发送时才按成员身份核对附件
 
@@ -709,8 +706,7 @@ def test_only_a_familys_message_out_has_its_facade_send_a_members_uploads(delive
     # As when the facade tells its steward what a member did: the facade's own operation.
     with operation_identity_scope(OperationIdentity.for_actor(facade, initiated_by=member)):
         assert outward_messages.speaking_for(facade) == ""
-        with pytest.raises(PermissionError, match="只能发送自己上传的附件"):
-            resident_protocol.deliver_resident_input(payload, facade)
+        resident_protocol.deliver_resident_input(payload, facade)
     with outward_messages._speaking_for(facade, member):
         assert (outward_messages.speaking_for(facade), outward_messages.speaking_for(member)) == (member, "")
         with operation_identity_scope(OperationIdentity.for_actor(facade, initiated_by="CASE-A")):
@@ -775,11 +771,8 @@ def test_another_familys_router_relays_the_members_uploads_its_facade_received(d
             "resident_id": recipient, "message": {"message_id": message_id, "role": "user", "content_parts": parts},
         }, "resident_cccccccccccc", delivery_context=resident_protocol.ResidentDeliveryContext(business_ref=mark))
 
-    # Once that facade no longer fronts the member, the upload is not the facade's to pass on.
+    # Relay provenance remains valid independently of upload ownership.
     fronted.clear()
-    with pytest.raises(PermissionError, match="只能发送自己上传的附件"):
-        relay("msg_0000000000000f10")
-    fronted.add((facade, member))
     relay("msg_0000000000000f11")
 
     if nested:

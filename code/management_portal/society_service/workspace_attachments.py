@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from management_common.actor_identity import canonical_actor_id, same_actor
+from management_common.actor_identity import canonical_actor_id
 
 from .resident import store as resident_store
 from .domain_ports import resident_domain_port
@@ -42,9 +42,4 @@ def authorize_attachment_read(
             raise PermissionError("cannot read attachment's Conversation") from exc
         if identity.get("resident_id") != resident_id:
             raise PermissionError("cannot read attachment's Conversation")
-    elif not same_actor(metadata.get("actor"), actor_id):
-        from management_portal import permission_system
-
-        if permission_system.owners_only():
-            raise PermissionError("unbound attachment is private to its uploader")
     return metadata

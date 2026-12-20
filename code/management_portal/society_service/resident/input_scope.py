@@ -57,14 +57,17 @@ def contains_any(resident_id: str, message_ids: list[str]) -> bool:
 
 
 def permits(resident_id: str, actor: str, message_id: str) -> bool:
-    return permitted(get(resident_id, message_id), actor)
+    return permitted(get(resident_id, message_id), actor, resident_id)
 
 
-def permitted(scope: dict, actor: str) -> bool:
+def permitted(scope: dict, actor: str, resident_id: str) -> bool:
     if not scope:
         return False
-    if scope["actor"] != actor or not get_portal_access_store().is_active(actor):
-        raise PermissionError("Resident input belongs to another caller or the caller is inactive")
+    from . import access, record_domain
+    if scope["actor"] == actor and get_portal_access_store().is_active(actor):
+        return True
+    if not access.resident_visible_to_actor(record_domain.find_resident(resident_id), actor):
+        raise PermissionError("无权查看此 Resident 输入")
     return True
 
 

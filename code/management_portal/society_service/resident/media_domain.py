@@ -119,8 +119,6 @@ def _uploaded_input_media(upload_id: str, media_type: str, actor_id: str) -> dic
     from management_portal.resources.upload_records import read_upload
 
     meta = read_upload(upload_id)
-    if permission_system.owners_only() and str(meta.get("created_by") or "") != actor_id:
-        raise PermissionError("只能发送自己上传的附件")
     if not meta.get("ready"):
         raise ValueError("附件还没有上传完成")
     path = Path(str(meta.get("path") or "")).resolve(strict=True)
@@ -196,7 +194,7 @@ def resident_input_media(
             continue
         upload_id = str(raw.get("upload_id") or "").strip()
         if upload_id:
-            # An attachment uploaded with CreateUpload: only its uploader may send it.
+            # An attachment uploaded with CreateUpload: validate its metadata before use.
             media = _uploaded_input_media(upload_id, media_type, actor_id)
             if media_type == "file":
                 media["reference_source"] = upload_id

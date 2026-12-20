@@ -649,8 +649,7 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
             if job["status"] in {"completed", "failed", "cancelled", "conflict"}:
                 return job
             if job["status"] == "submitting" and not job.get("message_id") and job.get("request_prompt"):
-                if job.get("created_by", actor) != actor:
-                    return {**job, "recovery_notice": "原请求尚未取得投递回执；请由原提交者恢复观察，不能替换请求身份重投。"}
+                self.store.require_write(self.store.get(job["workbench_id"], actor), actor)
                 from . import generation_submission
                 if not job.get("receipt"):
                     generation_submission.prepare(job)
