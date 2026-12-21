@@ -691,7 +691,7 @@ def test_notification_rejects_noncurrent_event_schema(schema: object, tmp_path: 
     def notify(target: str, kind: str) -> None:
         subject = f"portal.resident.changed.{target}.conversation"
         notification = Notification(1, subject, {"kind": kind, "event": envelope}, 0)
-        changes.add(notification, "resident", target)
+        changes.add(notification)
 
     notify("resident_bbbbbbbbbbbb", "conversation_event")
     assert changes.resident_events == []

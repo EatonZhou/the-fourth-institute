@@ -468,3 +468,58 @@ def test_a_members_questions_stay_open_on_the_facade_when_its_own_conversation_g
     asked = next(part for part in shown["content_parts"] if part["type"] == "async_questions")
     assert "state" not in asked
     assert _answer_on_facade(family, "msg_00000000000001d3").raise_for_error()["message_id"] == asked["answer_message_id"]
+
+
+def test_chat_text_projection_matches_legacy_browser_and_excerpts():
+    """同一批消息验证历史投影、旧客户端解码和服务端摘录。"""
+    import json
+    import subprocess
+    from pathlib import Path
+
+    from management_portal.execution.message_projection import readable_chat_parts
+    from management_portal.society_service.resident.conversation_records import message_from_storage
+
+    card = '\ue200genui\ue202{"display_report":{"report_id":"one"}}\ue201'
+    automation = '\ue200genui\ue202{"display_automation":{"automation_id":"two"}}\ue201'
+    example = '\ue200genui\ue202{"display_report":{"title":"test"}}\ue201'
+    cases = [
+        ("agent", [card], "此处无法显示这张卡片。"),
+        ("agent", [automation], "此处无法显示自动化卡片。"),
+        ("agent", ["前\r\n" + card[:4], card[4:] + "\r\n后"], "前\r\n后"),
+        ("agent", ["正文" + card + automation], "正文"),
+        ("agent", ["🌐" + card + "末尾"], "🌐末尾"),
+        ("agent", ["\n" + card + "\n\n尾行\n" + automation], "\n\n尾行"),
+        ("agent", [card[:-1]], card[:-1]),
+        ("agent", [example], example),
+        ("user", [card], card),
+    ]
+    for sep in ("\u2028", "\u2029", "\r"):
+        for literal in (f"`a{sep}{card}`", f"~~~example{sep}x\n{card}\n~~~"):
+            cases.append(("agent", [literal], literal))
+    messages = []
+    for role, chunks, expected in cases:
+        parts = [{"type": "text", "text": chunk} for chunk in chunks]
+        message = message_from_storage({"message_id": "msg_" + "a" * 32, "role": role,
+                                        "content_parts": parts, "created_at": "2026-10-01T00:00:00Z"})
+        assert message["content_parts"] == parts
+        assert "".join(p["text"] for p in readable_chat_parts(parts, role)) == expected
+        assert ("chat_text_projection" in message) == (expected != "".join(chunks))
+        messages.append(message)
+
+    script = """
+        import chat from './management_portal/static/chat_workspace_message_content.mjs';
+        import fs from 'node:fs';
+        globalThis.window = { PortalI18n: { t: text => text } };
+        const messages = JSON.parse(fs.readFileSync(0, 'utf8'));
+        const read = message => chat.agentDisplayMessage(message).content_parts.map(p => p.text).join("");
+        const projected = messages.map(read);
+        const legacy = messages.map(({chat_text_projection, ...raw}) => read(raw));
+        const translated = messages[0];
+        const custom = read({...translated, chat_text_projection: [{start: 0, end: 1, keep: [[1, 6]]}]});
+        window.PortalI18n.t = () => 'localized';
+        console.log(JSON.stringify([projected, legacy, read(translated), custom]));
+    """
+    result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=Path(__file__).resolve().parents[3],
+                            input=json.dumps(messages), capture_output=True, text=True, check=True)
+    expected = [value for _, _, value in cases]
+    assert json.loads(result.stdout) == [expected, expected, "localized", "genui"]

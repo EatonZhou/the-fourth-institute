@@ -228,79 +228,116 @@ _CARD_OR_CODE = re.compile(r"(`+).*?\1|[\ue000-\uf8ff]genui[\ue000-\uf8ff]([^\ue
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
-def _readable_agent_text(text: str) -> str:
-    """Mirror Chat's display policy for derived excerpts, never modify the stored reply."""
-    if not _CARD_START.search(text):
-        return text
-    label = ""
+_CARD_FALLBACKS = {"automation": "此处无法显示自动化卡片。", "card": "此处无法显示这张卡片。"}
 
-    def omit_card(match):
-        nonlocal label
-        if match[1]:
-            return match[0]
-        try:
-            data = json.loads(match[2])
-        except (ValueError, RecursionError):
-            return match[0]
-        if not isinstance(data, dict):
-            return match[0]
-        automation = data.get("display_automation")
-        if isinstance(automation, dict) and isinstance(automation.get("automation_id"), str) and automation["automation_id"]:
-            label = "此处无法显示自动化卡片。"
-            return ""
-        if len(data) != 1:
-            return match[0]
-        kind, fields = next(iter(data.items()))
-        if not kind.startswith("display_") or not isinstance(fields, dict) or len(fields) != 1:
-            return match[0]
-        key, value = next(iter(fields.items()))
-        if not key.endswith("_id") or not isinstance(value, str) or not value:
-            return match[0]
-        label = "此处无法显示这张卡片。"
+
+def _card_kind(payload: str) -> str:
+    try:
+        data = json.loads(payload)
+    except (ValueError, RecursionError):
         return ""
+    if not isinstance(data, dict):
+        return ""
+    automation = data.get("display_automation")
+    if isinstance(automation, dict) and isinstance(automation.get("automation_id"), str) and automation["automation_id"]:
+        return "automation"
+    if len(data) != 1:
+        return ""
+    kind, fields = next(iter(data.items()))
+    if not kind.startswith("display_") or not isinstance(fields, dict) or len(fields) != 1:
+        return ""
+    key, value = next(iter(fields.items()))
+    return "card" if key.endswith("_id") and isinstance(value, str) and value else ""
 
-    lines = []
-    fence = ""
+
+def _project_agent_text(text: str) -> dict | None:
+    """Keep Unicode code point ranges, never duplicate the reply in metadata."""
+    if not _CARD_START.search(text):
+        return None
+    spans = []
+    fallback = fence = ""
+    offset = 0
+    had_line = False
     for line in text.split("\n"):
+        base = offset
+        offset += len(line) + 1
         marker = _FENCE.match(line)
+        cursor = 0
+        kept = []
         if fence or marker:
             if not fence:
                 fence = marker[1]
             elif marker and marker[1].startswith(fence) and not marker[2].strip():
                 fence = ""
-            lines.append(line)
+        else:
+            for match in _CARD_OR_CODE.finditer(line):
+                if match[1] or not (kind := _card_kind(match[2])):
+                    continue
+                fallback = kind
+                kept.append((cursor, match.start()))
+                cursor = match.end()
+        kept.append((cursor, len(line)))
+        if cursor and not any(line[a:b].strip() for a, b in kept):
             continue
-        cleaned = _CARD_OR_CODE.sub(omit_card, line)
-        if cleaned == line or cleaned.strip():
-            lines.append(cleaned)
-    result = "\n".join(lines)
-    return label if label and not result.strip() else result
+        # One original LF separates consecutive visible lines even across omitted cards.
+        if had_line:
+            spans.append((base - 1, base))
+        spans.extend((base + a, base + b) for a, b in kept if b > a)
+        had_line = True
+    if not fallback:
+        return None
+    if not any(text[a:b].strip() for a, b in spans):
+        return {"fallback": fallback}
+    compact = []
+    for a, b in spans:
+        if compact and compact[-1][1] == a:
+            compact[-1][1] = b
+        else:
+            compact.append([a, b])
+    return {"keep": compact}
 
 
-def readable_chat_parts(parts, role):
-    """Join adjacent fragments only where a provider widget needs removing."""
+def chat_text_projection(parts, role):
+    """Sparse replacements over adjacent text parts, with exclusive end indexes."""
     if role not in ("agent", "assistant") or not any(
         isinstance(p, Mapping) and p.get("type") == "text" and re.search(r"[\ue000-\uf8ff]", str(p.get("text") or ""))
         for p in parts
     ):
-        return parts
-    result = []
+        return []
+    replacements = []
     index = 0
     while index < len(parts):
         part = parts[index]
         if not isinstance(part, Mapping) or part.get("type") != "text":
-            result.append(part)
             index += 1
             continue
         start = index
         while index < len(parts) and isinstance(parts[index], Mapping) and parts[index].get("type") == "text":
             index += 1
         raw = "".join(str(p.get("text") or "") for p in parts[start:index])
-        visible = _readable_agent_text(raw)
-        if raw == visible:
-            result.extend(parts[start:index])
+        display = _project_agent_text(raw)
+        if display:
+            replacements.append({"start": start, "end": index, **display})
+    return replacements
+
+
+def readable_chat_parts(parts, role):
+    replacements = chat_text_projection(parts, role)
+    if not replacements:
+        return parts
+    result = []
+    cursor = 0
+    for run in replacements:
+        start = run["start"]
+        result.extend(parts[cursor:start])
+        if "fallback" in run:
+            text = _CARD_FALLBACKS[run["fallback"]]
         else:
-            result.append({**part, "text": visible})
+            raw = "".join(str(p.get("text") or "") for p in parts[start:run["end"]])
+            text = "".join(raw[a:b] for a, b in run["keep"])
+        result.append({**parts[start], "text": text})
+        cursor = run["end"]
+    result.extend(parts[cursor:])
     return result
 
 

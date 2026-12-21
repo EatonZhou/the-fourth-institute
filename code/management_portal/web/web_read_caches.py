@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from contextvars import copy_context
 
+from management_portal.runtime.portal_changes import PortalChanges, subscribed_change
+
 from management_portal.web.views import agent_status_backend, resident_sidebar_backend; from management_portal.society_service.workflow import scheduled_triggered_monitor
 from .read_cache import ProjectionCache
 from management_portal.society_service import get_society_service
@@ -95,11 +97,11 @@ def _cached_active_agents(actor: str) -> dict:
 
 
 def invalidate_sidebar_projection(notification) -> None:
-    subject = str(getattr(notification, "subject", "") or "")
-    if subject.endswith(".conversation"):
-        _invalidate_agent_conversation_cache()
+    change = subscribed_change(notification)
+    if change is None or change.domain in {"execution", "task"}:
         return
-    if subject.startswith(("portal.execution.", "portal.task.")):
+    if change.domain == "resident" and change.topic == "conversation":
+        _invalidate_agent_conversation_cache()
         return
     resident_sidebar_backend.invalidate_snapshot_cache()
 
@@ -112,13 +114,12 @@ def _portal_change_payload(
 ) -> dict:
     from management_portal.resources.task_reads import visible_changes
     from management_portal.society_service.resident.watchboard_domain import can_read_status
-    from management_portal.runtime.portal_changes import PortalChanges, notification_target
 
     changes = PortalChanges(
         actor, domains, on_active_agents_snapshot=lambda runtime_only: _invalidate_active_agents_cache(actor, runtime_only),
     )
     for notification in notifications:
-        changes.add(notification, *notification_target(str(notification.subject or "")))
+        changes.add(notification)
     changes.authorize(visible_changes, can_read_watchboard=can_read_status, browser_session=browser_session)
     if changes.inbox_changed:
         _forget_cached_inbox(actor)

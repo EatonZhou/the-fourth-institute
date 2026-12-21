@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from management_portal.notifications import Notification
 from management_portal.web import http_agent_workbench
 import json
 import threading
@@ -460,7 +461,8 @@ def test_active_agent_changes_coalesce_while_building_then_refresh(
             payload = web_read_caches._portal_change_payload(
                 "reader",
                 [
-                    SimpleNamespace(
+                    Notification(
+                        sequence=1, received_at=0,
                         subject="portal.projection.changed.active-agents.snapshot",
                         payload={"kind": "changed", "scope": "runtime"},
                     )

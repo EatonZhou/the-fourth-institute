@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.execution.accounts.resources import with_account_resources
+from management_portal.execution.accounts.resources import home_account_resources, with_account_resources
 from management_portal.execution.providers import balance_adapters as native
 from management_portal.execution.accounts.accounts import default_execution_accounts
 
@@ -159,7 +159,6 @@ def test_deepseek_proxy_non_balance_response_is_not_a_successful_zero(monkeypatc
 
 
 def test_home_keeps_scheduler_limits_on_individual_api_routes():
-    from management_portal.execution.accounts.resources import home_account_resources
     source = [{"account_id": name, "billing_account_id": "api", "max_concurrency": limit,
                "dispatch_interval_min_seconds": 2, "dispatch_interval_max_seconds": 6,
                "private_config": "must not enter the summary"}
@@ -175,15 +174,100 @@ def test_home_keeps_scheduler_limits_on_individual_api_routes():
 
 
 def test_home_groups_harness_routes_by_billing_api_without_adding_balances():
-    from management_portal.execution.accounts.resources import home_account_resources
     balance = {'id': 'deepseek', 'status': 'ok', 'display': '0 CNY', 'amount': 0, 'currency': 'CNY'}
     subscription = {'account_id': 'claude_one', 'kind': 'subscription_login', 'rate_limits': [{'remaining_percent': 50}]}
     rows = home_account_resources([subscription, *[
         {'account_id': name, 'billing_account_id': 'deepseek', 'balance': balance}
         for name in ('deepseek', 'dsh_deepseek', 'deepseek-opencode')]], {})
-    assert len(rows) == 2 and rows[0] == subscription
+    assert len(rows) == 2 and subscription.items() <= rows[0].items()
+    assert rows[0]["quota_windows"][0]["remaining_percent"] == 50
     api = rows[1]
     assert api['account_id'] == 'deepseek' and api['details_scope'] == 'model_api'
     assert api['execution_account_ids'] == ['deepseek', 'dsh_deepseek', 'deepseek-opencode']
     assert api['balance']['amount'] == 0
     assert balance == {'id': 'deepseek', 'status': 'ok', 'display': '0 CNY', 'amount': 0, 'currency': 'CNY'}
+
+
+def _subscription(provider, readings, **fields):
+    return home_account_resources([{"kind": "subscription_login", "provider": provider,
+                                    "rate_limits": readings, **fields}], {})[0]
+
+
+def test_claude_projection_distinguishes_missing_windows_unknown_and_zero():
+    weekly = {"id": "seven_day", "remaining_percent": 60, "resets_at": 123}
+    short = {"id": "five_hour", "remaining_percent": None}
+    extra = {"id": "unfamiliar", "remaining_percent": 45, "label": "Independent"}
+    fable = "seven_day_overage_included"
+
+    def visible(tier, *readings):
+        account = _subscription("claude", readings, subscription={"tier": {"id": tier}})
+        return [(w["id"], w["remaining_percent"]) for w in account["quota_windows"] if w["applicable"]]
+
+    for readings in ([weekly], [weekly, short]):
+        assert visible("ultra", *readings) == [("seven_day", 60), (fable, None)]
+    assert visible("pro", weekly, {**short, "resets_at": 100}) == [("five_hour", None), ("seven_day", 60)]
+    assert visible("pro", extra, {"id": fable, "remaining_percent": 25}, weekly,
+                   {**short, "remaining_percent": 0}) == [
+        ("five_hour", 0), ("seven_day", 60), (fable, 25), ("unfamiliar", 45)]
+    assert visible("pro", weekly, short) == [("seven_day", 60)]
+    assert short == {"id": "five_hour", "remaining_percent": None}
+
+
+@pytest.mark.parametrize("provider, key, duration", [
+    ("kimi", "limit7d", None), ("codex", "secondary", 10080), ("claude", "seven_day", None),
+    ("antigravity", "Gemini Models/Weekly Limit Remaining", None), ("future", "arbitrary", 10080),
+])
+def test_projected_weekly_resets_and_unknown_readings(provider, key, duration):
+    readings = [{"id": key, "remaining_percent": False, "window_duration_mins": duration, "resets_at": 123}]
+    windows = _subscription(provider, readings)["quota_windows"]
+    weekly = next(w for w in windows if w["id"] == key)
+    assert weekly["summary"] and weekly["weekly"] and weekly["resets_at"] == 123
+    assert weekly["status"] == "unknown" and weekly["remaining_percent"] is None
+
+
+def test_subscription_estimate_is_region_and_time_scoped_and_does_not_change_quota(monkeypatch):
+    from dataclasses import replace
+    from management_portal.execution.accounts import subscription_pricing as pricing
+
+    def row(region):
+        return _subscription("kimi", [{"id": "limit7d", "remaining_percent": 2.17}],
+                             subscription={"region": region, "tier": {"name": "Moderato", "id": "20"}})
+
+    key = ("kimi", "REGION_CN")
+    edition = pricing._PRICES[key]
+    monkeypatch.setitem(pricing._PRICES, key, replace(edition, effective_at=100, expires_at=200))
+    monkeypatch.setattr(pricing, "time", Mock(time=lambda: 100))
+    reference = row("REGION_CN")
+    estimate = reference["monthly_estimate"]
+    assert (estimate["amount"], estimate["currency"], estimate["region"]) == (99, "CNY", "REGION_CN")
+    assert estimate["version"] and estimate["source"] and estimate["effective_at"] == 100
+    overseas = pricing.monthly_estimate("kimi", {"tier": {"name": "Moderato"}, "region": "REGION_OVERSEA"},
+                                        now=edition.effective_at)
+    assert (overseas["amount"], overseas["currency"]) == (19, "USD")
+    for at, region in [(99, "REGION_CN"), (200, "REGION_CN"), (100, None), (100, "unknown")]:
+        monkeypatch.setattr(pricing, "time", Mock(time=lambda: at))
+        unknown = row(region)
+        quote = unknown["monthly_estimate"]
+        assert quote["status"] == "unknown" and quote["amount"] is None and quote["currency"] is None
+        assert unknown["tier_label"] == "Moderato" and unknown["quota_windows"] == reference["quota_windows"]
+
+
+@pytest.mark.parametrize("provider, plan, price", [
+    ("codex", "promax", 500), ("claude", "max_20x", 200), ("antigravity", "g1-ultra-lite-tier", 100),
+])
+def test_public_monthly_reference_and_missing_plan(provider, plan, price):
+    from management_portal.execution.accounts.subscription_pricing import monthly_estimate
+    estimate = monthly_estimate(provider, {"tier": {"id": plan}}, now=1800000000)
+    assert (estimate["amount"], estimate["currency"]) == (price, "USD")
+    assert monthly_estimate(provider, {"tier": {"id": "future"}}, now=1800000000)["status"] == "unknown"
+
+
+def test_failed_summary_preserves_stale_readings_and_reserved_exhaustion():
+    from management_portal.web.views.agent_status_backend import _stale_accounts
+    account = _subscription("claude", [{"id": "seven_day", "remaining_percent": 25}],
+                            quota_reserve={"status": "reserved", "remaining_percent": 0,
+                                           "windows": [{"window": "five_hour", "remaining_percent": 0}]})
+    [failed] = _stale_accounts([account])
+    assert [(w["id"], w["remaining_percent"], w["stale"]) for w in failed["quota_windows"] if w["applicable"]] == [
+        ("five_hour", 0, True), ("seven_day", 25, True)]
+    assert account["rate_limits"] == [{"id": "seven_day", "remaining_percent": 25}]

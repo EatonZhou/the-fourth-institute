@@ -33,7 +33,8 @@ priceTranslation.locale=()=> 'zh-CN';priceTranslation.currency='¥';priceTransla
 assert.equal(vm.runInContext('text`${currency}${amount}/月`', priceTranslation), '¥99/月');
 try {
   context.renderAccountDetails();
-  Object.assign(account, {kind:'subscription_login',provider:'codex',subscription:{tier:{name:'promax'}},
+  const price = (amount, currency) => ({status:'estimated', amount, currency, effective_at: 1});
+  Object.assign(account, {tier_label:'promax', monthly_estimate: price(500,'USD'), show_refresh_cards:true, kind:'subscription_login',provider:'codex',subscription:{tier:{name:'promax'}},
     refresh_cards:{available_count:3,observed_at:1000,cards:[{title:'Weekly <reset>',expiresAt:2000,status:'available',grantedAt:1000,description:'Greeting: hello, thanks for using the service'}]}});
   context.formatDateTime = value => value ? new Date(value).toISOString() : '';
   context.renderAccountDetails();
@@ -43,18 +44,23 @@ try {
   assert(tierTip.querySelector('dt'),'the tier label and value share the tooltip target');
   assert.equal(tierTip.getAttribute('tabindex'),'0');
   assert.match(tierTip.title,/promax.*标准月价/);
-  const codexSubscription = account.subscription;
-  account.provider='kimi';account.subscription={tier:{id:'20',name:'Moderato'},region:'REGION_CN'};
+  const codexSubscription = {...account};
+  Object.assign(account, {provider:'future', tier_label:'Moderato', region_label_key:'中国区',
+    monthly_estimate:price(99,'CNY'), show_refresh_cards:false});
   context.renderAccountDetails();
   assert.equal(document.querySelector('[data-account-tier]').textContent,'¥99/月');
   assert.match(document.querySelector('[data-account-tier-tooltip]').title,/Moderato.*中国区/);
-  account.subscription.region='REGION_OVERSEA';context.renderAccountDetails();
+  assert.equal(document.querySelector('[data-account-refresh-cards]'), null);
+  account.region_label_key='国际区';account.monthly_estimate=price(19,'USD');context.renderAccountDetails();
   assert.equal(document.querySelector('[data-account-tier]').textContent,'$19/月');
-  delete account.subscription.region;context.renderAccountDetails();
-  assert.equal(document.querySelector('[data-account-tier]').textContent,'Moderato','unknown region must not guess a currency');
-  account.subscription={tier:{name:'Unknown plan'}};context.renderAccountDetails();
+  for (const estimate of [{status:'unknown'}, {...price(19,'USD'), expires_at:2}]) {
+    account.monthly_estimate=estimate;context.renderAccountDetails();
+    assert.equal(document.querySelector('[data-account-tier]').textContent,'Moderato');
+    assert.match(document.querySelector('[data-account-tier-tooltip]').title,/标准月价未知/);
+  }
+  account.tier_label='Unknown plan';context.renderAccountDetails();
   assert.equal(document.querySelector('[data-account-tier]').textContent,'Unknown plan');
-  account.provider='codex';account.subscription=codexSubscription;context.renderAccountDetails();
+  Object.assign(account,codexSubscription);context.renderAccountDetails();
   assert.equal(document.querySelector('[data-account-refresh-cards]').textContent,'3');
   const resetTip = () => document.querySelector('[data-account-refresh-cards-tooltip]');
   assert(resetTip().contains(document.querySelector('[data-account-refresh-cards]')));

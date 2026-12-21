@@ -28,7 +28,7 @@ from ..http_errors import failure_frames
 from ..read_cache import ProjectionCache
 from ...execution.service import ExecutionService
 from ...execution.accounts.backends import home_rows
-from ...execution.accounts.resources import home_account_resources
+from ...execution.accounts.resources import home_account_resources, home_subscription
 from ...society_service import get_society_service
 from ...runtime.status_cache_store import PublishedSnapshots
 from ...execution.usage import usage_read_model
@@ -1577,10 +1577,10 @@ def _stale_accounts(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result = []
     for account in accounts:
         item = {**account, "rate_limits": [{**window, "stale": True} for window in account.get("rate_limits") or []]}
-        for field in ("balance", "credits"):
+        for field in ("balance", "credits", "refresh_cards"):
             if isinstance(account.get(field), dict):
                 item[field] = {**account[field], "stale": True}
-        result.append(item)
+        result.append(home_subscription(item) if "quota_windows" in item else item)
     return result
 
 

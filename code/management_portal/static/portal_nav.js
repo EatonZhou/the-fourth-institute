@@ -93,9 +93,6 @@
     setTimeout(() => location.assign(url), 0);
     return { opened: true, mode: "page", url };
   }
-  const DEFAULT_USER_SETTINGS = {
-    appearance: { motion: "system", language: "auto" },
-  };
   let currentIdentity = window.PortalIdentity?.peek?.() || {};
   let currentUsername = String(currentIdentity.username || "").trim();
   let currentItemOrder = readPersistedItemOrder(currentUsername);
@@ -660,9 +657,7 @@
     const appearance = source.appearance && typeof source.appearance === "object"
       ? source.appearance
       : {};
-    const motion = ["system", "full", "reduced"].includes(appearance.motion)
-      ? appearance.motion
-      : DEFAULT_USER_SETTINGS.appearance.motion;
+    const motion = window.PortalMotion.normalize(appearance.motion);
     return {
       appearance: { motion, language: window.PortalI18n.normalize(appearance.language),
         auto_colors: window.PortalTheme.normalizeAutoColors(appearance.auto_colors) },
@@ -680,9 +675,7 @@
       next.appearance.auto_colors = window.PortalTheme.normalizeAutoColors({ ...next.appearance.auto_colors, ...appearance.auto_colors });
     }
     if ("motion" in appearance) {
-      next.appearance.motion = ["system", "full", "reduced"].includes(appearance.motion)
-        ? appearance.motion
-        : DEFAULT_USER_SETTINGS.appearance.motion;
+      next.appearance.motion = window.PortalMotion.normalize(appearance.motion);
     }
     return next;
   }

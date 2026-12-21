@@ -2382,6 +2382,7 @@ modules:
   - management_portal/resources/index.py
   - management_portal/resources/index_runtime.py
   - management_portal/resources/indexed_content.py
+  - management_portal/resource_pages.py
   - management_portal/resources/portal.py
   - management_portal/resources/query.py
   - management_portal/resources/registration.py
@@ -2969,6 +2970,8 @@ modules:
   - management_portal/execution/scheduler/channels.py
   - management_portal/execution/accounts/types.py
   - management_portal/execution/accounts/subscription_tier.py
+  - management_portal/execution/accounts/subscription_pricing.py
+  - management_portal/execution/accounts/usage_projection.py
   - management_portal/execution/accounts/registration_store.py
   - management_portal/execution/accounts/paths.py
   - management_portal/execution/accounts/login_store.py
@@ -3071,6 +3074,8 @@ modules:
   - management_portal/execution/providers/claude/permissions.py
   - management_portal/execution/providers/activation_state.py
   - management_portal/execution/providers/account_declarations.py
+  - management_portal/execution/providers/account_runtime.py
+  - management_portal/execution/providers/account_probes.py
   - core_skills/create-skill/SKILL.md
   - core_skills/create-skill/portal-role-skill.md
   - core_skills/create-skill/project-local-skill.md
@@ -3502,8 +3507,10 @@ modules:
   - management_portal/features/paper/tools.py
   - management_portal/features/paper/translation_binding.py
   - management_portal/features/paper/translation_cache.py
+  - management_portal/features/paper/translation_engines.py
   - management_portal/features/paper/translation_google.py
   - management_portal/features/paper/translation_kimi_api.py
+  - management_portal/features/paper/translation_recipes.py
   - management_portal/features/paper/translation_service.py
   - management_portal/features/paper/upload_purposes.py
   - management_portal/features/paper/web_isa.py

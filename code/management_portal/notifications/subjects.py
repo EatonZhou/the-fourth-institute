@@ -1,9 +1,43 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 
 _TOKEN_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeSubject:
+    """Structural address only. Visibility always depends on the receiving actor."""
+
+    domain: str
+    kind: str
+    topic: str = ""
+    target_id: str = ""
+
+
+def decode_subject(subject: str) -> ChangeSubject | None:
+    """Decode the wire formats below once, before a notification fans out."""
+    if not isinstance(subject, str):
+        return None
+    parts = subject.split(".", 5)
+    if not all(_TOKEN_RE.fullmatch(part) for part in parts):
+        return None
+    match parts:
+        case ["portal", "gateway", "reconnected"]:
+            return ChangeSubject("gateway", "reconnected")
+        case ["portal", "task", "changed", "identity"]:
+            return ChangeSubject("task", "changed", "identity")
+        case ["portal", "execution", ("activity" | "changed") as kind, target]:
+            return ChangeSubject("execution", kind, target_id=target)
+        case ["portal", "lineage", ("runtime" | "changed") as kind, target]:
+            return ChangeSubject("lineage", kind, target_id=target)
+        case ["portal", "resident", "changed", target, scope]:
+            return ChangeSubject("resident", "changed", scope, target)
+        case ["portal", ("resource" | "projection") as domain, "changed", topic, target]:
+            return ChangeSubject(domain, "changed", topic, target)
+    return None
 
 
 def _token(value: object, name: str) -> str:

@@ -237,6 +237,7 @@ def test_resident_current_lifecycle_and_privacy(folders, monkeypatch, change):
 
 
 def test_real_par_viewer_grant_explicit_read_deny_and_revoke(folders, monkeypatch):
+    """目录续页重新检查显式读取授权、拒绝和撤销。"""
     from tests.support.permission_test_support import enable
     from management_portal.permission_system.facts import Fact
     from tests.support.folder_file_addresses_test_support import LINEAGE
@@ -246,14 +247,17 @@ def test_real_par_viewer_grant_explicit_read_deny_and_revoke(folders, monkeypatc
     p.place(Fact('resident', actor), Fact('lineage', LINEAGE), Fact('resident', RESIDENT))
     # The default shares reads with everyone. This isolated instance removes
     # that baseline permit to exercise a caller's explicit grant and revocation.
-    with p.store.transaction() as connection:
-        p.store.delete(connection,
-                       where="p_node=%s AND a_node=%s AND r_node=%s AND effect=%s",
-                       parameters=('@principals', '@viewer', '@shared', 'permit'))
+    from copy import deepcopy
+    from tests.support.permission_test_support import ACTIVE_COPY
+
+    rules = deepcopy(p.implementation.schemes.get(ACTIVE_COPY)["rules"])
+    rules["entries"] = [row for row in rules["entries"] if row.get("id") != "everyone_reads"]
+    p.implementation.manage("UpdatePermissionScheme", {"scheme_id": ACTIVE_COPY, "rules": rules},
+                            actor="portal", collect_facts=lambda: [])
     address = RESIDENT + '/file'
     with pytest.raises(PermissionError):
         folders.service.list_files(address, actor=actor, limit=1)
-    grant = p.grant(actor, RESIDENT, '@viewer')
+    grant = p.grant(actor, RESIDENT, '@read')
     first = folders.service.list_files(address, actor=actor, limit=1)
     assert first['next_cursor'] and first['entries'][0]['name'] == 'notes'
     deny = p.deny(actor, RESIDENT, a='ReadResource')
@@ -267,3 +271,88 @@ def test_real_par_viewer_grant_explicit_read_deny_and_revoke(folders, monkeypatc
         p.store.delete(connection, where='entry_id=%s', parameters=(grant.entry_id,))
     with pytest.raises(PermissionError):
         folders.service.list_files(address, actor=actor, cursor=first['next_cursor'])
+
+
+def test_independent_folder_provider_owns_placement_and_file_policy(tmp_path, monkeypatch):
+    """自定义目录提供者控制根目录和逐次文件授权。"""
+    from management_portal import permission_system
+    from management_portal.resources import ResourceService
+    from management_portal.resources.providers import folder_files
+
+    # Use a registered identity outside the three structured file-reference types.
+    identifier = "device_0123456789ab"
+    service = ResourceService()
+    monkeypatch.setattr(permission_system, "allows", lambda *args: True)
+    monkeypatch.setattr(permission_system, "permitted_ids", lambda actor, action, arg, ids: set(ids))
+    sample_root = tmp_path / "sample"
+    sample_root.mkdir()
+    (sample_root / "a").write_text("one")
+    (sample_root / "b").write_text("two")
+    allowed = {"alice"}
+
+    def authorize(actor, rid, root, parts):
+        assert rid == identifier and root == sample_root
+        if actor not in allowed:
+            raise PermissionError("unreadable")
+
+    def resolve(address, **context):
+        assert address == identifier
+        return {"record": {"resource_id": identifier}}
+
+    folder_files.register(service, "device", resolve, root=lambda resolved: sample_root, authorize=authorize)
+    address = identifier + "/file"
+    page = service.list_files(address, actor="alice", limit=1)
+    assert [item["name"] for item in page["entries"]] == ["a"]
+    assert str(sample_root) not in str(page) and str(sample_root) not in str(service.resolve(address, actor="alice"))
+    last = service.list_files(address, actor="alice", cursor=page["next_cursor"])
+    assert [item["name"] for item in last["entries"]] == ["b"]
+    child = last["entries"][0]["address"]
+    assert service.read_content(child, actor="alice")[0] == b"two"
+    assert service.read_content_range(child, actor="alice", start=1, end=2)[0] == b"wo"
+    assert service.open_content(child, actor="alice")["target_kind"] == "file"
+    with pytest.raises(ValueError):
+        service.list_files(address + "/..", actor="alice")
+    allowed.clear()
+    with pytest.raises(PermissionError, match="unreadable"):
+        service.list_files(address, actor="alice", cursor=page["next_cursor"])
+
+
+def test_directory_without_listing_capability(monkeypatch):
+    """提供者缺少列举能力时拒绝读取目录页。"""
+    from management_portal import permission_system
+    from management_portal.resources import ResourceService
+
+    identifier = "device_0123456789ab"
+    service = ResourceService()
+    monkeypatch.setattr(permission_system, "allows", lambda *args: True)
+    monkeypatch.setattr(permission_system, "permitted_ids", lambda actor, action, arg, ids: set(ids))
+    service.register_resolver("device", lambda address, **kw: {
+        "target_kind": "directory", "record": {"resource_id": identifier},
+    })
+    with pytest.raises(ValueError, match="no directory listing"):
+        service.list_files(identifier + "/file", actor="alice")
+
+
+def test_provider_listing_uses_its_own_reference_metadata(monkeypatch):
+    """自定义解析器可携带自身的引用元数据，目录列举仍由它处理。"""
+    from management_portal import permission_system
+    from management_portal.resources import ResourceService
+
+    service = ResourceService()
+    monkeypatch.setattr(permission_system, "allows", lambda *args: True)
+    monkeypatch.setattr(permission_system, "permitted_ids", lambda actor, action, arg, ids: set(ids))
+    identifier = "device_0123456789ab"
+
+    def resolve(address, **context):
+        return {"target_kind": "directory", "record": {"resource_id": identifier},
+                "file_reference": {"sample_id": identifier, "relative_path": "dir"}}
+
+    def listing(resolved, *, address, actor, cursor, limit):
+        assert resolved["file_reference"]["sample_id"] == identifier
+        assert (address, actor, cursor, limit) == (identifier + "/file/dir", "alice", "page", 3)
+        return {"entries": [{"name": "sample"}], "next_cursor": ""}
+
+    service.register_resolver("device", resolve, list_files=listing)
+    assert service.list_files(identifier + "/file/dir", actor="alice", cursor="page", limit=3) == {
+        "entries": [{"name": "sample"}], "next_cursor": "",
+    }

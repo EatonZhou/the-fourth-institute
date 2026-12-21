@@ -22,7 +22,7 @@ import pytest
 from management_portal.web import asgi, http_ui_state, http_timing
 from management_portal.web import http_auth, http_instance, http_overview, web_accounts, web_read_caches, web_resources
 from management_portal import permission_system
-from management_portal.notifications import AsyncNotificationFanout, NotificationHub
+from management_portal.notifications import AsyncNotificationFanout, Notification, NotificationHub
 
 
 async def _buffered_http(request):
@@ -42,7 +42,7 @@ async def _buffered_http(request):
 def test_unreadable_resident_identity_revalidates_open_editors_without_disclosing_id(scope, requires_snapshot):
     """不可读 Resident 的身份变更要求快照重验而运行变更不要求，两者都不泄露 ID"""
     resident_id = 'resident_0123456789ab'
-    notification = SimpleNamespace(subject=f'portal.resident.changed.{resident_id}.{scope}', payload={})
+    notification = Notification(sequence=1, received_at=0, subject=f'portal.resident.changed.{resident_id}.{scope}', payload={})
     with mock.patch.object(permission_system, 'readable_ids', return_value=set()):
         payload = web_read_caches._portal_change_payload('viewer', [notification], {'resident'})
     assert payload['snapshot_required'] is requires_snapshot

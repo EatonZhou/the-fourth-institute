@@ -83,36 +83,37 @@ def resolve(service, addresses, actor):
     roots = set()
     grouped = {}
     lineages = {}
-    workspaces = {}
-    todos = {}
-    tools = {}
+    root_groups = {}
     for address in unique:
         try:
             parsed = service.parse_address(address)
             roots.add(parsed.root_id)
-            if parsed.resource_type == "lineage" and not parsed.suffix:
+            if parsed.suffix:
+                continue
+            if parsed.resource_type == "lineage":
                 lineages[address] = parsed
-            if parsed.resource_type == "workspace" and not parsed.suffix:
-                workspaces[address] = parsed.root_id
-            if parsed.resource_type == "mailbox_todo" and not parsed.suffix:
-                todos[address] = parsed.root_id
-            if parsed.resource_type == "tool" and not parsed.suffix:
-                tools[address] = parsed.root_id
-            if parsed.resource_type in KINDS and not parsed.suffix:
+            else:
+                root_groups.setdefault(parsed.resource_type, {})[address] = parsed.root_id
+            if parsed.resource_type in KINDS:
                 grouped.setdefault(parsed.resource_type, set()).add(parsed.root_id)
         except ValueError:
             # Upload references and provider-specific addresses still use the single reader.
             continue
     reads = {address: {"status": "unavailable"} for address in lineages}
 
-    def read_roots(kind, targets, reference_roots):
+    def read_roots(kind, targets):
         ids = set(targets.values())
         if len(ids) < 2:
             return
         try:
-            # End the scope before reading any files, even under the same roots.
-            with reference_roots(service, ids, actor):
-                reads.update({address: read(address) for address in targets})
+            service._ensure_resolvers(kind)
+            with service._resolvers.reading(kind) as resolver:
+                if resolver.reference_roots is None:
+                    return
+                # Do not expose prefetched records to file reads or other providers.
+                with resolver.reference_roots(service, ids, actor):
+                    batch = {address: read(address) for address in targets}
+            reads.update(batch)
         except Exception as error:
             # The single reader below still enforces both permission layers.
             logging.getLogger(__name__).warning("%s batch failed (%s)", kind, type(error).__name__)
@@ -125,18 +126,8 @@ def resolve(service, addresses, actor):
                 logging.getLogger(__name__).warning("resolve failed (%s)", type(error).__name__)
                 # Keep ordinary per-item permission checks if bulk evaluation is unavailable.
             else:
-                if len(todos) > 1:
-                    from .providers.mailbox_todo import reference_roots as todo_roots
-
-                    read_roots("Todo", todos, todo_roots)
-                if len(workspaces) > 1:
-                    from .providers.workspace import reference_roots as workspace_roots
-
-                    read_roots("Workspace", workspaces, workspace_roots)
-                if len(tools) > 1:
-                    from .providers.tool import reference_roots as tool_roots
-
-                    read_roots("Tool", tools, tool_roots)
+                for kind, targets in root_groups.items():
+                    read_roots(kind, targets)
                 if grouped:
                     from .service_reads import lineage_reference
 

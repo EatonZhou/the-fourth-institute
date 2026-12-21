@@ -39,7 +39,8 @@ def test_windows_workspace_checks_full_native_path_before_read(monkeypatch, root
         checked.append(kwargs)
         return False
     service = ResourceService(access_policy=SimpleNamespace(authorize_read=authorize))
-    service.register_resolver('workspace', resolve)
+    monkeypatch.setattr(workspace, '_resolve', lambda service, address, **kw: resolve(address, **kw))
+    workspace.install_resolver(service)
     monkeypatch.setattr(policy, "workspace_reaches", reaches)
     monkeypatch.setattr(folder_files, "describe", lambda *_a, **_k: pytest.fail("denied file touched"))
     monkeypatch.setattr(folder_files, "open_target", lambda *_a, **_k: pytest.fail("denied file opened"))

@@ -9,6 +9,7 @@ from stat import S_ISDIR
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..errors import ResourceOperationError
+from . import folder_files
 
 if TYPE_CHECKING:
     from ..service import ResourceService
@@ -49,6 +50,7 @@ def reference_roots(service, ids, actor):
         yield
     finally:
         _reference_roots.reset(token)
+        ids.clear()
 
 
 def _resolve(service: "ResourceService", address, *, actor="", **_context):
@@ -96,9 +98,10 @@ def _read_content(resolved, *, max_bytes=4 * 1024 * 1024, **_context):
 
 
 def install_resolver(service: "ResourceService") -> None:
-    service.register_resolver(
-        "workspace", lambda address, **context: _resolve(service, address, **context),
-        read_content=_read_content,
+    folder_files.register(
+        service, "workspace", lambda address, **context: _resolve(service, address, **context),
+        root=lambda resolved: _root(resolved["record"]), authorize=authorize_file, hide=True,
+        read_resource=_read_content, reference_roots=reference_roots,
     )
 
 

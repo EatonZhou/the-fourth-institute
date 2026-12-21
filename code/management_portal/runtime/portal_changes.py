@@ -10,27 +10,20 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
+from management_portal.notifications import Notification
+from management_portal.notifications.subjects import ChangeSubject
+
 LOGGER = logging.getLogger(__name__)
 
 
-def notification_target(subject: str) -> tuple[str, str]:
-    parts = str(subject or "").split(".")
-    if len(parts) < 4 or parts[0] != "portal":
-        return "", ""
-    domain = parts[1]
-    if domain in {"execution", "resident", "lineage"}:
-        return domain, parts[3]
-    if domain == "projection" and len(parts) >= 5:
-        return domain, parts[4]
-    if domain == "resource" and len(parts) >= 5:
-        return domain, parts[4]
-    return domain, ""
-
-
-_RESOURCE_TOPICS = {
-    "article_files": "ListArticleFiles",
-    "article_comments": "ListArticleComments",
+_RESOURCE_READS = {
+    "article_files": ("ListArticleFiles", "article_id"),
+    "article_comments": ("ListArticleComments", "article_id"),
     "repo_files": None,
+}
+_RESIDENT_READS = {
+    "watchboard": ("GetResidentWatchboard", "resident_id"),
+    "subagent-steps": ("GetSubagentRun", "resident_id"),
 }
 _SUMMARY_READS = {
     ("account_quota", "current"): "GetAgentStatusSummary",
@@ -42,8 +35,42 @@ _SUMMARY_READS = {
     ("home_status", "scheduled"): "GetScheduledTriggerOverview",
 }
 _SCHEDULE_READS = {"GetLineage", "GetComponentRuntime", "ListTriggerPaths", "ListScriptRuns"}
-_RESIDENT_READS = {"watchboard": "GetResidentWatchboard", "subagent-steps": "GetSubagentRun"}
-_UI_TOPICS = {*_RESOURCE_TOPICS, *_RESIDENT_READS, "account_quota", "home_status", "user_todos"}
+_RESIDENT_SCOPES = {
+    "identity", "runtime", "runtime_settings", "projection", "family_preferences",
+    "session_restart", "conversation", "activity",
+}
+# Only these projections may rely on the publisher's audience alone. The page
+# rechecks access to the actual data on refresh.
+_PUBLIC_PROJECTIONS = {"notice-board", "paper", "semantic-search", "wall"}
+_ADDRESSED_PROJECTIONS = {"agent-conversation-index", "chatroom", "research-map", "resident-view-state"}
+_SNAPSHOTS = {"active-agents", "token-usage"}
+
+
+def _requires_read(change: ChangeSubject) -> bool:
+    return (
+        change.topic in _RESOURCE_READS or change.topic in _RESIDENT_READS
+        or (change.topic, change.target_id) in _SUMMARY_READS
+        or (change.topic == "user_todos" and change.target_id == "current")
+    )
+
+
+def subscribed_change(notification: Notification, domains: set[str] | None = None) -> ChangeSubject | None:
+    """Shared admission rule for live delivery and batches read without a subscription."""
+    change = notification.change
+    if change is None or change.kind == "reconnected":
+        return change
+    if domains is not None and change.domain not in domains:
+        return None
+    topic = change.topic
+    if change.domain == "resident" and topic not in _RESIDENT_SCOPES:
+        return None
+    if change.domain == "projection" and not (
+        topic in _PUBLIC_PROJECTIONS or topic in _ADDRESSED_PROJECTIONS
+        or _requires_read(change)
+        or (topic in _SNAPSHOTS and change.target_id == "snapshot")
+    ):
+        return None
+    return change
 
 
 class ChangeSubscription:
@@ -53,22 +80,21 @@ class ChangeSubscription:
         self.domains = supported.intersection(domain.lower() for domain in domains) if domains else supported
         self.resident_ids = resident_ids
 
-    def accepts(self, notification) -> bool:
-        if notification.subject == "portal.gateway.reconnected":
-            return True
-        domain, target_id = notification_target(notification.subject)
-        if domain not in self.domains:
+    def accepts(self, notification: Notification) -> bool:
+        change = subscribed_change(notification, self.domains)
+        if change is None:
             return False
-        if domain == "projection" and notification.subject.split(".")[3] in _RESIDENT_READS:
-            return target_id in self.resident_ids
-        if domain != "resident" or not notification.subject.endswith(".conversation"):
+        if change.domain == "projection" and change.topic in _RESIDENT_READS:
+            return change.target_id in self.resident_ids
+        if change.domain != "resident" or change.topic != "conversation":
             return True
-        if target_id in self.resident_ids:
+        if change.target_id in self.resident_ids:
             return True
         event = notification.payload.get("event")
         return (
             notification.payload.get("kind") == "conversation_event"
             and isinstance(event, dict)
+            and event.get("resident_id") == change.target_id
             and event.get("event_type") == "resident.state.changed"
         )
 
@@ -102,88 +128,77 @@ class PortalChanges:
         self.resident_changes: dict[str, set[str]] = {}
         self.lineage_definition_changes: set[str] = set()
         self.changed_domains: set[str] = set()
-        self._handlers: dict[str, Callable[[Any, str, str, str], None]] = {
-            "execution": self._add_execution,
-            "projection": self._add_projection,
-            "resident": self._add_collaboration,
-            "lineage": self._add_collaboration,
-            "resource": self._add_resource,
-        }
 
-    def add(self, notification: Any, domain: str, target_id: str) -> None:
-        """Sort one notification, whose subject names ``domain`` and ``target_id``."""
-        subject = str(notification.subject or "")
-        if subject == "portal.gateway.reconnected":
+    def add(self, notification: Notification) -> None:
+        change = subscribed_change(notification, self.domains)
+        if change is None:
+            return
+        if change.kind == "reconnected":
             self.snapshot_required = True
             return
-        if domain not in self.domains:
-            return
+        domain = change.domain
         if domain == "task":
             key = (notification.payload.get("kind"), notification.payload.get("task_id"))
             if all(isinstance(value, str) and value for value in key):
                 self.task_ids.add(key)
             return
-        handler = self._handlers.get(domain)
-        if handler is not None:
-            handler(notification, subject, domain, target_id)
+        if domain == "execution":
+            self._add_execution(notification.payload, change)
+        elif domain == "projection":
+            self._add_projection(notification.payload, change)
+        elif domain in {"resident", "lineage"}:
+            self._add_collaboration(notification.payload, change)
+        elif domain == "resource":
+            self._add_resource(notification.payload, change)
 
-    def _add_execution(self, notification: Any, _subject: str, domain: str, target_id: str) -> None:
-        event_actor = str(notification.payload.get("actor") or "")
+    def _add_execution(self, payload: dict, change: ChangeSubject) -> None:
+        event_actor = str(payload.get("actor") or "")
         if not event_actor or event_actor.casefold() != self.actor.casefold():
             return
-        if target_id:
-            self.candidates[domain].add(target_id)
-        self.changed_domains.add(domain)
+        self.candidates["execution"].add(change.target_id)
+        self.changed_domains.add("execution")
 
-    def _add_projection(self, notification: Any, subject: str, domain: str, target_id: str) -> None:
-        if not self._addressed_to_actor(notification.payload):
+    def _add_projection(self, payload: dict, change: ChangeSubject) -> None:
+        projection, target_id = change.topic, change.target_id
+        if not self._addressed_to_actor(payload, required=projection in _ADDRESSED_PROJECTIONS):
             return
-        parts = subject.split(".")
-        projection = parts[3] if len(parts) >= 5 else ""
-        if projection in _UI_TOPICS:
+        if _requires_read(change):
             # Mailbox ownership uses exact principal IDs, including case. An
             # unaddressed todo event cannot establish the owner of this list.
-            if projection == "user_todos" and notification.payload.get("actor") != self.actor:
+            if projection == "user_todos" and payload.get("actor") != self.actor:
                 return
             if (projection, target_id) == ("home_status", "scheduled"):
-                lineage = notification.payload.get("lineage_id")
+                lineage = payload.get("lineage_id")
                 if lineage:
-                    read = notification.payload.get("source_read")
-                    resident = notification.payload.get("resident_id", "")
+                    read = payload.get("source_read")
+                    resident = payload.get("resident_id", "")
                     if isinstance(lineage, str) and isinstance(read, str) and read in _SCHEDULE_READS and isinstance(resident, str):
                         self.scheduled_sources.add((lineage, read, resident))
                     return
-                if notification.payload.get("actor") != self.actor:
+                if payload.get("actor") != self.actor:
                     return
             targets = self.ui_invalidations.setdefault(projection, {})
             fields = targets.setdefault(target_id, set())
-            fields.update(notification.payload.get("fields") or ())
+            fields.update(payload.get("fields") or ())
             return
-        if projection == "active-agents" and target_id == "snapshot":
-            self.on_active_agents_snapshot(notification.payload.get("scope") == "runtime")
-        if target_id:
-            self.candidates[domain].add(target_id)
-            if projection:
-                self._add_projection_target(notification.payload, projection, target_id)
-        self.changed_domains.add(domain)
+        if projection == "active-agents":
+            self.on_active_agents_snapshot(payload.get("scope") == "runtime")
+        self.candidates["projection"].add(target_id)
+        self._add_projection_target(payload, projection, target_id)
+        self.changed_domains.add("projection")
 
-    def _addressed_to_actor(self, payload: dict[str, Any]) -> bool:
-        """A projection change names its viewers (``actors``) or the one actor it is for."""
-        event_actor = str(payload.get("actor") or "")
-        event_actors = {
-            str(item).strip().casefold()
-            for item in (
-                payload.get("actors")
-                if isinstance(payload.get("actors"), list)
-                else []
+    def _addressed_to_actor(self, payload: dict[str, Any], *, required: bool) -> bool:
+        """A declared audience must never degrade into a broadcast."""
+        if "actors" in payload:
+            actors = payload["actors"]
+            return isinstance(actors, list) and any(
+                isinstance(item, str) and item.strip().casefold() == self.actor.casefold()
+                for item in actors
             )
-            if str(item).strip()
-        }
-        if event_actors and self.actor.casefold() not in event_actors:
-            return False
-        if not event_actors and event_actor and event_actor.casefold() != self.actor.casefold():
-            return False
-        return True
+        if "actor" not in payload:
+            return not required
+        event_actor = str(payload.get("actor") or "")
+        return bool(event_actor) and event_actor.casefold() == self.actor.casefold()
 
     def _add_projection_target(self, payload: dict[str, Any], projection: str, target_id: str) -> None:
         self.projection_candidates.setdefault(projection, set()).add(
@@ -208,39 +223,36 @@ class PortalChanges:
             ).setdefault(target_id, {})
             target_details.update(details)
 
-    def _add_collaboration(self, notification: Any, subject: str, domain: str, target_id: str) -> None:
-        if target_id:
-            self.candidates[domain].add(target_id)
-        if domain == "lineage" and subject != f"portal.lineage.runtime.{target_id}":
+    def _add_collaboration(self, payload: dict, change: ChangeSubject) -> None:
+        target_id = change.target_id
+        self.candidates[change.domain].add(target_id)
+        if change.domain == "lineage":
             # A mixed batch must still refresh names and access, in either order.
-            self.lineage_definition_changes.add(target_id)
-        if domain != "resident":
+            if change.kind != "runtime":
+                self.lineage_definition_changes.add(target_id)
             return
-        parts = subject.split(".")
-        if target_id and len(parts) == 5:
-            self.resident_changes.setdefault(target_id, set()).add(parts[4])
-            if parts[4] == "identity" and notification.payload.get("kind") == "deleted":
-                self.resident_changes[target_id].add("deleted")
-        event = notification.payload.get("event")
+        scopes = self.resident_changes.setdefault(target_id, set())
+        scopes.add(change.topic)
+        if change.topic == "identity" and payload.get("kind") == "deleted":
+            scopes.add("deleted")
+        event = payload.get("event")
         if (
-            notification.payload.get("kind") == "conversation_event"
-            and isinstance(event, dict)
-            and str(event.get("resident_id") or "") == target_id
+            change.topic == "conversation" and payload.get("kind") == "conversation_event"
+            and isinstance(event, dict) and event.get("resident_id") == target_id
         ):
             self.resident_events.append(dict(event))
 
-    def _add_resource(self, notification: Any, subject: str, domain: str, _target_id: str) -> None:
-        parts = subject.split(".")
-        if len(parts) >= 5 and parts[3] == "projection":
-            adapter = parts[4]
+    def _add_resource(self, payload: dict, change: ChangeSubject) -> None:
+        if change.topic == "projection":
+            adapter = change.target_id
             resource_ids = {
                 str(item or "").strip()
-                for item in notification.payload.get("resource_ids") or []
+                for item in payload.get("resource_ids") or []
                 if str(item or "").strip()
             }
-            if notification.payload.get("snapshot_required") or not resource_ids:
+            if payload.get("snapshot_required") or not resource_ids:
                 self.resource_projection_snapshots.add(adapter)
-                types = {item for item in notification.payload.get("resource_types") or []
+                types = {item for item in payload.get("resource_types") or []
                          if isinstance(item, str) and item}
                 previous = self.resource_projection_snapshot_types.get(adapter, set())
                 self.resource_projection_snapshot_types[adapter] = previous | types if previous is not None and types else None
@@ -250,9 +262,9 @@ class PortalChanges:
                 )
             return
         self.unscoped_resource_change = True
-        self.changed_domains.add(domain)
-        if len(parts) >= 5 and parts[3] in {"resident", "lineage"}:
-            self.candidates[parts[3]].add(parts[4])
+        self.changed_domains.add("resource")
+        if change.topic in {"resident", "lineage"}:
+            self.candidates[change.topic].add(change.target_id)
 
     def authorize(self, visible_task_changes: Callable, *, can_read_watchboard: Callable, browser_session: bool = False) -> None:
         """Keep the Residents, Lineages, conversations and resources the subscriber may read.
@@ -298,16 +310,15 @@ class PortalChanges:
                 self.snapshot_required = True
         for topic, targets in self.ui_invalidations.items():
             try:
-                if topic in _RESOURCE_TOPICS:
+                if topic in _RESOURCE_READS:
                     allowed = permission_system.permitted_ids(self.actor, "ResolveResource", "address", targets)
-                    instruction = _RESOURCE_TOPICS[topic]
-                    if instruction and allowed:
-                        allowed &= permission_system.readable_ids(instruction, "article_id", allowed, actor=self.actor)
-                elif topic == "watchboard":
-                    readable = permission_system.readable_ids(_RESIDENT_READS[topic], "resident_id", targets, actor=self.actor)
-                    allowed = {target for target in readable if can_read_watchboard(target, self.actor)}
+                    read = _RESOURCE_READS[topic]
+                    if read and allowed:
+                        allowed &= permission_system.readable_ids(*read, allowed, actor=self.actor)
                 elif topic in _RESIDENT_READS:
-                    allowed = permission_system.readable_ids(_RESIDENT_READS[topic], "resident_id", targets, actor=self.actor)
+                    allowed = permission_system.readable_ids(*_RESIDENT_READS[topic], targets, actor=self.actor)
+                    if topic == "watchboard":
+                        allowed = {target for target in allowed if can_read_watchboard(target, self.actor)}
                 elif topic == "user_todos":
                     args = {"resource_type": "mailbox_todo", "user_id": self.actor, "limit": 500}
                     allowed = {"current"} if permission_system.allows(self.actor, "SearchResources", args) else set()

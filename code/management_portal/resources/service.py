@@ -206,11 +206,12 @@ class ResourceService(SocietyFacts):
         read_content_range: Any = None,
         query: Any = None,
         list_files: Any = None,
+        reference_roots: Any = None,
         replace: bool = False,
     ) -> None:
         service_providers.register_resolver(
             self, resource_types, resolve, read_content=read_content, read_content_range=read_content_range,
-            query=query, list_files=list_files, replace=replace,
+            query=query, list_files=list_files, reference_roots=reference_roots, replace=replace,
         )
 
     def register_index_backed_resolver(

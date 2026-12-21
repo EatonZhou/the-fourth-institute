@@ -1,4 +1,5 @@
 import "./portal_ui_primitives.js";
+import "./portal_resident_runtime_controller.js";
 export default (() => {
   // The Resident runtime panel (account and parameters on one page), shown in
   // a dialog or in place, and the shared parameter editor also used by
@@ -87,7 +88,7 @@ export default (() => {
     }
   }
 
-  const sessionRestartActive = restart => ["accepted", "submitting", "confirming", "cancelling"].includes(restart?.status);
+  const { sessionRestartActive } = window.PortalResidentRuntimeController;
 
   const pendingSessionHandoff = restart => restart?.status === "completed"
     && restart.configuration_only === true && restart.context_result === "pending_first_input";

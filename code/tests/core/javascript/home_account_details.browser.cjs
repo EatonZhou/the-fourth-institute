@@ -45,6 +45,7 @@ const results = [];
           capabilities:{resident_details:true,scheduler_settings:true},max_concurrency:10,
           dispatch_interval_min_seconds:2,dispatch_interval_max_seconds:6,
           close_threshold:{supported:true,value:0,metric:'percent',unit:'%'},credits_supported:true,
+          tier_label:'pro',show_refresh_cards:true,monthly_estimate:{status:'estimated',effective_at:1,amount:200,currency:'USD'},
           subscription:{tier:{name:'pro',id:'pro'}},refresh_cards:{available_count:1,cards:[]},credits:{balance:59112.19}};
         window.currentAgentStatusData = () => ({accounts:[account]});
         window.accountIntakePending = new Map();

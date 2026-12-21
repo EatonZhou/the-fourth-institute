@@ -62,7 +62,8 @@ def install_resolver(service):
         current = resolve(resolved["address"])
         return json.dumps(current["detail"], ensure_ascii=False).encode(), "application/json", current
 
-    service.register_resolver("tool", resolve, read_content=read)
+    service.register_resolver("tool", resolve, read_content=read,
+                              reference_roots=reference_roots)
 
 
 def install_mutation_provider(service):

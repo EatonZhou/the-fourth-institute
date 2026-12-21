@@ -1,5 +1,20 @@
 import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
 export default (() => {
+  // The facade owns the conversation. A projected reply's relative files
+  // belong to the member who produced it, including through nested facades.
+  function memberFileLink(residentId, href) {
+    const file = window.PortalFileLinks?.classifyLocator?.(href);
+    if (file?.kind !== "relative" || !file.path || file.path.startsWith("../")
+        || !window.PortalPreviewContract?.hasFileShape(file.path)) return "";
+    const path = file.path.split("/").map(encodeURIComponent).join("/");
+    const address = window.PortalResourceChips?.normalizeResourceAddress(
+      `${residentId}/file/workspace/${path}`,
+    );
+    if (!address) return "";
+    const locator = href.match(/#L\d+(?:-L\d+)?$/i)?.[0] || "";
+    return `/api/resources/content?address=${encodeURIComponent(address)}${locator}`;
+  }
+
   // The message list: grouping consecutive replies and Family work, the list HTML
   // with inheritance cards and the live runtime stream, quoting a text selection,
   // and reconciling the rendered list with new messages without losing state.
@@ -376,10 +391,15 @@ export default (() => {
         // Per-conversation semantic Markdown extensions; the default renderer
         // and attachment/reference processing remain the owners of the body.
         const renderContent = (value, renderOptions) => {
-          const textRenderer = markdown => renderResidentHandoffs(markdown,
-            text => renderMarkdown(text, { ...renderOptions, copyCode: true }), item,
-            { ...options, handoffMessages: callbackMessages });
           const resourceBasePath = item?.resource_path || item?.resourcePath || item?.resource_address || item?.resourceAddress || "";
+          const member = item.family_reply?.resident_id || item.family_context?.resident_id || item.family_history?.resident_id;
+          const markdownOptions = { ...renderOptions, copyCode: true };
+          if (role === "agent" && !resourceBasePath && !markdownOptions.resolveLink && /^resident_[0-9a-f]{12}$/.test(member)) {
+            markdownOptions.resolveLink = href => memberFileLink(member, href);
+          }
+          const textRenderer = markdown => renderResidentHandoffs(markdown,
+            text => renderMarkdown(text, markdownOptions), item,
+            { ...options, handoffMessages: callbackMessages });
           const settings = { ...options, ...(resourceBasePath ? {basePath:resourceBasePath} : {}),
             preserveWhitespace: typeof renderOptions?.renderCodeFence === "function", renderMarkdown: textRenderer };
           return value === content ? renderMessageContent(item, settings)

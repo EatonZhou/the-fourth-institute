@@ -22,15 +22,15 @@ def _listen(url, pipe):
     bus.nats_enabled = lambda: True
     listener = bus.ensure_notification_listener()
     def receive(event):
-        if not event.subject.startswith("portal.projection.changed.wall."):
+        if not event.change or (event.change.domain, event.change.topic) != ("projection", "wall"):
             return
         visible = []
         for actor in ("Alice", "Bob"):
             changes = PortalChanges(actor, {"projection"}, on_active_agents_snapshot=lambda runtime_only: None)
-            changes.add(event, "projection", event.subject.rsplit(".", 1)[-1])
+            changes.add(event)
             if changes.projection_candidates.get("wall"):
                 visible.append(actor)
-        pipe.send((event.subject.rsplit(".", 1)[-1], event.payload["fields"], visible))
+        pipe.send((event.change.target_id, event.payload["fields"], visible))
     bus.get_notification_hub().subscribe(receive)
     try:
         while not listener.health()["connected"]:

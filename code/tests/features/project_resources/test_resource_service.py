@@ -591,7 +591,8 @@ def test_exact_address_query_uses_actor_aware_resolver_before_fuzzy_index(tmp_pa
             "exists": True,
         }
 
-    service.register_resolver("repo", resolve)
+    from management_portal.resources.providers import folder_files
+    folder_files.register(service, "repo", resolve, root=lambda resolved: tmp_path)
     payload = service.query(
         q="repo_0123456789ab/file/README.md",
         actor="sample_admin",

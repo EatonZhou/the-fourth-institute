@@ -42,17 +42,17 @@ def par_files(request, tmp_path, monkeypatch, permissions):
                      {"canonical_root": str(root), "roots": [
                          {"path": str(root), "primary_file": "report.txt", "role": "canonical"}]})
         put_registry_document(collection, identifier, {"id": identifier, "status": "active", **placement})
+    # Exercise explicit grants in a private copy without implicit public access.
+    from copy import deepcopy
+    from tests.support.permission_test_support import ACTIVE_COPY
+    rules = deepcopy(permissions.implementation.schemes.get(ACTIVE_COPY)["rules"])
+    rules["entries"] = [row for row in rules["entries"]
+                        if row.get("id") not in {"everyone_manages_public", "everyone_reads"}]
+    permissions.implementation.manage("UpdatePermissionScheme", {"scheme_id": ACTIVE_COPY, "rules": rules},
+                                      actor="portal", collect_facts=lambda: [])
     permissions.users("alice", "bob", category="intern")
     permissions.place(Fact(kind, identifier))
-    # The default scheme grants everyone shared reads and public management.
-    # Remove those two entries in this isolated copy to exercise no_permit;
-    # retain the real scheme, request mapping, engine and owner lookups.
-    with permissions.store.transaction() as connection:
-        permissions.store.delete(
-            connection, where="p_node = %s AND r_node = ANY(%s)",
-            parameters=("@principals", ["@shared", "@public"]),
-        )
-    permissions.grant("alice", identifier, "@viewer")
+    permissions.grant("alice", identifier, "@read")
     service = ResourceService(resolver_loader=install_resolvers)
     monkeypatch.setattr(isa, "_service", lambda: service)
     kernel = InstructionKernel(isa.binding(), store=installed_instruction_store(portal_database(schema="file_refs_par")))
@@ -93,7 +93,7 @@ def test_real_par_refusal_precedes_file_access(par_files, monkeypatch, instructi
 
     files = par_files
     if reason == "denied":
-        files.permissions.grant("bob", files.identifier, "@viewer")
+        files.permissions.grant("bob", files.identifier, "@read")
         denial = files.permissions.deny("bob", files.identifier)
     inspect = Mock(side_effect=AssertionError("file inspected before authorization"))
     monkeypatch.setattr(folder_files, "describe", inspect)
@@ -103,7 +103,7 @@ def test_real_par_refusal_precedes_file_access(par_files, monkeypatch, instructi
         assert result.status == "failed", result.to_payload()
         assert result.error["code"] == "instruction.not_found", result.error
         details = {"reason": reason, "target_id": files.identifier,
-                   "action": instruction, "a": "@viewer"}
+                   "action": instruction, "a": "@read"}
         if reason == "denied":
             details["deny_entry_id"] = denial.entry_id
         assert result.error["details"] == details
@@ -129,9 +129,9 @@ def test_real_par_distinguishes_missing_file_and_object(par_files, monkeypatch, 
     missing_file = files.call(instruction, relative="absent.txt", **options)
     assert missing_file.error["code"] == "instruction.not_found"
     assert missing_file.error["details"] == {"reason": "file_not_found"}
-    # A nonadmin with a shared read grant may reach the owner lookup
+    # A nonadmin with a global read grant may reach the owner lookup
     # even after its object-specific permission entries have been removed.
-    files.permissions.grant("alice", "@shared", "@viewer")
+    files.permissions.grant("alice", "@portal", "@read")
     if object_state == "deleted":
         files.unregister()
     else:
@@ -193,7 +193,8 @@ def files(request, tmp_path, monkeypatch):
                 "record": {"resource_id": identifier, "attributes": {"path": str(state["root"])}},
                 "checkout_path": str(state["root"]), "article_root": str(state["root"]), "exists": True}
 
-    service.register_resolver(kind, resolve)
+    from management_portal.resources.providers import folder_files
+    folder_files.register(service, kind, resolve, root=lambda resolved: state["root"])
     return SimpleNamespace(service=service, state=state, policy=policy, kind=kind, identifier=identifier,
                            reference={kind + "_id": identifier, "relative_path": "report.txt"})
 
@@ -373,3 +374,24 @@ def test_registered_providers_follow_current_placement(files, tmp_path, monkeypa
     with pytest.raises(KeyError):
         service.read_content(files.reference, actor="alice")
 
+
+
+def test_registered_folder_pages_obey_current_read_policy(par_files, tmp_path):
+    """三种登记目录共用分页、边界与撤权规则。"""
+    files = par_files
+    directory = {**files.reference, "relative_path": ""}
+    (files.root / "a.txt").write_text("a")
+    page = files.service.list_files(directory, actor="alice", limit=1)
+    assert page["entries"][0]["file_reference"] == {**directory, "relative_path": "a.txt"}
+    assert page["next_cursor"] and str(files.root) not in str(page)
+    last = files.service.list_files(files.identifier + "/file", actor="alice", cursor=page["next_cursor"])
+    assert [entry["file_reference"] for entry in last["entries"]] == [files.reference]
+    assert not last["next_cursor"]
+    with pytest.raises(ValueError, match="directory"):
+        files.service.list_files(files.reference, actor="alice")
+    (files.root / "escape").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError):
+        files.service.list_files({**directory, "relative_path": "escape"}, actor="alice")
+    files.permissions.deny("alice", files.identifier, a="ReadResource")
+    with pytest.raises(PermissionError):
+        files.service.list_files(directory, actor="alice", cursor=page["next_cursor"])

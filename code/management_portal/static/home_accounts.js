@@ -18,16 +18,6 @@
 
     let accountRegistrationPending = false;
 
-    function rateLimitWindowLabel(quotaWindow, fallbackName = "Limit") {
-      const minutes = Math.max(0, Number(quotaWindow?.window_duration_mins || 0));
-      if (minutes === 30 * 24 * 60) return window.PortalI18n.t("每月");
-      if (minutes === 7 * 24 * 60) return "Weekly";
-      if (minutes && minutes % (24 * 60) === 0) return window.PortalI18n.text`${minutes / (24 * 60)}d`;
-      if (minutes && minutes % 60 === 0) return window.PortalI18n.text`${minutes / 60}h`;
-      if (minutes) return window.PortalI18n.text`${minutes}m`;
-      return fallbackName;
-    }
-
     function executionAccounts(data) {
       return Array.isArray(data?.accounts) ? data.accounts : [];
     }
@@ -42,6 +32,7 @@
       return accounts.map(account => ({
         ...account,
         rate_limits: (account.rate_limits || []).map(window => ({...window, stale: true})),
+        quota_windows: (account.quota_windows || []).map(window => ({...window, stale: true})),
         ...(account.refresh_cards ? {refresh_cards: {...account.refresh_cards, stale: true}} : {}),
         ...(account.balance ? {balance: {...account.balance, stale: true}} : {}),
         ...(account.credits ? {credits: {...account.credits, stale: true}} : {}),
@@ -49,68 +40,11 @@
     }
 
     function accountQuotaWindows(account) {
-      let windows = Array.isArray(account.rate_limits) ? account.rate_limits : [];
-      const claudeSubscription = account.provider === "claude" && (!account.kind || account.kind === "subscription_login");
-      const quota = account.quota_reserve || {};
-      if (quota.status === "reserved" && quota.remaining_percent === 0
-          && (!windows.length || windows.every(window => accountQuotaWindowIsStale(window)))) {
-        const exhausted = (quota.windows || []).filter(quotaWindow => quotaWindow.remaining_percent === 0).map(quotaWindow => ({
-          id: quotaWindow.window, label: rateLimitWindowLabel(quotaWindow, window.PortalI18n.t("额度")), remaining_percent: 0, stale: true, resets_at: quotaWindow.resets_at,
-        }));
-        if (!claudeSubscription) return exhausted;
-        windows = [...exhausted, ...windows.filter(item => !exhausted.some(reading => reading.id === item.id))];
-      }
-      if (claudeSubscription) {
-        // The adapter can supply an empty five_hour placeholder for weekly-only plans.
-        windows = windows.filter(item => item.id !== "five_hour" || item.remaining_percent != null || item.resets_at);
-        const ordered = [["seven_day", "每周"]];
-        if (windows.some(item => item.id === "five_hour")) ordered.unshift(["five_hour", "5 小时"]);
-        const fable = "seven_day_overage_included";
-        const {id, name} = account.subscription?.tier || {};
-        const plan = String(id || name || "").trim().toLowerCase();
-        if (["max", "max_5x", "max_20x", "ultra"].includes(plan) || windows.some(item => item.id === fable)) {
-          ordered.push([fable, "Fable 每周"]);
-        }
-        const primaryIds = new Set(ordered.map(([key]) => key));
-        return [
-          ...ordered.map(([key, label]) => ({
-            ...(windows.find(item => item.id === key) || {id: key, remaining_percent: null}),
-            label,
-          })),
-          ...windows.filter(item => !primaryIds.has(item.id)),
-        ];
-      }
-      if (account.provider === "codex") {
-        return windows.map(item => item.id === "primary" && Number(item.window_duration_mins) === 30 * 24 * 60
-          ? {...item, label: window.PortalI18n.t("每月")} : item);
-      }
-      return windows;
+      return (account.quota_windows || []).filter(item => item.applicable);
     }
 
     function accountSummaryQuotaWindows(account) {
-      const windows = accountQuotaWindows(account);
-      const summary = account.provider === "kimi" && account.kind === "subscription_login" ? [
-        ["limit5h", window.PortalI18n.t("5 小时")],
-        ["limit7d", window.PortalI18n.t("每周")],
-      ] : account.provider === "antigravity" ? [
-        ["Gemini Models/Five Hour Limit Remaining", window.PortalI18n.t("5 小时")],
-        ["Gemini Models/Weekly Limit Remaining", window.PortalI18n.t("每周")],
-        ["Claude and GPT models/Five Hour Limit Remaining", window.PortalI18n.t("其他") + " · " + window.PortalI18n.t("5 小时")],
-        ["Claude and GPT models/Weekly Limit Remaining", window.PortalI18n.t("其他") + " · " + window.PortalI18n.t("每周")],
-        ["Gemini 4 Argon/Gemini 4 Argon Weekly Limit", "Argon"],
-      ] : null;
-      // Keep the shared rolling windows compact. Omitted exhausted limits are
-      // reported separately so these bars do not imply every model is available.
-      if (!summary) return windows;
-      return summary.flatMap(([id, label]) => {
-        const quotaWindow = windows.find(item => item.id === id);
-        if (quotaWindow) return [{...quotaWindow, full_label: quotaWindow.label || id, label}];
-        // Keep both shared groups visible when an observation is partial.
-        if (windows.length && (id.startsWith("Gemini Models/") || id.startsWith("Claude and GPT models/"))) {
-          return [{id, label, full_label: id, remaining_percent: null}];
-        }
-        return [];
-      });
+      return accountQuotaWindows(account).filter(item => item.summary);
     }
 
     function accountQuotaWarning(account, expanded = false) {
@@ -123,7 +57,7 @@
       const explanation = window.PortalI18n.t("摘要只显示部分额度，模型专属或其他周期的限额仍可能阻止调用。");
       const readings = exhausted.map(item => {
         const sampled = typeof item.observed_at === "number" ? item.observed_at * 1000 : item.observed_at;
-        return [item.label || item.id, accountQuotaWindowIsStale(item) ? window.PortalI18n.t("剩余 0%*，上次读数，待刷新确认") : window.PortalI18n.t("剩余 0%"),
+        return [item.full_label || item.label_key || item.id, accountQuotaWindowIsStale(item) ? window.PortalI18n.t("剩余 0%*，上次读数，待刷新确认") : window.PortalI18n.t("剩余 0%"),
           sampled && window.PortalI18n.text`采样于 ${formatDateTime(sampled)}`,
           item.resets_at && window.PortalI18n.text`预计重置 ${formatDateTime(item.resets_at * 1000)}`].filter(Boolean).join(" · ");
       });
@@ -153,7 +87,8 @@
       const percentage = !known ? "—" : remaining > 0 && remaining < 1 ? "<1%"
         : remaining > 99 && remaining < 100 ? ">99%" : `${Math.round(remaining)}%`;
       const stale = accountQuotaWindowIsStale(quotaWindow);
-      const label = window.PortalI18n.t(String(quotaWindow?.label || quotaWindow?.id || "额度"));
+      const label = [quotaWindow.group_label_key, quotaWindow.label_key || quotaWindow.id || "额度"]
+        .filter(Boolean).map(key => window.PortalI18n.t(key)).join(" · ");
       const reset = quotaWindow?.resets_at ? formatDateTime(quotaWindow.resets_at * 1000) : "";
       const observed = quotaWindow?.observed_at;
       const sampled = formatDateTime(typeof observed === "number" ? observed * 1000 : observed || "");
@@ -211,33 +146,15 @@
       if (account?.kind !== "subscription_login") return "";
       const t = window.PortalI18n.t;
       const subscription = account.subscription || {};
-      const tier = subscription.tier || {};
-      // Standard public monthly list prices, checked 2026-11-14. These are
-      // presentation references, never inferred account billing or FX values.
-      // Sources: help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers,
-      // support.claude.com/en/articles/11049741-what-is-the-max-plan,
-      // kimi.com/help/membership/membership-pricing and kimi.ai/help/membership/membership-pricing,
-      // antigravity.google/blog/changes-to-antigravity-plans/.
-      const priceTables = {
-        codex: {plus: 20, prolite: 100, pro: 200, promax: 500},
-        claude: {pro: 20, max_5x: 100, max_20x: 200, ultra: 200},
-        antigravity: {"g1-pro-tier": 20, "g1-ultra-lite-tier": 100, "g1-ultra-tier": 200},
-      };
-      const kimiPrices = {
-        REGION_CN: {andante: 49, moderato: 99, allegretto: 199, allegro: 699,
-          go: 49, plus: 99, pro: 199, max: 699, ultra: 1399},
-        REGION_OVERSEA: {moderato: 19, allegretto: 39, allegro: 99, vivace: 199,
-          plus: 19, pro: 39, max: 99, ultra: 199},
-      };
-      const priceKey = String(account.provider === "kimi" ? tier.name || "" : tier.id || tier.name || "").toLowerCase();
-      const monthlyPrice = account.provider === "kimi" ? kimiPrices[subscription.region]?.[priceKey] : priceTables[account.provider]?.[priceKey];
-      const priced = typeof monthlyPrice === "number" && Number.isFinite(monthlyPrice);
-      const currency = account.provider === "kimi" && subscription.region === "REGION_CN" ? "¥" : "$";
-      const tierValue = priced ? window.PortalI18n.text`${currency}${monthlyPrice}/月` : tier.name || tier.id || "—";
-      const stale = subscription.stale || (subscription.observed_at && Date.now() / 1000 - subscription.observed_at > 86400);
-      const regionLabel = subscription.region === "REGION_CN" ? t("中国区") : subscription.region === "REGION_OVERSEA" ? t("国际区") : "";
-      const tierTitle = [tier.name || tier.id, account.provider !== "kimi" && tier.id !== tier.name && tier.id, regionLabel,
-        priced && t("标准月价；实际扣款以账单为准"),
+      const estimate = account.monthly_estimate || {};
+      const now = Date.now() / 1000;
+      const priced = estimate.status === "estimated" && Number.isFinite(estimate.amount)
+        && estimate.effective_at <= now && (estimate.expires_at == null || now < estimate.expires_at);
+      const currency = {CNY: "¥", USD: "$"}[estimate.currency] || estimate.currency;
+      const tierValue = priced ? window.PortalI18n.text`${currency}${estimate.amount}/月` : account.tier_label || "—";
+      const stale = subscription.stale || (subscription.observed_at && now - subscription.observed_at > 86400);
+      const tierTitle = [account.tier_label, account.tier_detail, account.region_label_key && t(account.region_label_key),
+        priced ? t("标准月价；实际扣款以账单为准") : t("标准月价未知"),
         subscription.observed_at && formatDateTime(subscription.observed_at * 1000),
         stale && t("数据已过期，数值为上次采样")].filter(Boolean).join(" · ");
       const cards = account.refresh_cards || {};
@@ -254,15 +171,14 @@
       if (cardsStale) lines.push(t("上次读数"));
       return window.PortalI18n.html`<dl class="account-details-metrics" data-account-subscription>
         <div data-account-tier-tooltip tabindex="0" title="${esc(tierTitle)}"><dt>套餐档位</dt><dd data-account-tier>${esc(tierValue)}${stale ? "*" : ""}</dd></div>
-        ${["codex", "claude", "antigravity"].includes(account.provider) ? window.PortalI18n.html`<div data-account-refresh-cards-tooltip tabindex="0" title="${esc(lines.join("\n"))}"><dt>刷新卡次数</dt><dd data-account-refresh-cards>${esc(count)}${cardsStale && count !== "—" ? "*" : ""}</dd></div>` : ""}
+        ${account.show_refresh_cards ? window.PortalI18n.html`<div data-account-refresh-cards-tooltip tabindex="0" title="${esc(lines.join("\n"))}"><dt>刷新卡次数</dt><dd data-account-refresh-cards>${esc(count)}${cardsStale && count !== "—" ? "*" : ""}</dd></div>` : ""}
       </dl>`;
     }
 
     function accountRows(accounts) {
       const subscriptions = [], apis = [];
       for (const account of accounts) {
-        const subscription = account.kind === "subscription_login" || (!account.kind && (account.rate_limits?.length
-          || ["codex", "claude", "antigravity"].includes(account.provider)));
+        const subscription = account.kind === "subscription_login";
         (subscription ? subscriptions : apis).push(account);
       }
       return subscriptions.map(accountLimitRow).join("") + (apis.length ? window.PortalI18n.html`<div class="agent-status-api-list">${apis.map(accountApiRow).join("")}</div>` : "");
@@ -297,14 +213,7 @@
       const authenticationFailed = account.error_code === "provider_authentication_failed";
       const warning = accountQuotaWarning(account);
       if (!authenticationFailed && !reserved && warning) return warning;
-      const weeklyResets = windows.filter(w => {
-        const minutes = Number(w.window_duration_mins || 0);
-        const weekly = minutes ? minutes === 7 * 24 * 60 : [
-          "seven_day", "limit7d", "Gemini Models/Weekly Limit Remaining",
-          "Gemini 4 Argon/Gemini 4 Argon Weekly Limit",
-        ].includes(w.id);
-        return weekly && w.resets_at > Date.now() / 1000;
-      }).map(w => w.resets_at);
+      const weeklyResets = windows.filter(w => w.weekly && w.resets_at > Date.now() / 1000).map(w => w.resets_at);
       const refreshLabel = authenticationFailed ? window.PortalI18n.t("请重新登录该账号") : account.balance && !windows.length ? (account.balance.updated_at ? window.PortalI18n.text`更新 ${formatDateTime(account.balance.updated_at)}` : account.balance.status === "loading" ? window.PortalI18n.t("正在刷新余额…") : "") : exhausted ? recovery > Date.now() ? window.PortalI18n.text`预计恢复 ${formatDateTime(recovery)}` : window.PortalI18n.t("等待额度恢复确认") : account.refreshing ? window.PortalI18n.t("正在刷新用量…") : account.error ? window.PortalI18n.t("用量刷新失败")
         : weeklyResets.length ? window.PortalI18n.text`周刷新：${formatDateTime(Math.min(...weeklyResets) * 1000)}` : window.PortalI18n.t("等待用量刷新");
       return esc(refreshLabel);

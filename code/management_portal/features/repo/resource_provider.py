@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from ...resources.providers import folder_files
 
 from ...resources.providers.common import canonical_record, canonical_resolution, explicit_project_ids, registration_project_ids
 from ...resources.errors import GitCheckoutRequired
@@ -64,12 +67,13 @@ UPDATE_CONTRACT = {
 def install_resolver(service: "ResourceService") -> None:
     from management_portal.resources import resource_identity_backend
 
-    service.register_resolver(
-        "repo",
+    folder_files.register(
+        service, "repo",
         lambda address, **context: canonical_resolution(
             resource_identity_backend.resolve_repo_address(address, decoded=True)
         ),
-        read_content=resource_identity_backend.read_resolved_resource_content,
+        root=lambda resolved: Path(resolved["checkout_path"]),
+        read_resource=resource_identity_backend.read_resolved_resource_content,
     )
 
 

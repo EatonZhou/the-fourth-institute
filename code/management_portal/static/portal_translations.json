@@ -579,6 +579,10 @@
     "zh-CN": "国际区",
     "en": "International"
   },
+  "标准月价未知": {
+    "en": "Standard monthly price unknown",
+    "zh-CN": "标准月价未知"
+  },
   "标准月价；实际扣款以账单为准": {
     "en": "Standard monthly price; actual charges follow billing",
     "zh-CN": "标准月价；实际扣款以账单为准"

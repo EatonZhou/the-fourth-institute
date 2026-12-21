@@ -10,25 +10,20 @@ const context = vm.createContext({
   formatDateTime: value => value ? new Date(value).toISOString() : '',
 });
 for (const name of ['accountQuotaWindow', 'accountQuotaWindowIsStale', 'accountQuotaWindows',
-  'rateLimitWindowLabel', 'accountSummaryQuotaWindows', 'accountQuotaWarning', 'accountLimitStatus']) {
+  'accountSummaryQuotaWindows', 'accountQuotaWarning', 'accountLimitStatus']) {
   const fn = homeStatements().find(({node: n}) => n.type === 'FunctionDeclaration' && n.id.name === name);
   vm.runInContext(fn.source, context);
 }
 try {
-  const claude = {provider: 'claude', kind: 'subscription_login', subscription: {tier: {id: 'ultra'}},
-    rate_limits: [{id: 'seven_day', remaining_percent: 60}, {id: 'five_hour', remaining_percent: 70}]};
-  const quotaRows = input => Array.from(context.accountSummaryQuotaWindows(input), row => [row.id, row.remaining_percent]);
-  assert.deepEqual(quotaRows(claude), [['five_hour', 70], ['seven_day', 60], ['seven_day_overage_included', null]]);
-  const weeklyReading = claude.rate_limits[0];
-  for (const rate_limits of [[weeklyReading], [weeklyReading, {id: 'five_hour', remaining_percent: null}]]) {
-    assert.deepEqual(quotaRows({...claude, rate_limits}), [['seven_day', 60], ['seven_day_overage_included', null]]);
-  }
-  assert.equal(quotaRows({...claude, rate_limits: [weeklyReading, {id: 'five_hour', remaining_percent: 0}]})[0][1], 0);
-  const pro = {...claude, subscription: {tier: {id: 'pro'}}};
-  assert.deepEqual(quotaRows(pro), [['five_hour', 70], ['seven_day', 60]]);
-  pro.rate_limits = [{id: 'seven_day_overage_included', remaining_percent: 25}, ...pro.rate_limits];
-  assert.deepEqual(quotaRows(pro), [['five_hour', 70], ['seven_day', 60], ['seven_day_overage_included', 25]]);
-  const quota = {id: 'Gemini/Five Hour', label: 'Gemini · Five Hour', remaining_percent: 73,
+  const projected = {provider: 'future', quota_windows: [
+    {id: 'weekly', applicable: true, summary: true, remaining_percent: 60},
+    {id: 'omitted', applicable: true, summary: false, remaining_percent: 5},
+    {id: 'empty', applicable: false, summary: true, remaining_percent: null},
+    {id: 'new', applicable: true, summary: true, remaining_percent: null},
+  ]};
+  assert.deepEqual(Array.from(context.accountSummaryQuotaWindows(projected), row => [row.id, row.remaining_percent]),
+    [['weekly', 60], ['new', null]]);
+  const quota = {id: 'Gemini/Five Hour', label_key: 'Gemini · Five Hour', remaining_percent: 73,
     observed_at: Date.now() / 1000, resets_at: Date.now() / 1000 + 3600, stale: false};
   const account = {account_id: 'antigravity_one'};
   dom.window.document.querySelector('main').innerHTML = context.accountQuotaWindow(account, quota);
@@ -46,7 +41,7 @@ try {
   const weekly = {id: 'week', label: '每周', quota_group: 'shared', remaining_percent: 0};
   const render = (first, second) => {
     dom.window.document.querySelector('main').innerHTML = context.accountQuotaWindow(
-      {...account, rate_limits: [first, second]}, first);
+      {...account, quota_windows: [first, second]}, first);
     return dom.window.document.querySelector('.agent-status-limit-meta').textContent;
   };
   assert.equal(render(short, weekly), '73%', 'another exhausted window does not hide this reading');
@@ -68,19 +63,15 @@ try {
   const now = Math.floor(Date.now() / 1000);
   const shortReset = now + 3600;
   const weeklyReset = now + 3 * 86400;
-  for (const [provider, shortId, weeklyId, minutes] of [
-    ['kimi', 'limit5h', 'limit7d', 10080],
-    ['codex', 'primary', 'secondary', 10080],
-    ['claude', 'five_hour', 'seven_day', undefined],
-    ['antigravity', 'Gemini Models/Five Hour Limit Remaining', 'Gemini Models/Weekly Limit Remaining', undefined],
-  ]) {
-    const row = {provider, kind: 'subscription_login', rate_limits: [
-      {id: shortId, remaining_percent: 100, window_duration_mins: 300, resets_at: shortReset},
-      {id: weeklyId, remaining_percent: 2.17, window_duration_mins: minutes, resets_at: weeklyReset},
+  {
+    const weeklyId = 'arbitrary';
+    const row = {kind: 'subscription_login', quota_windows: [
+      {id: 'new', applicable: true, summary: true, weekly: false, remaining_percent: 100, resets_at: shortReset},
+      {id: weeklyId, applicable: true, summary: true, weekly: true, remaining_percent: 2.17, resets_at: weeklyReset},
     ]};
     const weeklyLabel = `周刷新：${new Date(weeklyReset * 1000).toISOString()}`;
     assert.equal(context.accountLimitStatus(row), weeklyLabel,
-      `${provider} shows the weekly reset even when the short window resets earlier`);
+      `summary shows the weekly reset even when the short window resets earlier`);
     const protectedRow = {...row, quota_reserve: {
       status: 'reserved', remaining_percent: 1.9, reserve_percent: 2,
       windows: [{window: weeklyId, remaining_percent: 1.9, resets_at: weeklyReset}],
@@ -97,9 +88,9 @@ try {
     assert.equal(context.accountLimitStatus(exhaustedRow), '等待额度恢复确认');
     assert.equal(context.accountLimitStatus({...row, refreshing: true}), '正在刷新用量…');
     assert.equal(context.accountLimitStatus({...row, error: 'failed'}), '用量刷新失败');
-    assert.equal(context.accountLimitStatus({...row, rate_limits: row.rate_limits.slice(0, 1)}), '等待用量刷新',
+    assert.equal(context.accountLimitStatus({...row, quota_windows: row.quota_windows.slice(0, 1)}), '等待用量刷新',
       'a short-window reset must never be labelled as weekly');
-    row.rate_limits[1].resets_at = now - 1;
+    row.quota_windows[1].resets_at = now - 1;
     assert.equal(context.accountLimitStatus(row), '等待用量刷新', 'past resets do not imply a new weekly reset');
   }
   console.log('Subscription percentages preserve stale and unknown states');

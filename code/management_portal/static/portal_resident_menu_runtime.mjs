@@ -98,7 +98,7 @@ export default (() => {
             const extras = context.runtimeExtras;
             extras.inert = view.busy;
             if (view.loading || view.busy) return;
-            const disabled = !view.canEdit || ["accepted", "submitting", "confirming", "cancelling"].includes(view.restart?.status);
+            const disabled = !view.canEdit || view.restartActive;
             const showMessages = !context.family && view.runtimeSettingsResidentId === context.residentId;
             const showQuota = typeof view.quotaSwitch?.auto_switch_on_quota === "boolean" && !!view.runtimeSettingsResidentId;
             const detail = view.runtimeDetail;

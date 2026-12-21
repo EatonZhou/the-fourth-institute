@@ -18,19 +18,25 @@ export default (() => {
 
   // Provider UI envelopes are not Markdown. Only omit card handles,
   // never plain JSON, literal code examples, or text provided by a user.
-  const WIDGET_OR_CODE = /(`+).*?\1|[\uE000-\uF8FF]genui[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/g;
+  const WIDGET_OR_CODE = /(`+)[^\n]*?\1|[\uE000-\uF8FF]genui[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/g;
+  function cardFallback(kind) {
+    return kind === "automation" ? window.PortalI18n.t("此处无法显示自动化卡片。")
+      : window.PortalI18n.t("此处无法显示这张卡片。");
+  }
+
+  // Local decoding remains for previews and older messages without a projection.
   function cardLabel(payload) {
     try {
       const data = JSON.parse(payload);
       const automationId = data?.display_automation?.automation_id;
-      if (typeof automationId === "string" && automationId) return window.PortalI18n.t("此处无法显示自动化卡片。");
+      if (typeof automationId === "string" && automationId) return cardFallback("automation");
       const entries = Object.entries(data);
       if (entries.length !== 1) return "";
       const [kind, fields] = entries[0];
       if (!kind.startsWith("display_")) return "";
       const ids = Object.entries(fields);
       if (ids.length !== 1 || !ids[0][0].endsWith("_id") || typeof ids[0][1] !== "string" || !ids[0][1]) return "";
-      return window.PortalI18n.t("此处无法显示这张卡片。");
+      return cardFallback("card");
     } catch {
       return "";
     }
@@ -43,7 +49,7 @@ export default (() => {
     let label = "";
     const visible = [];
     for (const [index, line] of lines.entries()) {
-      const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      const marker = line.match(/^ {0,3}(`{3,}|~{3,})([^\n]*)$/);
       if (marker || fence) {
         if (!fence) fence = marker[1];
         else if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = null;
@@ -81,6 +87,8 @@ export default (() => {
     let updated = parts;
     if (Array.isArray(parts) && parts.some(part => part?.type === "text" && /[\uE000-\uF8FF]/.test(part.text))) {
       const result = [];
+      const projection = item.chat_text_projection;
+      let run = 0;
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
         if (part?.type !== "text") { result.push(part); continue; }
@@ -88,7 +96,18 @@ export default (() => {
         const start = i;
         let raw = part.text;
         while (parts[i + 1]?.type === "text") raw += parts[++i].text;
-        const value = agentDisplayText(raw);
+        const replacement = projection?.[run];
+        let value = raw;
+        if (!Array.isArray(projection)) value = agentDisplayText(raw);
+        else if (replacement?.start === start && replacement.end === i + 1) {
+          if (replacement.fallback) value = cardFallback(replacement.fallback);
+          else {
+            // The wire indexes Unicode code points, including astral characters.
+            const points = Array.from(raw);
+            value = replacement.keep.map(([a, b]) => points.slice(a, b).join("")).join("");
+          }
+          run++;
+        }
         if (value === raw) result.push(...parts.slice(start, i + 1));
         else {
           result.push({ ...part, text: value });
@@ -100,7 +119,10 @@ export default (() => {
     const displayed = { ...item };
     if (content !== item.content) displayed.content = content;
     if (text !== item.text) displayed.text = text;
-    if (updated !== parts) displayed.content_parts = updated;
+    if (updated !== parts) {
+      displayed.content_parts = updated;
+      delete displayed.chat_text_projection;
+    }
     return displayed;
   }
 
@@ -145,7 +167,7 @@ export default (() => {
     const parts = [];
     let start = 0;
     for (let index = 0; index < lines.length; index += 1) {
-      const opening = lines[index].match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      const opening = lines[index].match(/^ {0,3}(`{3,}|~{3,})([^\n]*)$/);
       if (!opening) continue;
       const close = new RegExp(`^ {0,3}${opening[1][0]}{${opening[1].length},}\\s*$`);
       let end = index + 1;

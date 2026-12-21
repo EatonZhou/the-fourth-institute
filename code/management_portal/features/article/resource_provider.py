@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from ...resources.providers import folder_files
 
 from ...resources.providers.common import canonical_record, canonical_resolution, registration_project_ids
 
@@ -26,12 +29,13 @@ REGISTER_CONTRACT = {
 def install_resolver(service: "ResourceService") -> None:
     from management_portal.features.article import sections as article_sections
 
-    service.register_resolver(
-        "article",
+    folder_files.register(
+        service, "article",
         lambda address, **context: canonical_resolution(
             article_sections.resolve_article_address(address, decoded=True)
         ),
-        read_content=article_sections.read_resolved_resource_content,
+        root=lambda resolved: Path(resolved["article_root"]),
+        read_resource=article_sections.read_resolved_resource_content,
     )
 
 

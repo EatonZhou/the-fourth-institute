@@ -187,3 +187,81 @@ def test_resource_read_keeps_authorized_resolver_during_replacement():
         finally:
             release.set()
         assert reading.result(timeout=3)[0] == b"alice"
+
+
+@pytest.mark.parametrize("mode", ["prefetch", "absent", "failed", "failed_on_exit"])
+def test_optional_root_batch_matches_single_reads_and_excludes_children(mode, tmp_path, monkeypatch):
+    """批量预读与逐项读取等价，子路径和其他请求独立读取。"""
+    from contextlib import contextmanager
+    from management_portal import permission_system
+    from management_portal.resources.providers import folder_files
+
+    service = ResourceService()
+    first, private, missing, offline = [f"device_{n:012x}" for n in range(4)]
+    actor = "alice"
+    child = first + "/file/readme"
+    (tmp_path / "readme").write_text("child")
+    addresses = [private, first, missing, first, child, offline, "", private]
+    batches, singles = [], []
+    active = {}
+
+    def permitted(user, instruction, argument, ids):
+        return set(ids) - ({private} if user == actor else set())
+
+    monkeypatch.setattr(permission_system, "permitted_ids", permitted)
+    monkeypatch.setattr(service, "get", lambda rid, **kwargs: {"resource_id": rid, "title": rid})
+
+    @contextmanager
+    def prefetch(owner, ids, user):
+        assert owner is service
+        batches.append((user, set(ids)))
+        if mode == "failed":
+            raise RuntimeError("batch backend offline")
+        active.update({rid: user for rid in ids})
+        try:
+            yield
+        finally:
+            active.clear()
+        if mode == "failed_on_exit":
+            raise RuntimeError("snapshot discarded")
+
+    def resolve(address, *, actor):
+        if address not in active:
+            singles.append((actor, address))
+        else:
+            assert active[address] == actor
+        if address == offline:
+            raise RuntimeError("offline")
+        if address == missing:
+            raise KeyError(address)
+        return {"record": {"resource_id": address}}
+
+    folder_files.register(service, "device", resolve, root=lambda resolved: tmp_path,
+                          reference_roots=None if mode == "absent" else prefetch)
+
+    def read_one(address):
+        try:
+            return {"status": "available", "reference": service.reference(address, actor=actor)}
+        except PermissionError:
+            return {"status": "denied"}
+        except (KeyError, ValueError):
+            return {"status": "missing"}
+        except RuntimeError:
+            return {"status": "unavailable"}
+
+    expected = [read_one(address) for address in addresses]
+    assert [row["status"] for row in expected] == [
+        "denied", "available", "missing", "available", "available", "unavailable", "missing", "denied",
+    ]
+    singles.clear()
+    assert service.references(addresses, actor=actor)["items"] == expected
+    assert batches == ([] if mode == "absent" else [(actor, {first, private, missing, offline})])
+    assert singles == ([(actor, first)] if mode == "prefetch" else [
+        (actor, rid) for rid in (private, first, missing, first, offline)
+    ])
+    assert not active
+    batches.clear()
+    singles.clear()
+    rows = service.references([private, private], actor="bob")["items"]
+    assert [item["status"] for item in rows] == ["available", "available"]
+    assert not batches and singles == [("bob", private)]

@@ -45,7 +45,7 @@
     if (String(explicit || "").trim()) return String(explicit).trim();
     const prefix = String(resourceId || "").trim().split("_", 1)[0];
     if (!prefix) return window.PortalI18n.t("Resource ID");
-    if (["thinking", "decision", "idea", "insight", "information"].includes(prefix)) return "kb_id";
+    if (global.PortalResourceRoutes?.routes?.some(route => route.resource_type === prefix && route.detail_kind === "knowledge")) return "kb_id";
     return `${prefix}_id`;
   }
 

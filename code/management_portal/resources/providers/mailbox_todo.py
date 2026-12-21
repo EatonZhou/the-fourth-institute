@@ -87,7 +87,8 @@ def install_resolver(service):
             raise ValueError("Todo content exceeds byte limit")
         return data, "application/json", resolved
 
-    service.register_resolver("mailbox_todo", resolve, read_content=read, query=query_resources)
+    service.register_resolver("mailbox_todo", resolve, read_content=read, query=query_resources,
+                              reference_roots=reference_roots)
 
 
 def install_mutation_provider(service):

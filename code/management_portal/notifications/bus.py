@@ -7,12 +7,12 @@ import queue
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any, Callable
 
 from .config import nats_client_name, nats_enabled, nats_url
-from .subjects import business_projection_subject
+from .subjects import ChangeSubject, business_projection_subject, decode_subject
 
 LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +26,10 @@ class Notification:
     subject: str
     payload: dict[str, Any]
     received_at: float
+    change: ChangeSubject | None = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "change", decode_subject(self.subject))
 
 
 class NotificationHub:
@@ -375,13 +379,9 @@ def publish_local_projection_change(
     payload: dict[str, Any] = {"kind": "changed"}
     if actor:
         payload["actor"] = str(actor)
-    clean_actors = sorted({
-        str(item).strip()
-        for item in (actors or [])
-        if str(item).strip()
-    })
-    if clean_actors:
-        payload["actors"] = clean_actors
+    if actors is not None:
+        # An explicitly empty audience is private, not a missing restriction.
+        payload["actors"] = sorted({item.strip() for item in actors if isinstance(item, str) and item.strip()})
     if fields:
         payload["fields"] = [str(item) for item in fields if str(item)]
     if details:

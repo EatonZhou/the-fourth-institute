@@ -201,8 +201,10 @@ function initialKnowledgeItemId() {
 }
 
 function knowledgeDetailKind() {
-  const match = window.location.pathname.match(/^\/resource\/(skill|experiment|knowledge)(?:\/|$)/);
-  return String(match?.[1] || "knowledge");
+  const path = window.location.pathname.replace(/\/$/, "");
+  const entry = Object.entries(window.PortalResourceRoutes.pages)
+    .find(([, page]) => page.detail === "knowledge" && page.path === path);
+  return entry?.[0] || "knowledge";
 }
 
 function openModal() {
@@ -261,7 +263,7 @@ function initDetailResourceGuest() {
 }
 
 function usesPackageStyleEditor() {
-  return ["skill", "experiment"].includes(String((state.selected || {}).type || ""));
+  return window.PortalResourceRoutes.pages[state.selected?.type]?.detail === "knowledge";
 }
 
 async function closeModal(context = {}) {

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -100,6 +100,7 @@ class ResourceResolver:
     read_content_range: ContentHandler | None = None
     query: QueryHandler | None = None
     list_files: QueryHandler | None = None
+    reference_roots: Callable[[Any, set[str], str], AbstractContextManager] | None = None
 
 
 class ResolverRegistry(ProviderRegistry):

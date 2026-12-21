@@ -1,6 +1,8 @@
-"""Present the balance observation attached to each execution account."""
+"""Project account observations for billing resources and Home."""
 from __future__ import annotations
 from .exchange_rates import comparison
+from .subscription_pricing import monthly_estimate
+from .usage_projection import quota_windows
 
 
 def with_account_resources(accounts, exchange_rates):
@@ -24,6 +26,22 @@ def with_account_resources(accounts, exchange_rates):
     return result
 
 
+def home_subscription(account):
+    provider = account.get("provider")
+    subscription = account.get("subscription") or {}
+    tier = subscription.get("tier") or {}
+    name, key = tier.get("name"), tier.get("id")
+    return {
+        **account,
+        "quota_windows": quota_windows(account),
+        "monthly_estimate": monthly_estimate(provider, subscription),
+        "tier_label": name or key,
+        "tier_detail": key if name and name != key and provider != "kimi" else None,
+        "region_label_key": {"REGION_CN": "中国区", "REGION_OVERSEA": "国际区"}.get(subscription.get("region")),
+        "show_refresh_cards": provider in {"codex", "claude", "antigravity"},
+    }
+
+
 def home_account_resources(accounts, exchange_rates):
     """Home shows billing resources, while Execution retains every route identity."""
     result, grouped = [], {}
@@ -32,7 +50,7 @@ def home_account_resources(accounts, exchange_rates):
         if not api_id:
             if account.get("kind") in {"service", "api_profile"}:
                 continue
-            result.append(account)
+            result.append(home_subscription(account) if account.get("kind") == "subscription_login" else account)
             continue
         if api_id not in grouped:
             row = {"account_id": api_id, "billing_account_id": api_id, "kind": "api_profile",

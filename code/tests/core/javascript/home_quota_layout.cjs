@@ -12,6 +12,13 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   try {
     const page=await browser.newPage();
+    // Exercise the real projection with native fixtures, including partial refreshes.
+    await page.exposeFunction('projectSubscriptions', accounts => JSON.parse(require('node:child_process').execFileSync(
+      'python3', ['-c', [
+        'import sys, json',
+        'from management_portal.execution.accounts.resources import home_subscription',
+        'json.dump([home_subscription(a) for a in json.load(sys.stdin)], sys.stdout)',
+      ].join('\n')], {cwd:root,input:JSON.stringify(accounts),encoding:'utf8'})));
     await page.setContent('<main data-home-component="agent-accounts"><div class="agent-status-limit-list"></div></main>');
     await page.addStyleTag({content:'body {margin:16px;font:14px Arial;--muted:#687584;--border:#ccd6de;--chip:#f1f4f6;}'});
     for(const file of ['portal_components.css','home_workbench.css','portal_design_system.css','portal_themes.css','home.css']) await page.addStyleTag({path:fixtureStaticPath(file)});
@@ -47,8 +54,15 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
         {account_id:'codex_one',provider:'codex',kind:'subscription_login',rate_limits:[quota('primary','5 小时',100,'codex'),quota('secondary','每周',0,'codex')]}]};
       data.accounts.push({account_id:'weekly_only',provider:'codex',kind:'subscription_login',
         rate_limits:[quota('seven_day','每周',33,'codex')]});
-      document.querySelector('main > div').innerHTML=accountRows(data.accounts);
+      async function project() {
+        const rows = data.accounts.filter(a => a.kind === 'subscription_login');
+        (await projectSubscriptions(rows)).forEach((row, i) => Object.assign(rows[i], row));
+      }
     `});
+    await page.evaluate(async () => {
+      await project();
+      document.querySelector('main > div').innerHTML=accountRows(data.accounts);
+    });
     for(const id of ['claude_one','antigravity_one','kimi-code']) {
       const row=page.locator('[data-account-limit-account="'+id+'"]');
       assert.deepEqual(await row.locator('.agent-status-window-name').allTextContents(),id==='antigravity_one'?['5 小时','每周','其他 · 5 小时','其他 · 每周','Argon']:['5 小时','每周']);
@@ -60,14 +74,14 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
     assert.equal(await page.locator('[data-account-api=deepseek] .agent-status-balance-coins i').count(),12);
     assert.equal(await page.locator('[data-account-api=large] .agent-status-balance-coins i').count(),24);
     assert.equal(await page.locator('[data-account-api="a_very_long_api_account_name"] [data-account-details]').count(),0);
-    await page.evaluate(()=>{data.accounts[3].rate_limits[0].stale=true;refreshAccountQuotaWindows();});
+    await page.evaluate(async ()=>{data.accounts[3].rate_limits[0].stale=true;await project();refreshAccountQuotaWindows();});
     assert.deepEqual(await page.locator('[data-account-limit-account="kimi-code"] .agent-status-limit-meta').allTextContents(),['75%*','58%']);
     const antigravity=page.locator('[data-account-limit-account="antigravity_one"]');
     const notice=antigravity.locator('[data-account-quota-warning]');
     assert.equal(await notice.count(),0);
-    await page.evaluate(()=>{
+    await page.evaluate(async ()=>{
       Object.assign(data.accounts[2].rate_limits[2],{id:'other-model-week',label:'Claude and GPT models · Weekly Limit Remaining',remaining_percent:0,observed_at:Date.now()/1000,resets_at:Date.now()/1000+6*86400});
-      refreshAccountQuotaWindows();
+      await project();refreshAccountQuotaWindows();
     });
     assert.match(await notice.innerText(),/其他额度已耗尽/);
     assert.match(await notice.getAttribute('title'),/Claude and GPT models.*剩余 0%.*采样于.*预计重置/);
@@ -76,7 +90,7 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
     const argon=antigravity.locator('[data-account-quota-window="Gemini 4 Argon/Gemini 4 Argon Weekly Limit"]');
     assert.match(await argon.getAttribute('title'),/Gemini 4 Argon Weekly Limit/);
     for(const [remaining,stale,expected] of [[null,false,'—'],[0,false,'0%'],[100,true,'100%*']]) {
-      await page.evaluate(({remaining,stale})=>{Object.assign(data.accounts[2].rate_limits[3],{remaining_percent:remaining,stale});refreshAccountQuotaWindows();},{remaining,stale});
+      await page.evaluate(async ({remaining,stale})=>{Object.assign(data.accounts[2].rate_limits[3],{remaining_percent:remaining,stale});await project();refreshAccountQuotaWindows();},{remaining,stale});
       assert.equal(await argon.locator('.agent-status-limit-meta').innerText(),expected);
       assert.equal(await antigravity.locator('[data-account-quota-window="Gemini Models/Five Hour Limit Remaining"] .agent-status-limit-meta').innerText(),'90%','Argon cannot block the shared Gemini pool');
     }
@@ -84,21 +98,21 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
     assert.deepEqual(await codex.locator('.agent-status-limit-meta').allTextContents(),['100%','0%']);
     for(const [index,id,shortId,weekIndex] of [[1,'claude_one','five_hour',1],[2,'antigravity_one','Gemini Models/Five Hour Limit Remaining',0],[3,'kimi-code','limit5h',1]]) {
       const short=page.locator('[data-account-limit-account="'+id+'"] [data-account-quota-window="'+shortId+'"]');
-      await page.evaluate(({index,weekIndex})=>{Object.assign(data.accounts[index].rate_limits[weekIndex],{remaining_percent:0,stale:false});refreshAccountQuotaWindows();},{index,weekIndex});
+      await page.evaluate(async ({index,weekIndex})=>{Object.assign(data.accounts[index].rate_limits[weekIndex],{remaining_percent:0,stale:false});await project();refreshAccountQuotaWindows();},{index,weekIndex});
       const reading=await page.evaluate(index=>data.accounts[index].rate_limits.find(w=>w.id===({1:'five_hour',2:'Gemini Models/Five Hour Limit Remaining',3:'limit5h'}[index])).remaining_percent,index);
       const expected=String(reading)+'%'+(index===3?'*':'');
       assert.equal(await short.locator('.agent-status-limit-meta').innerText(),expected);
       assert.equal(await short.locator('.agent-status-limit-fill').count(),1,'each window retains its own bar');
       assert.match(await short.getAttribute('title'),/本窗口剩余/);
-      await page.evaluate(({index,weekIndex})=>{Object.assign(data.accounts[index].rate_limits[weekIndex],{stale:true,resets_at:1});refreshAccountQuotaWindows();},{index,weekIndex});
+      await page.evaluate(async ({index,weekIndex})=>{Object.assign(data.accounts[index].rate_limits[weekIndex],{stale:true,resets_at:1});await project();refreshAccountQuotaWindows();},{index,weekIndex});
       assert.equal(await short.locator('.agent-status-limit-meta').innerText(),expected,'another stale zero reading does not change this window');
-      await page.evaluate(({index,weekIndex})=>{Object.assign(data.accounts[index].rate_limits[weekIndex],{remaining_percent:25,stale:false});refreshAccountQuotaWindows();},{index,weekIndex});
+      await page.evaluate(async ({index,weekIndex})=>{Object.assign(data.accounts[index].rate_limits[weekIndex],{remaining_percent:25,stale:false});await project();refreshAccountQuotaWindows();},{index,weekIndex});
       assert.match(await short.locator('.agent-status-limit-meta').innerText(),/%/);
       assert.equal(await short.locator('.is-blocked').count(),0);
     }
-    await page.evaluate(()=>{data.accounts[3].rate_limits[2].remaining_percent=0;refreshAccountQuotaWindows();});
+    await page.evaluate(async ()=>{data.accounts[3].rate_limits[2].remaining_percent=0;await project();refreshAccountQuotaWindows();});
     assert.equal(await page.locator('[data-account-limit-account="kimi-code"] [data-account-quota-window="limit5h"] .agent-status-limit-meta').innerText(),'75%*','omitted monthly limits do not replace this reading');
-    await page.evaluate(()=>{data.accounts[3].rate_limits[2].remaining_percent=85;refreshAccountQuotaWindows();});
+    await page.evaluate(async ()=>{data.accounts[3].rate_limits[2].remaining_percent=85;await project();refreshAccountQuotaWindows();});
     for(const width of [1920,1440,1024,870,768,600,510,390,320]) {
       await page.setViewportSize({width,height:1000});
       const problems=await page.evaluate(()=>{
@@ -132,7 +146,7 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
     }
     const metricRows = await page.evaluate(()=>{
       const probe=document.createElement('section');probe.style.width='300px';
-      const account={kind:'subscription_login',provider:'claude',subscription:{tier:{id:'max_20x'}},
+      const account={...data.accounts[1],
         refresh_cards:{available_count:0,cards:[]},credits:{balance:0}};
       probe.innerHTML=accountSubscriptionHtml(account)+accountCreditsHtml(account);document.body.append(probe);
       const rows=[...probe.querySelectorAll('.account-details-metrics > div')].map(node=>{
@@ -157,42 +171,42 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
       assert.equal(await page.locator('.account-details-body').evaluate(el=>el.scrollWidth>el.clientWidth),false);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     }
-    await page.evaluate(()=>{
+    await page.evaluate(async ()=>{
       data.accounts[2].rate_limits[2].stale=true;
       data.accounts[2].rate_limits[2].resets_at=1;
-      refreshAccountQuotaWindows();
+      await project();refreshAccountQuotaWindows();
     });
     assert.match(await notice.innerText(),/其他额度待确认/);
     assert.match(await detailsNotice.innerText(),/剩余 0%\*，上次读数，待刷新确认/);
     for(const remaining of [null, '0', 10]) {
-      await page.evaluate(value=>{Object.assign(data.accounts[2].rate_limits[2],{remaining_percent:value,stale:false});refreshAccountQuotaWindows();},remaining);
+      await page.evaluate(async value=>{Object.assign(data.accounts[2].rate_limits[2],{remaining_percent:value,stale:false});await project();refreshAccountQuotaWindows();},remaining);
       assert.equal(await notice.count(),0,'unknown and recovered limits do not signal exhaustion');
       assert.equal(await detailsNotice.count(),0);
     }
-    await page.evaluate(()=>{
+    await page.evaluate(async ()=>{
       Object.assign(data.accounts[2].rate_limits[2],{remaining_percent:0,label:'<img src=x onerror=alert(1)>',resets_at:Date.now()/1000+6*86400});
-      refreshAccountQuotaWindows();
+      await project();refreshAccountQuotaWindows();
     });
     assert.equal(await detailsNotice.locator('img').count(),0,'quota names are escaped');
     assert.match(await detailsNotice.innerText(),/<img src=x onerror=alert\(1\)>/);
-    await page.evaluate(()=>{
+    await page.evaluate(async ()=>{
       data.accounts[2].rate_limits[2].label='Claude and GPT models · Weekly Limit Remaining';
-      refreshAccountQuotaWindows();
+      await project();refreshAccountQuotaWindows();
       accountDetails.accountId='claude_one';renderAccountDetails();
     });
-    await page.evaluate(()=>{
+    await page.evaluate(async ()=>{
       data.accounts[2].rate_limits=[];
-      refreshAccountQuotaWindows();
+      await project();refreshAccountQuotaWindows();
     });
     assert.equal(await antigravity.locator('[data-account-quota-window]').count(),0);
-    await page.evaluate(()=>{
+    await page.evaluate(async ()=>{
       const group='Claude and GPT models';
       data.accounts[2].rate_limits=[
         {...quota('Gemini Models/Weekly Limit Remaining','Gemini Weekly',99,'Gemini Models'),stale:true},
         quota(group+'/Five Hour Limit Remaining',group+' · Five Hour Limit Remaining',100,group),
         quota(group+'/Weekly Limit Remaining',group+' · Weekly Limit Remaining',100,group),
       ];
-      refreshAccountQuotaWindows();
+      await project();refreshAccountQuotaWindows();
     });
     for (const initialRender of [false,true]) {
       if (initialRender) await page.evaluate(()=>document.querySelector('main > div').innerHTML=accountRows(data.accounts));
@@ -200,10 +214,10 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
       assert.deepEqual(await antigravity.locator('.agent-status-limit-meta').allTextContents(),['—','99%*','100%','100%']);
       assert.deepEqual(await antigravity.locator('[data-account-quota-window]').evaluateAll(bars=>bars.map(bar=>bar.dataset.accountQuotaWindow)),['Gemini Models/Five Hour Limit Remaining','Gemini Models/Weekly Limit Remaining','Claude and GPT models/Five Hour Limit Remaining','Claude and GPT models/Weekly Limit Remaining']);
     }
-    await page.evaluate(()=>{
+    await page.evaluate(async ()=>{
       const account=data.accounts.find(a=>a.account_id==='codex_one');
       account.rate_limits=[{...account.rate_limits[0],label:'primary',window_duration_mins:43200}];
-      refreshAccountQuotaWindows();
+      await project();refreshAccountQuotaWindows();
     });
     assert.equal(await codex.locator('.agent-status-window-name').innerText(),'每月');
     await page.addScriptTag({path:path.join(root,'management_portal/static/portal_translations.js')});

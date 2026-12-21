@@ -17,8 +17,6 @@ from .access import root_read
 from .address import ResourceAddress
 from .content_payload import resolved_media_type
 from .contracts import normalize_resolution
-from .file_references import FILE_REFERENCE_KEYS, file_reference_address, file_reference_for
-from .providers import folder_files
 from .service_index import RESOLVER_RECORD_TYPES
 from . import upload_files
 
@@ -42,8 +40,6 @@ def resolve(
 
 
 def _resolve_parsed(service, parsed, actor, **options):
-    if parsed.resource_type in FILE_REFERENCE_KEYS.values() and parsed.suffix and parsed.suffix[0] == "file":
-        return _resolve_file(service, parsed, actor=actor)
     service._ensure_resolvers(parsed.resource_type)
     resolver = service._resolvers.resolver_for(parsed.resource_type)
     with root_read(service, actor, parsed.root_id):
@@ -56,6 +52,9 @@ def _resolve_parsed(service, parsed, actor, **options):
             ),
         )
         service._access.authorize_read(resolved, actor=str(actor or ""))
+    if resolved.get("file_reference"):
+        # Encode the validated address once without interpreting provider metadata.
+        resolved["address"] = parsed.value.replace("%", "%25")
     if not parsed.suffix:
         canonical_url = service.portal_url_for_resource(
             parsed.root_id,
@@ -67,42 +66,6 @@ def _resolve_parsed(service, parsed, actor, **options):
             # provider, so domain resolver output cannot override it.
             resolved["portal_url"] = canonical_url
     return resolved
-
-
-def _resolve_file(service, parsed, *, actor):
-    # Root identity and authorization precede inspecting any relative filename.
-    root = service.resolve(parsed.root_id, actor=actor)
-    record = root["record"]
-    if not root["exists"]:
-        raise KeyError(parsed.root_id)
-    parts = folder_files.file_parts("/".join(parsed.suffix))
-    if parsed.resource_type == "workspace":
-        from .providers.workspace import _root, authorize_file
-
-        directory = _root(record)
-        authorize_file(actor, parsed.root_id, directory, parts)
-    else:
-        directory = Path(root["checkout_path" if parsed.resource_type == "repo" else "article_root"])
-    if not directory.is_absolute():
-        raise ValueError("File reference requires a registered absolute directory")
-    result = {**root, "address": parsed.value, "exists": True}
-    result.pop("resolved_path", None)
-    try:
-        result = folder_files.describe(result, directory, parts, hide=parsed.resource_type == "workspace")
-    except KeyError as exc:
-        raise FileNotFoundError(parsed.value) from exc
-    if not result["exists"]:
-        raise FileNotFoundError(parsed.value)
-    result["file_reference"] = file_reference_for(parsed.root_id, "/".join(parts))
-    result = normalize_resolution(parsed, result)
-    result["address"] = file_reference_address(result["file_reference"])
-    return result
-
-
-def _file_root(resolved):
-    if resolved["resource_type"] == "workspace":
-        return Path(resolved["record"]["attributes"]["path"])
-    return Path(resolved["checkout_path" if resolved["resource_type"] == "repo" else "article_root"])
 
 
 def list_files(service: "ResourceService", address, *, actor="", cursor=None, limit=200):
@@ -121,8 +84,6 @@ def list_files(service: "ResourceService", address, *, actor="", cursor=None, li
         resolved = service.resolve(address, actor=actor)
         if resolved.get('target_kind') != 'directory':
             raise ValueError('ListResourceFiles requires a directory address')
-        if resolved.get('file_reference'):
-            return folder_files.list_files(resolved, _file_root(resolved), cursor=cursor, limit=limit)
         if resolver.list_files is None:
             raise ValueError(f'{parsed.resource_type} resources expose no directory listing')
         return resolver.list_files(resolved, address=parsed.value, actor=str(actor or ''), cursor=cursor, limit=limit)
@@ -175,8 +136,6 @@ def read_content(
 
 
 def _read_bytes(resolver, parsed, resolved, actor, *, max_bytes=4 * 1024 * 1024):
-    if resolved.get("file_reference"):
-        return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
     if resolver.read_content is None:
         raise ValueError(f"{parsed.resource_type} resources expose no byte content")
     return resolver.read_content(resolved, address=parsed.value, actor=str(actor or ""), max_bytes=max_bytes)
@@ -195,10 +154,6 @@ def open_content(
     service._ensure_resolvers(parsed.resource_type)
     with (service._resolvers.reading(parsed.resource_type) as resolver,
           _content_resolution(service, parsed, address, actor) as resolved):
-        if resolved.get("file_reference"):
-            if resolved["target_kind"] == "file":
-                return resolved
-            return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
         resolved_path = Path(str(resolved.get("resolved_path") or ""))
         if parsed.resource_type in MUTABLE_RESOURCE_TYPES and resolved_path.is_file():
             # The HTTP consumer must resolve and authorize each range itself.
@@ -242,8 +197,6 @@ def read_content_range(
 
 
 def _read_range(resolver, parsed, resolved, actor, *, start, end):
-    if resolved.get("file_reference"):
-        return folder_files.read_content_range(resolved, _file_root(resolved), start=start, end=end)
     if resolver.read_content_range is None:
         raise ValueError(f"{parsed.resource_type} resources expose no ranged byte content")
     return resolver.read_content_range(resolved, address=parsed.value, actor=str(actor or ""), start=start, end=end)

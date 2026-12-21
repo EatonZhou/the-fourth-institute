@@ -1,7 +1,6 @@
 """Files inside a folder resource, addressed as ``<root-id>/file[/<relative-path>]``.
 
-A Workspace, a Resident (its Resident Folder) and a Lineage (its Lineage
-Folder) expose the files under their folder through this one address.  Each
+Providers bind their registered directory to the file namespace. Each
 component is opened without following symlinks, and bytes are read from the
 inode that was opened, so a path cannot be swapped between the permission
 check and the read.  ``<root-id>/file`` and any directory inside it read as
@@ -27,6 +26,61 @@ from ..workspace.files import _hidden_workspace_path, hidden_workspace_name, wor
 
 DIRECTORY_MEDIA_TYPE = "application/vnd.tfi.directory+json"
 MAX_DIRECTORY_ENTRIES = 200
+
+
+def register(service, resource_type, resolve, *, root, read_resource=None, authorize=None,
+             hide=False, reference_roots=None):
+    """Bind the /file namespace to this provider's registered directory.
+
+    The root accessor stays on the resolver. Always authorize the root before
+    consulting the path or the provider's additional file policy.
+    """
+    from ..file_references import file_reference_for
+
+    def resolve_address(address, *, actor="", **context):
+        identifier, _, suffix = address.partition("/")
+        if suffix.partition("/")[0] != "file":
+            return resolve(address, actor=actor, **context)
+        resolved = service.resolve(identifier, actor=actor)
+        if not resolved["exists"]:
+            raise KeyError(identifier)
+        parts = file_parts(suffix)
+        directory = root(resolved)
+        if not directory.is_absolute():
+            raise ValueError("File reference requires a registered absolute directory")
+        if authorize is not None:
+            authorize(actor, identifier, directory, parts)
+        result = {**resolved, "address": address}
+        result.pop("resolved_path", None)
+        try:
+            describe(result, directory, parts, hide=hide)
+        except KeyError as exc:
+            raise FileNotFoundError(address) from exc
+        if not result["exists"]:
+            raise FileNotFoundError(address)
+        reference = file_reference_for(identifier, result["relative_path"])
+        if reference is not None:
+            result["file_reference"] = reference
+        return result
+
+    def read(resolved, *, address, actor, max_bytes):
+        if address.partition("/")[2].partition("/")[0] == "file":
+            return read_content(resolved, root(resolved), max_bytes=max_bytes)
+        if read_resource is None:
+            raise ValueError(f"{resource_type} root has no byte content")
+        return read_resource(resolved, address=address, actor=actor, max_bytes=max_bytes)
+
+    def read_range(resolved, *, start, end, **context):
+        if resolved["target_kind"] != "file":
+            raise ValueError("Only a file address has a byte range")
+        return read_content_range(resolved, root(resolved), start=start, end=end)
+
+    def listing(resolved, *, cursor, limit, **context):
+        return list_files(resolved, root(resolved), cursor=cursor, limit=limit)
+
+    service.register_resolver(resource_type, resolve_address, read_content=read,
+                              read_content_range=read_range, list_files=listing,
+                              reference_roots=reference_roots)
 
 
 def file_parts(suffix: str) -> tuple[str, ...] | None:

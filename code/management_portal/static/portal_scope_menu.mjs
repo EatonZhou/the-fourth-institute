@@ -203,7 +203,6 @@ export default (() => {
         const lineage = await load("lineage", owner.id);
         if (owner !== context) return;
         owner.record = lineage;
-        owner.members = null;
         owner.journal = null;
         renderIdentity(owner);
         await renderSettings(owner);
@@ -313,19 +312,6 @@ export default (() => {
       } finally { owner.busy = false; }
     }
 
-    // Members: the Lineages of a Project or the Residents of a Lineage, with
-    // batch issuance either ON the selected members or TO the Residents in them.
-    async function loadMembers(owner) {
-      if (owner.members) return owner.members;
-      if (owner.kind === "lineage") {
-        owner.members = (owner.record.nodes || []).map(item => ({id: item.id, title: item.title || item.resident_title || item.id, meta: item.backend || ""}));
-      } else {
-        const result = await run("SearchResources", {resource_type: "lineage", project_id: owner.id, limit: 500});
-        owner.members = (result.items || []).map(item => ({id: item.resource_id, title: item.title || item.resource_id, meta: item.summary || ""}));
-      }
-      return owner.members;
-    }
-
     function stopMemberStates(owner) {
       if (!owner) return;
       owner.memberStateGeneration = (owner.memberStateGeneration || 0) + 1;
@@ -335,7 +321,7 @@ export default (() => {
 
     async function observeMemberStates(owner, node, members) {
       stopMemberStates(owner);
-      if (owner.kind !== "lineage" || !members.length) return;
+      if (owner.memberKind !== "resident" || !members.length) return;
       const generation = owner.memberStateGeneration;
       const currentOwner = () => owner === context && owner.memberStateGeneration === generation;
       const slots = [...node.querySelectorAll("[data-member-state]")];
@@ -362,26 +348,21 @@ export default (() => {
       } catch (error) { paint({type: "error"}); }
     }
 
-    async function residentsIn(owner, ids) {
-      if (owner.kind === "lineage") return ids;
-      const lineages = await Promise.all(ids.map(id => run("GetLineage", {lineage_id: id}).then(result => result.lineage)));
-      return [...new Set(lineages.flatMap(lineage => (lineage?.nodes || []).map(item => item.id)))];
-    }
-
     async function renderMembers(owner) {
       const node = panel("members");
       node.textContent = t("正在读取成员…");
-      const members = await loadMembers(owner);
-      if (owner !== context) return;
-      const noun = owner.kind === "project" ? "Lineage" : "Resident";
+      const {members, member_kind} = await run("GetScopeMembers", {scope_id: owner.id});
+      if (owner !== context || current() !== "members") return;
+      owner.memberKind = member_kind;
+      const noun = member_kind === "lineage" ? "Lineage" : "Resident";
       const initial = title => esc(Array.from(String(title || "?"))[0]?.toUpperCase() || "?");
       node.innerHTML = window.PortalI18n.html`<div class="scopeMenuMembers">
         <div class="scopeMenuMembersHead"><label class="scopeMenuCheck"><input type="checkbox" data-select-all /><span>全选</span></label><span class="scopeMenuNote">${esc(window.PortalI18n.text`共 ${members.length} 个 ${noun}`)}</span></div>
-        <ul class="scopeMenuMemberList">${members.map(item => `<li><label><input type="checkbox" value="${esc(item.id)}" data-member /><span class="scopeMenuMemberAvatar is-initial" data-member-avatar="${esc(item.id)}" aria-hidden="true">${initial(item.title)}</span><span class="scopeMenuMemberCopy"><strong>${esc(item.title)}</strong><small><code>${esc(item.id)}</code>${item.meta ? ` · ${esc(item.meta)}` : ""}${owner.kind === "lineage" ? ` · <span data-member-state="${esc(item.id)}">${esc(t("正在读取状态…"))}</span>` : ""}</small></span></label><button class="portalButton is-compact is-quiet" type="button" data-open-member="${esc(item.id)}" aria-label="${esc(window.PortalI18n.text`打开 ${item.title} 的 Menu`)}">Menu ›</button></li>`).join("") || `<li class="scopeMenuEmpty">${esc(t("暂无成员。"))}</li>`}</ul>
+        <ul class="scopeMenuMemberList">${members.map(item => `<li><label><input type="checkbox" value="${esc(item.id)}" data-member /><span class="scopeMenuMemberAvatar is-initial" data-member-avatar="${esc(item.id)}" aria-hidden="true">${initial(item.title)}</span><span class="scopeMenuMemberCopy"><strong>${esc(item.title)}</strong><small><code>${esc(item.id)}</code>${item.meta ? ` · ${esc(item.meta)}` : ""}${member_kind === "resident" ? ` · <span data-member-state="${esc(item.id)}">${esc(t("正在读取状态…"))}</span>` : ""}</small></span></label><button class="portalButton is-compact is-quiet" type="button" data-open-member="${esc(item.id)}" aria-label="${esc(window.PortalI18n.text`打开 ${item.title} 的 Menu`)}">Menu ›</button></li>`).join("") || `<li class="scopeMenuEmpty">${esc(t("暂无成员。"))}</li>`}</ul>
         <section class="scopeMenuSection scopeMenuBatch"><h4>批量授予</h4><form data-batch-form>
           <label class="portalField is-wide"><span>方向</span><select name="mode">
             <option value="resource">${esc(window.PortalI18n.text`给一个主体授予对所选 ${noun} 的 A 节点`)}</option>
-            <option value="holder">${esc(owner.kind === "project" ? t("给所选 Lineage 中的全部 Resident 授予对一个资源的 A 节点") : t("给所选 Resident 授予对一个资源的 A 节点"))}</option>
+            <option value="holder">${esc(member_kind === "lineage" ? t("给所选 Lineage 中的全部 Resident 授予对一个资源的 A 节点") : t("给所选 Resident 授予对一个资源的 A 节点"))}</option>
           </select></label>
           <label class="portalField"><span data-target-label>主体</span><input name="target" list="scopeMenuPrincipals" autocomplete="off" required /></label>
           <label class="portalField"><span>A 节点</span>${aSelect}</label>
@@ -400,7 +381,7 @@ export default (() => {
       });
       node.querySelectorAll("[data-open-member]").forEach(button => button.addEventListener("click", () => {
         const id = button.dataset.openMember;
-        if (owner.kind === "lineage") void window.PortalNav?.openResidentMenu?.({residentId: id, lineageId: owner.id});
+        if (member_kind === "resident") void window.PortalNav?.openResidentMenu?.({residentId: id, lineageId: owner.id});
         else void open({kind: "lineage", id, onChanged: options.onChanged});
       }));
       const submit = action => batch(owner, form, boxes.filter(box => box.checked).map(box => box.value), action);
@@ -412,7 +393,7 @@ export default (() => {
     // A Lineage's Residents and a Project's Lineages show their avatars; a member without one keeps its initial.
     async function paintMemberAvatars(owner, node) {
       try { await avatarModule(); } catch { return; }
-      const kind = owner.kind === "project" ? "lineage" : "resident";
+      const kind = owner.memberKind;
       const slots = [...node.querySelectorAll("[data-member-avatar]")].slice(0, MEMBER_AVATARS);
       await Promise.all(slots.map(async slot => {
         const avatar = await window.PortalAvatarEditor.read(kind, slot.dataset.memberAvatar).catch(() => null);
@@ -428,38 +409,26 @@ export default (() => {
       if (!selected.length) { status(line, t("请先选择成员。"), "error"); return; }
       if (!target) { form.target.focus(); return; }
       if (!a) { form.a.focus(); return; }
-      if (action === "delete" && !await window.PortalUI.confirm({
-        title: t("批量删除表项？"), message: window.PortalI18n.text`删除所选 ${selected.length} 项上 A 节点为 ${a} 的表项（P、A、R 与本次批量完全一致的行）。`,
-        confirmLabel: t("删除"), tone: "danger",
-      })) return;
-      const buttons = [...form.querySelectorAll("button")];
-      buttons.forEach(button => { button.disabled = true; });
-      let done = 0;
-      const failures = [];
-      await guarded(owner, line, async () => {
-        // Pairs of (holder, resource) this batch touches.
-        const pairs = form.mode.value === "resource"
-          ? selected.map(id => [target, id])
-          : (await residentsIn(owner, selected)).map(id => [id, target]);
-        for (const [principal, resource] of pairs) {
-          if (owner !== context) return;
-          status(line, window.PortalI18n.text`处理中 ${done + failures.length + 1}/${pairs.length}…`);
-          try {
-            if (action === "grant") {
-              await run("CreatePermissionEntry", {p: principal, a, r: resource}, "scope-menu-batch-grant");
-            } else {
-              const held = (await run("ListPermissionEntries", {p: principal, a, r: resource, temporary: false, limit: 500})).entries || [];
-              const ids = held.map(entry => entry.entry_id);
-              if (ids.length) await run("DeletePermissionEntry", {entry_ids: ids}, "scope-menu-batch-delete");
-            }
-            done += 1;
-          } catch (error) {
-            failures.push(`${principal} → ${resource}：${error.message || error}`);
-          }
-        }
+      const selection = {scope_id: owner.id, selected_ids: selected, mode: form.mode.value};
+      const controls = [...panel("members").querySelectorAll("button, input, select")].filter(item => !item.disabled);
+      controls.forEach(item => { item.disabled = true; });
+      let result;
+      const ok = await guarded(owner, line, async () => {
+        const {target_ids} = await run("GetScopeMembers", selection);
+        if (!target_ids.length) throw new Error(t("没有可操作的可见成员。"));
+        const deleting = action === "delete";
+        const preview = target_ids.slice(0, 5).join("、") + (target_ids.length > 5 ? "…" : "");
+        const direction = selection.mode === "resource" ? `${target} → ${preview}` : `${preview} → ${target}`;
+        if (!await window.PortalUI.confirm({
+          title: deleting ? t("批量删除表项？") : t("批量授予？"),
+          message: window.PortalI18n.text`共 ${target_ids.length} 项，A 节点 ${a}。主体 → 资源：${direction}`,
+          confirmLabel: deleting ? t("删除") : t("授予"), tone: deleting ? "danger" : "primary",
+        }) || owner !== context) return;
+        result = await run("ApplyScopePermissions", {...selection, target_ids, target, a, action}, "scope-menu-batch");
       });
-      buttons.forEach(button => { button.disabled = false; });
-      if (owner !== context) return;
+      controls.forEach(item => { item.disabled = false; });
+      if (!ok || !result || owner !== context) return;
+      const {done, failures} = result;
       status(line, failures.length
         ? window.PortalI18n.text`完成 ${done} 项，失败 ${failures.length} 项：${failures.slice(0, 3).join("；")}`
         : window.PortalI18n.text`已完成 ${done} 项。`, failures.length ? "error" : "success");
@@ -534,7 +503,7 @@ export default (() => {
         context?.avatarEditor?.destroy();
         context?.runtimeView?.destroy();
         context = null;
-        context = {kind: next.kind, id: next.id, record: next.record, busy: false, members: null, journal: null};
+        context = {kind: next.kind, id: next.id, record: next.record, busy: false, journal: null};
         tabButton("journal").hidden = next.kind === "project";
         tabButton("runtime").hidden = next.kind === "project";
         context.avatar = avatarModule().then(() => window.PortalAvatarEditor.read(next.kind, next.id, {fresh: true})).catch(() => null);

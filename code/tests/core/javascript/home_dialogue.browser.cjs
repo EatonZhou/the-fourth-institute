@@ -141,7 +141,7 @@ async function checkStoredWorkbench(page, errors) {
         const {instruction} = route.request().postDataJSON();
         const reply = result => route.fulfill({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
         if (instruction === 'GetAgentStatusSummary') return reply({status:'ok', ready:true,
-          accounts:[{account_id:run.account_id, provider:'antigravity', rate_limits:[{window_minutes:300, remaining_percent:74}]}]});
+          accounts:[{account_id:run.account_id, provider:'antigravity', kind:'subscription_login', quota_windows:[{id:'short', applicable:true, summary:true, label_key:'5 小时', remaining_percent:74}]}]});
         if (instruction !== 'GetActiveAgentOverview') return route.continue();
         reads++;
         if (reads <= 3) return reply({status:'loading', ready:false, refreshing:true});

@@ -419,3 +419,81 @@ class PortalSseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_undeclared_subjects_neither_wake_nor_invalidate_readers(monkeypatch):
+    """未知主题、错误的地址和空受众不会触发补读或投递。"""
+    from management_portal.notifications import bus
+    from management_portal.runtime.portal_changes import ChangeSubscription
+
+    subscriber = ChangeSubscription(set(), {"resident_a"})
+    rejected = [
+        _notification(i, subject, {"actor": "viewer", "details": {"text": "hidden"}})
+        for i, subject in enumerate((
+            "portal.projection.changed.undeclared.current",
+            "portal.projection.changed.agent-conversation-index",
+            "portal.projection.changed.home_status.undeclared",
+            "portal.projection.changed.active-agents.other",
+            "portal.resident.changed.resident_a.undeclared",
+            "portal.resident.changed.resident_a.runtime.conversation",
+            "portal.lineage.invalid.lineage_a",
+            "portal.execution.changed.*",
+            "portal.resource.changed.projection.",
+            "portal.task.changed.unknown",
+        ))
+    ]
+    assert not any(map(subscriber.accepts, rejected))
+    monkeypatch.setattr(bus, "_HUB", bus.NotificationHub())
+    empty = bus.publish_local_projection_change("notice-board", "private", actors=[])
+    unaddressed = _notification(12, "portal.projection.changed.agent-conversation-index.current")
+    with (
+        mock.patch.object(web_read_caches, "_forget_cached_inbox") as inbox,
+        mock.patch.object(web_read_caches, "_invalidate_active_agents_cache") as agents,
+        mock.patch.object(web_read_caches.resident_sidebar_backend, "invalidate_snapshot_cache") as sidebar,
+        mock.patch.object(web_read_caches, "_invalidate_agent_conversation_cache") as conversations,
+    ):
+        for event in rejected:
+            web_read_caches.invalidate_sidebar_projection(event)
+        result = web_read_caches._portal_change_payload("viewer", [*rejected, empty, unaddressed], subscriber.domains)
+    assert not result["domains"] and not result["changed"] and not result["snapshot_required"]
+    assert not result["projection_details"] and not result["projections"]
+    for cache in (inbox, agents, sidebar, conversations):
+        cache.assert_not_called()
+
+
+def test_mixed_broadcast_decodes_once_but_rechecks_reads_for_each_batch():
+    """多个订阅共享主题解析结果，个人偏好、看板和子任务在重放时重新鉴权。"""
+    from management_portal.notifications import bus
+    from management_portal.runtime.portal_changes import ChangeSubscription
+
+    rid = "resident_a"
+    subscriber = ChangeSubscription(set(), {rid})
+    other = ChangeSubscription(set(), set())
+    with mock.patch.object(bus, "decode_subject", wraps=bus.decode_subject) as decode:
+        hub = bus.NotificationHub()
+        preference = hub.publish(f"portal.resident.changed.{rid}.family_preferences", {})
+        board = hub.publish(f"portal.projection.changed.watchboard.{rid}", {"fields": ["ready"]})
+        steps = hub.publish(f"portal.projection.changed.subagent-steps.{rid}", {"fields": ["ready"]})
+        batch = [preference, board, steps, board, steps]
+        assert list(filter(subscriber.accepts, batch)) == batch
+        assert list(filter(other.accepts, batch)) == [preference]
+        with (
+            mock.patch.object(permission_system, "readable_ids", return_value={rid}) as read,
+            mock.patch("management_portal.society_service.resident.watchboard_domain.can_read_status",
+                       return_value=False) as can_read,
+            mock.patch.object(web_read_caches, "_forget_cached_inbox") as inbox,
+        ):
+            result = web_read_caches._portal_change_payload("viewer", batch, subscriber.domains)
+            assert result["resident_changes"] == {rid: ["family_preferences"]}
+            assert result["projection_changes"] == {"subagent-steps": {rid: ["ready"]}}
+            assert sorted((c.args[0], c.args[1], set(c.args[2]), c.kwargs["actor"]) for c in read.call_args_list) == [
+                (instruction, "resident_id", {rid}, "viewer")
+                for instruction in ("GetResident", "GetResidentWatchboard", "GetSubagentRun")
+            ]
+            read.return_value = set()
+            revoked = web_read_caches._portal_change_payload("viewer", batch, subscriber.domains)
+            assert not revoked["changed"] and not revoked["resident_changes"] and not revoked["projections"]
+            assert not revoked["snapshot_required"]
+            can_read.assert_called_once_with(rid, "viewer")
+            inbox.assert_not_called()
+        assert decode.call_count == 3

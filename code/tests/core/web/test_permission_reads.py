@@ -2,7 +2,7 @@
 
 :module: platform.core
 """
-from types import SimpleNamespace
+from management_portal.notifications import Notification
 
 import pytest
 
@@ -42,7 +42,7 @@ def test_sse_hides_conversation_and_identity_after_deny(permissions):
     from management_portal.web import serve_management_portal as portal
     from management_portal.web import web_read_caches
     permissions.place(Fact('resident', R))
-    notification = SimpleNamespace(subject=f'portal.resident.changed.{R}.conversation', payload={
+    notification = Notification(sequence=1, received_at=0, subject=f'portal.resident.changed.{R}.conversation', payload={
         'kind': 'conversation_event', 'event': {'resident_id': R, 'event_type': 'conversation.message.appended',
                                               'cursor': 1, 'payload': {'message': {'text': 'protected reply'}}},
     })

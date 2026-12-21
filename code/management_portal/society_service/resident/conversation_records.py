@@ -361,7 +361,7 @@ def message_from_storage(message: Mapping[str, Any]) -> dict[str, Any]:
                 "name": "provider_response.json",
                 "media_type": "application/json",
             })
-    return protocol_message({
+    result = protocol_message({
         "message_id": message_id,
         "role": str(message.get("role") or ""),
         "author_id": str(message.get("author_id") or ""),
@@ -383,6 +383,12 @@ def message_from_storage(message: Mapping[str, Any]) -> dict[str, Any]:
         for key in DISPLAY_FIELDS
         if message.get(key) not in (None, "", {})
     }
+    if result["role"] == "agent":
+        from management_portal.execution.message_projection import chat_text_projection
+        projection = chat_text_projection(result["content_parts"], result["role"])
+        if projection:
+            result["chat_text_projection"] = projection
+    return result
 
 
 # Private fields kept with a stored message, never part of its public identity.

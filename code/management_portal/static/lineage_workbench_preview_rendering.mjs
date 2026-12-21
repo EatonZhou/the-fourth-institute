@@ -51,8 +51,7 @@ export default (() => {
     }
 
     function previewUsesTextLayout(payload = activePreviewPayload()) {
-      if (!payload || payload.binary) return false;
-      return ["markdown", "json", "jsonl", "text", "code"].includes(String(payload.kind || ""));
+      return !!payload && window.PortalPreviewContract.isTextDocument(payload);
     }
 
     function applyPreviewWordWrap() {

@@ -138,6 +138,7 @@ async def _exercise(control, permissions, configuration=None):
             assert b"event: portal-ready" in ready and b'"snapshot_required":true' in ready
             return stream
 
+        # Use a declared broadcast to bound each batch on this isolated broker.
         async def through_barrier(stream):
             result = {}
             while True:
@@ -155,8 +156,8 @@ async def _exercise(control, permissions, configuration=None):
                 }
                 for topic, targets in data["projections"].items():
                     result.setdefault(topic, set()).update(targets)
-                if "test-barrier" in result:
-                    del result["test-barrier"]
+                if "token-usage" in result:
+                    del result["token-usage"]
                     return result
 
         streams = []
@@ -182,7 +183,7 @@ async def _exercise(control, permissions, configuration=None):
                     control.send({"configuration": configuration, "paper": paper_id})
                     assert await asyncio.to_thread(control.poll, 15)
                     post_id = control.recv()
-                    control.send([("test-barrier", "end", "")])
+                    control.send([("token-usage", "snapshot", "")])
                     visible_a, visible_b = await asyncio.gather(through_barrier(alice), through_barrier(bob))
                     assert paper_id in visible_b["paper"]
                     assert post_id in visible_b["notice-board"]
@@ -204,7 +205,7 @@ async def _exercise(control, permissions, configuration=None):
             events = [("repo_files", REPO, ""), ("article_files", ARTICLE, ""),
                       ("article_comments", ARTICLE, ""), ("account_quota", "current", ""),
                       ("home_status", "accounts", ""), ("home_status", "scheduled", "", "lineage_123456789abc")]
-            barrier = ("test-barrier", "end", "")
+            barrier = ("token-usage", "snapshot", "")
             control.send([*events, ("user_todos", "current", "alice"), barrier])
             visible_a, visible_b = await asyncio.gather(through_barrier(alice), through_barrier(bob))
             assert visible_a == {**public, "repo_files": {REPO}, "article_files": {ARTICLE},

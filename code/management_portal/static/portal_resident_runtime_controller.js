@@ -36,7 +36,7 @@
     const state = e => ({ residentId: e.id, detail: e.detail, runtimeDetail: e.runtimeDetail, settings: e.settings, catalog: e.catalog,
       runtimeSettingsResidentId: e.runtimeSettingsResidentId, settings_revision: e.settingsRevision, application: e.application, quotaSwitch: e.quotaSwitch,
       canEdit: canEditSettings(e), canRestart: e.detail?.allows?.RestartSession === true,
-      loading: !!e.loading, busy: !!e.saving || !!e.opening, restart: e.restart, error: e.error });
+      loading: !!e.loading, busy: !!e.saving || !!e.opening, restart: e.restart, restartActive: active(e.restart), error: e.error });
     const notify = e => e.bindings.forEach(b => b.adapters.onState?.(state(e)));
     const releaseIdle = e => {
       // Keep the idempotency key while a write can still need reconciliation.
@@ -331,5 +331,5 @@
     }
     return { bind, invalidate };
   }
-  window.PortalResidentRuntimeController = Object.freeze({ ...create(), create });
+  window.PortalResidentRuntimeController = Object.freeze({ ...create(), create, sessionRestartActive: active });
 })();
