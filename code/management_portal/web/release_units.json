@@ -88,7 +88,17 @@
       ]
     },
     "resident-menu": {
+      "files": [
+        "management_portal/static/portal_nav.js",
+        "management_portal/static/portal_resident_menu.css",
+        "management_portal/static/lineage_templates_resident_settings.js"
+      ],
       "entries": [
+        "portal_resident_menu.mjs",
+        "portal_resident_menu_memory.mjs",
+        "portal_resident_menu_runtime.mjs",
+        "portal_resident_menu_duties.mjs",
+        "portal_resident_menu_journal.mjs",
         "portal_resident_menu_host.mjs",
         "portal_chat_navigation.mjs"
       ]
