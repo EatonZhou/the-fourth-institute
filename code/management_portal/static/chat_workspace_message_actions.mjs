@@ -204,6 +204,7 @@ export default (() => {
       const format = button.dataset.portalMessageCopy === "markdown" ? "markdown" : "text";
       const valueResolver = projection.options?.messageCopyValue || options.messageCopyValue;
       Promise.all(items.map(item => {
+        item = PortalChatWorkspaceMessageContent.agentDisplayMessage(item);
         const key = messageRenderKey(item);
         const article = els.messages.querySelector(`[data-message-key="${CSS.escape(key)}"]`);
         const raw = String(item?.content || "");

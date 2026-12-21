@@ -188,6 +188,40 @@ const pressEscape = () => w.document.dispatchEvent(new w.KeyboardEvent('keydown'
       assert.deepEqual(copied.splice(0), ['first reply', '**first** reply', 'first reply\n\nsecond reply', '**first** reply\n\nsecond reply', 'h0 asks']);
     }
     {
+      // Provider-only widgets should stay out of the reply, copy and quote.
+      const { workspace, row, menuOf, rightClick, click } = fresh('automation');
+      const widget = '\uE200genui\uE202{"display_automation":{"automation_id":"Automation_1234"}}\uE201';
+      const toWorkspace = w.PortalChatWorkspace.residentProtocolMessageToWorkspace;
+      const raw = {message_id: 'a1', role: 'agent', content_parts: [
+        {type: 'text', text: 'Before\n' + widget.slice(0, 12)},
+        {type: 'text', text: widget.slice(12) + '\nAfter'},
+      ]};
+      const reply = toWorkspace(raw);
+      assert.equal(reply.content, 'Before\nAfter');
+      assert.equal(w.PortalChatWorkspace.messageQuoteExcerpt(reply), reply.content);
+      assert.equal(raw.content_parts[0].text + raw.content_parts[1].text, 'Before\n' + widget + '\nAfter');
+      const examples = ['~~~json', widget, '~~~', '`' + widget + '`', widget.slice(7, -1)].join('\n');
+      workspace.setMessages([human('h0', widget), reply, human('h1'), agent('a2', examples), agent('a3', 'done\n' + widget)]);
+      const body = id => row(id).querySelector('.messageContent');
+      assert.equal(body('h0').textContent, widget);
+      assert.equal(body('a1').textContent, reply.content);
+      assert.equal(body('a2').textContent, examples);
+      assert.equal(body('a3').textContent, 'done');
+      for (const key of ['a1', 'a3']) {
+        rightClick(body(key));
+        click(menuOf(key).querySelector('[data-portal-message-copy="markdown"]'));
+      }
+      await settle();
+      assert.deepEqual(copied.splice(0), [reply.content, 'done']);
+      for (const length of [1, 4, 7, 32, widget.length - 1, widget.length]) {
+        workspace.setRuntime([{kind: 'assistant_preview', content: 'Working\n' + widget.slice(0, length)}], true);
+        assert.equal(body('__assistant_preview__').textContent.trim(), 'Working');
+      }
+      workspace.setRuntime([{kind: 'update', content: 'done\n' + widget}], true);
+      assert.ok(!row('__runtime__').textContent.includes('Automation_1234'));
+      assert.equal(toWorkspace({...raw, content_parts: [{type: 'text', text: widget}]}).content, '此处无法显示自动化卡片。');
+    }
+    {
       // A host may supply what is copied.
       const seen = [];
       const { workspace, row, menuOf, rightClick, click } = fresh('copy-value');

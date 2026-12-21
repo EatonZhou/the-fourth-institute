@@ -16,6 +16,75 @@ export default (() => {
   // Receipt/pending state covers the gap before the authoritative snapshot arrives.
   const handoffDeliveries = new Map();
 
+  // Provider UI envelopes are not Markdown. Only omit the automation widget,
+  // never plain JSON, literal code examples, or text provided by a user.
+  const WIDGET_OR_CODE = /(`+).*?\1|[\uE000-\uF8FF]genui[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/g;
+  function omitAutomationWidget(value, code, payload) {
+    if (code) return value;
+    try {
+      const id = JSON.parse(payload)?.display_automation?.automation_id;
+      return typeof id === "string" && id ? "" : value;
+    } catch {
+      return value;
+    }
+  }
+
+  function agentDisplayText(text, streaming = false) {
+    if (typeof text !== "string" || !(streaming ? /[\uE000-\uF8FF]/ : /[\uE000-\uF8FF]genui/).test(text)) return text;
+    const lines = text.split("\n");
+    let fence = null;
+    const visible = [];
+    for (const [index, line] of lines.entries()) {
+      const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (marker || fence) {
+        if (!fence) fence = marker[1];
+        else if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = null;
+        visible.push(line);
+        continue;
+      }
+      let cleaned = line.replace(WIDGET_OR_CODE, omitAutomationWidget);
+      // A preview can stop anywhere inside the final envelope.
+      if (streaming && index === lines.length - 1) {
+        cleaned = cleaned.replace(/[\uE000-\uF8FF]genui[\uE000-\uF8FF][^\uE000-\uF8FF]*$|\uE200(?:g|ge|gen|genu|genui)?$/, "");
+      }
+      if (cleaned === line || cleaned.trim()) visible.push(cleaned);
+    }
+    const result = visible.join("\n");
+    return !streaming && result !== text && !result.trim()
+      ? window.PortalI18n.t("此处无法显示自动化卡片。") : result;
+  }
+
+  function agentDisplayMessage(item) {
+    if (item?.role !== "agent" && item?.role !== "assistant") return item;
+    const parts = item.content_parts;
+    const content = agentDisplayText(item.content);
+    const text = agentDisplayText(item.text);
+    let updated = parts;
+    if (Array.isArray(parts) && parts.some(part => part?.type === "text" && /[\uE000-\uF8FF]/.test(part.text))) {
+      const result = [];
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part?.type !== "text") { result.push(part); continue; }
+        // Adjacent text nodes can split both a fence and a widget.
+        const start = i;
+        let raw = part.text;
+        while (parts[i + 1]?.type === "text") raw += parts[++i].text;
+        const value = agentDisplayText(raw);
+        if (value === raw) result.push(...parts.slice(start, i + 1));
+        else {
+          result.push({ ...part, text: value });
+          updated = result;
+        }
+      }
+    }
+    if (content === item.content && text === item.text && updated === parts) return item;
+    const displayed = { ...item };
+    if (content !== item.content) displayed.content = content;
+    if (text !== item.text) displayed.text = text;
+    if (updated !== parts) displayed.content_parts = updated;
+    return displayed;
+  }
+
   // Providers may serialize an event kind as JSON or Python's str(dict).
   // Recognize only data: never evaluate provider text as JavaScript/Python.
   function readableRuntimeText(value) {
@@ -369,7 +438,12 @@ export default (() => {
       // These are historical events: a start row keeps its original running status.
       // Summarize the last displayed event, including its status, just like the expanded list.
       const latest = isLive ? items[items.length - 1] : null;
-      const latestExcerpt = latest ? readableRuntimeText(latest.content || "").split("\n")[0].slice(0, 80) : "";
+      const activityContent = detail => readableRuntimeText(
+        ["assistant_preview", "update"].includes(detail?.kind)
+          ? agentDisplayText(detail.content || "", detail.kind === "assistant_preview")
+          : detail?.content || "",
+      );
+      const latestExcerpt = latest ? activityContent(latest).split("\n")[0].slice(0, 80) : "";
       const latestStatus = runtimeStatusLabel(latest?.status || "");
       const latestLabel = latest
         ? ` · ${readableRuntimeText(latest.title || latest.kind || window.PortalI18n.t("活动"))}${latestStatus ? ` · ${latestStatus}` : ""}${latestExcerpt ? ` · ${latestExcerpt}` : ""}`
@@ -381,7 +455,7 @@ export default (() => {
         const activityTime = detail?.updated_at || detail?.started_at || detail?.created_at || "";
         const created = options.formatTime ? options.formatTime(activityTime) : String(activityTime);
         const meta = [status, created].filter(Boolean).join(" · ");
-        const content = readableRuntimeText(detail?.content || "");
+        const content = activityContent(detail);
         return window.PortalI18n.html`<div class="${options.itemClass || "runtimeDetailItem"}">
         <div class="${options.kindClass || "runtimeDetailKind"}" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
         <div class="${options.textClass || "runtimeDetailText"}">
@@ -826,7 +900,7 @@ export default (() => {
   }
 
   return Object.freeze({
-    readableRuntimeText,
+    readableRuntimeText, agentDisplayText, agentDisplayMessage,
     handoffDeliveries,
     createMessageContent, dependencies: DEPENDENCIES, residentHandoffCards, residentHandoffParts,
     parseForwardReference, runtimeStatusLabel, runtimeActivityPhase, requestWorkspacePreview,

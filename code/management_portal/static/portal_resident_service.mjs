@@ -569,8 +569,8 @@ export default (function () {
       },
       list() { return execute("GetResidentSidebar"); },
       shortcuts() { return execute("GetResidentShortcuts"); },
-      activeAgents() {
-        return execute("GetActiveAgentOverview");
+      activeAgents({ signal, timeoutMs } = {}) {
+        return execute("GetActiveAgentOverview", {}, { signal, timeoutMs });
       },
       // What any signed-in viewer may see of a Resident: its avatar, and the
       // name when it is a User's personal assistant entry ({avatar, title?}).

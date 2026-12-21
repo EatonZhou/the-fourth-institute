@@ -1,5 +1,6 @@
 (() => {
 const ACTIVE_AGENT_STATUS_LOADING_RETRY_MS = 750;
+const ACTIVE_AGENT_STATUS_REQUEST_TIMEOUT_MS = 10000;
 const ACTIVE_AGENT_STATUS_RETRY_BASE_MS = 1000;
 const ACTIVE_AGENT_STATUS_RETRY_MAX_MS = 30000;
 let portalUsername = "anonymous";
@@ -27,7 +28,7 @@ let activeResidentStateSignature = "";
 let activeResidentStateFrame = 0;
 let activeAgentStatusRefresh = null;
 let activeAgentStatusRetryAttempt = 0;
-let awaitingFirstActivitySnapshot = false;
+let activeAgentColdReads = 0;
 let agentStatusRunboardHtml = "";
 const homeRoute = window.PortalHomeComponents.resolveRoute(window.location.search);
 
@@ -188,6 +189,18 @@ function renderAgentStatus(data) {
   refreshAccountQuotaWindows();
   }
 
+async function fetchActiveAgentStatus({ signal }) {
+  const data = await window.PortalResidentService.activeAgents({
+    signal, timeoutMs: ACTIVE_AGENT_STATUS_REQUEST_TIMEOUT_MS,
+  });
+  // Two quick retries are enough for a normal cold build. A busy service
+  // must not keep the panel in its initial loading state indefinitely.
+  if (data?.status === "loading" && (activeAgentColdReads >= 2 || activeAgentStatusRetryAttempt)) {
+    throw new Error(window.PortalI18n.t("读取失败，正在重试…"));
+  }
+  return data;
+}
+
 function activeAgentStatusNextDelay(data, error) {
   if (error || data?.error) {
     const delay = Math.min(
@@ -198,9 +211,8 @@ function activeAgentStatusNextDelay(data, error) {
     return delay;
   }
   activeAgentStatusRetryAttempt = 0;
-  const firstColdRead = !awaitingFirstActivitySnapshot && data?.ready === false;
-  awaitingFirstActivitySnapshot = data?.ready === false;
-  if (firstColdRead) return 150;
+  activeAgentColdReads = data?.ready === false ? activeAgentColdReads + 1 : 0;
+  if (activeAgentColdReads === 1) return 150;
   // A pending read can leave the displayed snapshot intact. Retry based on
   // that read, independently of the snapshot currently on screen.
   return data?.ready === false || data?.refreshing || data?.status === "loading"
@@ -303,10 +315,11 @@ function ensureActiveAgentStatusRefresh() {
     key: () => `home-active-agents:${portalUsername || "anonymous"}`,
     interval: 300000,
     pauseWhenHidden: true,
-    fetch: () => window.PortalResidentService.activeAgents(),
+    fetch: fetchActiveAgentStatus,
     apply: renderActiveAgentStatus,
     onError: error => renderActiveAgentStatus({...activeAgentStatus, ready: activeAgentStatus?.ready === true,
-      status: "error", refreshing: false, error: error?.message || String(error)}),
+      status: "error", refreshing: false, error: error?.name === "TimeoutError"
+        ? window.PortalI18n.t("读取失败，正在重试…") : error?.message || String(error)}),
     nextDelay: activeAgentStatusNextDelay,
     subscribe: window.PortalResidentService.activeAgentsSubscription(),
   });
@@ -447,7 +460,8 @@ function connectAgentStatus({ root, context, signal }) {
     agentStatusRunboardHtml = "";
     agentStatusRefresh = null;
     activeAgentStatus = null;
-    awaitingFirstActivitySnapshot = false;
+    activeAgentColdReads = 0;
+    activeAgentStatusRetryAttempt = 0;
     agentStatusData = null;
     agentStatusSummaryLoaded = false;
     activeAgentStatusRefresh = null;

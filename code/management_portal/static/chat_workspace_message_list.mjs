@@ -1,3 +1,4 @@
+import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
 export default (() => {
   // The message list: grouping consecutive replies and Family work, the list HTML
   // with inheritance cards and the live runtime stream, quoting a text selection,
@@ -337,6 +338,7 @@ export default (() => {
         ? window.PortalI18n.html`<div class="workspaceHistoryLoader" data-message-key="__history__"><button class="portalButton is-compact" type="button" data-workspace-load-older ${history.loading ? "disabled" : ""}>${escapeHtml(history.loading ? window.PortalI18n.t("正在加载…") : window.PortalI18n.t("加载更早消息"))}</button></div>`
         : "";
       const html = items.slice(renderStartIndex, renderEndIndex).map((item, localIndex) => {
+        item = PortalChatWorkspaceMessageContent.agentDisplayMessage(item);
         const idx = renderStartIndex + localIndex;
         const callbackIndex = idx + (Number(options.messageIndexOffset) || 0);
         const callbackMessages = options.allMessages || items;
@@ -571,10 +573,11 @@ export default (() => {
       const preview = showRuntimeActivity && stream.runtimeLive
         ? stream.runtimeDetails.findLast(item => item.kind === "assistant_preview" && item.content)
         : null;
-      const previewHtml = preview
+      const previewText = PortalChatWorkspaceMessageContent.agentDisplayText(preview?.content, true);
+      const previewHtml = previewText
         ? window.PortalI18n.html`<article class="messageItem agent" data-message-key="__assistant_preview__">
           <div class="messageHead"><span class="messageTitle">${escapeHtml(options.assistantName || "Agent")}</span></div>
-          <div class="messageContent">${window.PortalI18n.markup(escapeHtml(preview.content).replace(/\n/g, "<br>"))}</div>
+          <div class="messageContent">${window.PortalI18n.markup(escapeHtml(previewText).replace(/\n/g, "<br>"))}</div>
         </article>`
         : "";
       const runtimeHtml = showRuntimeActivity

@@ -1,3 +1,4 @@
+import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
 export default (() => {
   // A Resident's conversation as the Chat shows it: protocol messages as Chat
   // messages, infos folded into the request they came with, a Family facade's
@@ -68,6 +69,7 @@ export default (() => {
     } = dependencies;
 
     function residentProtocolMessageToWorkspace(message = {}) {
+      message = PortalChatWorkspaceMessageContent.agentDisplayMessage(message);
       let parts = Array.isArray(message.content_parts) ? message.content_parts : [];
       // Older system notices used present tense for an immutable failed attempt.
       if (message.role === "system" && message.reply_to_message_id && parts.length === 1
