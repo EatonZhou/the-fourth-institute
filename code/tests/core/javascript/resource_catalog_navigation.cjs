@@ -29,7 +29,7 @@ async function check(name) {
   if (withList) pending.set('list', deferred());
   const text = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
   w.PortalI18n = {t: String, text, html: text};
-  w.PortalUIPrimitives = {escapeHtml: String, objectOf: v => v || {}, asyncStateHtml: v => v.message};
+  w.PortalUIPrimitives = {iconHtml: String, escapeHtml: String, objectOf: v => v || {}, asyncStateHtml: v => v.message};
   w.PortalUI = {formatDateTime: String, createDialogController: () => ({open() {}, close() {}}),
     toast: (message, kind) => toasts.push({message, kind})};
   w.PortalSite = {setTitle() {}};
@@ -41,7 +41,7 @@ async function check(name) {
     if (grid && name === 'QueryResourceCatalog') {
       queries.push([args.resource_types[0], args.cursor]);
       const card = id => ({resource_id: category + '_' + id, resource_type: category,
-        title: category, source: {modified_at: '2026-12-20'}, attributes: {mount_type: 'mcp', revision: 2}});
+        title: category, source: {modified_at: '2026-12-20'}, attributes: {mount_type: 'mcp', revision: 2, file_count: 2, node_count: 2, importance: 8}});
       const first = card('111111111111');
       return Promise.resolve({resources: args.cursor ? [first, card('222222222222')] : [first],
         next_cursor: args.cursor ? '' : 'next', total: 2});
@@ -116,12 +116,20 @@ async function check(name) {
     w.dispatchEvent(new w.PopStateEvent('popstate'));
   };
   try {
+    w.eval(fs.readFileSync(path.join(root, 'management_portal/static/portal_collection_board.js'), 'utf8'));
     w.eval(fs.readFileSync(path.join(root, 'management_portal/static/resource_catalog.js'), 'utf8'));
     if (grid) {
       await initialLoad;
       const doc = w.document;
       const cards = () => doc.querySelectorAll('.portalProjectGroup .portalProjectItems .portalCollectionCard');
       assert.equal(cards().length, 1);
+      const first = cards()[0];
+      const id = category + '_111111111111';
+      assert.equal(first.querySelector('[data-resource-favorite]').dataset.resourceFavorite, id);
+      assert.equal(first.querySelector('.cardResourceId').textContent, '111111111111');
+      assert.equal(first.querySelector('.cardType').textContent, category);
+      assert.equal(first.querySelectorAll('.cardImportance .is-filled').length, 4);
+      assert.equal(first.querySelector('button[data-resource-open]').dataset.resourceOpen, id);
       assert.ok(cards()[0].querySelector('.portalCollectionBadge').textContent.includes(category === 'tool' ? 'MCP' : '2'));
       doc.querySelector('[data-resource-project-toggle]').click();
       assert.ok(doc.querySelector('.portalProjectGroup.collapsed'));

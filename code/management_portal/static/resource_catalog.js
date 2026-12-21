@@ -183,10 +183,6 @@
     return String(value || "").trim() || fallback;
   }
 
-  const formatModified = value => window.PortalUI.formatDateTime(value, {
-    style: "calendar-date", shortYear: true,
-  });
-
   const RESOURCE_QUERY_LIMIT = 500;
 
   function cancelResourceQuery() {
@@ -338,56 +334,16 @@
     });
   }
 
-  function cardBadgesFor(record) {
-    const attrs = objectOf(record?.attributes);
+  function cardBadgesFor(type, attrs) {
     const definitions = {
-      tool: [
-        ["source", attrs.mount_type === "builtin" ? "Portal" : attrs.mount_type === "mcp" ? "MCP" : ""],
-      ],
-      report: [
-        ["version", attrs.revision],
-      ],
-      skill: [
-        ["files", attrs.file_count],
-        ["importance", attrs.importance],
-        ["status", attrs.status],
-      ],
-      experiment: [
-        ["nodes", attrs.node_count],
-        ["status", attrs.status],
-        ["importance", attrs.importance],
-      ],
-      device: [
-        ["status", attrs.status],
-        ["kind", attrs.device_kind],
-      ],
+      tool: [[window.PortalI18n.t("来源"), { builtin: "Portal", mcp: "MCP" }[attrs.mount_type]]],
+      report: [[window.PortalI18n.t("版本"), attrs.revision]],
+      skill: [[window.PortalI18n.t("文件"), attrs.file_count], [window.PortalI18n.t("状态"), attrs.status]],
+      experiment: [[window.PortalI18n.t("节点"), attrs.node_count], [window.PortalI18n.t("状态"), attrs.status]],
     };
-    return (definitions[state.category] || [])
-      .filter(([label, value]) => {
-        if (label === "importance") {
-          const importance = Number(value);
-          return Number.isFinite(importance) && importance > 0;
-        }
-        return value === 0 || value === false || (Array.isArray(value) ? value.length : String(value || "").trim());
-      })
-      .slice(0, 2);
-  }
-
-  function renderCardBadges(record) {
-    return cardBadgesFor(record).map(([label, value]) => {
-      const visibleLabel = ({
-        source: window.PortalI18n.t("来源"),
-        version: window.PortalI18n.t("版本"),
-        files: window.PortalI18n.t("文件"),
-        importance: window.PortalI18n.t("重要度"),
-        status: window.PortalI18n.t("状态"),
-        ownership: window.PortalI18n.t("归属"),
-        nodes: window.PortalI18n.t("节点"),
-        kind: window.PortalI18n.t("类型"),
-      })[label] || label;
-      const display = displayValue(value);
-      return window.PortalI18n.html`<span class="portalCollectionBadge" title="${esc(`${visibleLabel}：${display}`)}">${esc(visibleLabel)} ${esc(display)}</span>`;
-    }).join("");
+    return (definitions[type] || [])
+      .filter(([, value]) => value === 0 || value === false || String(value || "").trim())
+      .map(([label, value]) => ({ text: `${label} ${displayValue(value)}` }));
   }
 
   function modifiedTime(record) {
@@ -443,50 +399,22 @@
 
   function renderCard(record) {
     const id = String(record.resource_id || "");
-    const modified = formatModified(objectOf(record?.source).modified_at);
     const type = String(record.resource_type || state.category);
-    const summary = type === "report" && (!record.summary || record.summary === "持久汇报")
-      ? id : record.summary || "";
-    const semanticResult = state.semanticSearch?.resultFor(id) || null;
-    return window.PortalI18n.html`
-      <article
-        class="portalItemCard portalCollectionCard${semanticResult ? " is-semantic-match" : ""}"
-        role="button"
-        tabindex="0"
-        title="${esc(id)}"
-        aria-label="查看 ${esc(record.title || id)}"
-        data-resource-open="${esc(id)}"
-      >
-        <h3 class="portalItemTitle">${esc(record.title || id)}</h3>
-        <div class="portalCollectionCardMeta">
-          <span class="portalCollectionItemMeta">${esc(modified)}</span>
-          <span class="portalCollectionBadges">${renderCardBadges(record)}</span>
-        </div>
-        <p class="portalItemPreview">${esc(summary)}</p>
-        ${semanticResult ? window.PortalI18n.html`<div class="portalCollectionSemanticMatch"><strong>${Number(semanticResult.score || 0)}%</strong><span>${esc(semanticResult.reason || window.PortalI18n.t("语义匹配"))}</span></div>` : ""}
-        <span class="portalCollectionTypeChip" data-type="${esc(type)}">${esc(type)}</span>
-      </article>`;
-  }
-
-  function renderProject(project, records) {
-    return window.PortalI18n.html`
-      <section class="portalProjectGroup" data-resource-project="${esc(project)}">
-        <header class="portalProjectHeader">
-          <h2 class="portalProjectTitle">${esc(project)}</h2>
-          <div class="portalProjectActions">
-            <span class="portalProjectCount">${records.length} 项</span>
-            <button
-              class="portalProjectToggle"
-              type="button"
-              aria-expanded="true"
-              aria-label="折叠 ${esc(project)}"
-              data-resource-project-toggle
-              data-portal-icon="chevron-down"
-            ></button>
-          </div>
-        </header>
-        <div class="portalProjectItems">${records.map(renderCard).join("")}</div>
-      </section>`;
+    const attrs = objectOf(record.attributes);
+    const match = state.semanticSearch?.resultFor(id);
+    const { card, open } = window.PortalCollectionBoard.createCard({
+      id, type, title: record.title,
+      preview: type === "report" && (!record.summary || record.summary === "持久汇报") ? id : record.summary,
+      importance: Number(attrs.importance) > 0 ? attrs.importance : null,
+      badges: cardBadgesFor(type, attrs),
+      date: window.PortalUI.formatDateTime(objectOf(record.source).modified_at, {
+        style: "calendar-minute", shortYear: true, separator: "-", invalidFallback: "",
+      }),
+      dateLabel: window.PortalI18n.t("最近修改时间"),
+      match: match && { label: `${Number(match.score || 0)}%`, reason: match.reason || window.PortalI18n.t("语义匹配") },
+    });
+    open.dataset.resourceOpen = id;
+    return card;
   }
 
   function numberValue(value) {
@@ -945,6 +873,7 @@
     projectFilterSummary?.sync?.();
   }
 
+  let renderGroups;
   function renderResults(payload) {
     state.lastPayload = payload;
     const allRecords = Array.isArray(payload.resources) ? payload.resources : [];
@@ -981,7 +910,13 @@
       elements.results.innerHTML = renderDeviceOperationsView(records);
       return;
     }
-    elements.results.innerHTML = window.PortalI18n.html`<div class="portalProjectCollection">${groupByProject(records).map(([project, items]) => renderProject(project, items)).join("")}</div>`;
+    renderGroups ??= window.PortalCollectionBoard.createBoard(elements.results, () => renderResults(state.lastPayload));
+    const { q, project } = queryState();
+    const search = state.semanticSearch?.activeId();
+    renderGroups(groupByProject(records), renderCard, {
+      view: JSON.stringify([q, project, search, state.nextCursor]),
+      defaultDisplay: payload.appended || search || q || project ? "expanded" : "three",
+    });
   }
 
   async function loadResources({
@@ -1026,7 +961,7 @@
       if (cursor) {
         const merged = new Map(state.records.map(record => [record.resource_id, record]));
         for (const record of payload.resources || []) merged.set(record.resource_id, record);
-        payload = {...payload, resources: [...merged.values()]};
+        payload = {...payload, resources: [...merged.values()], appended: true};
       } else if (toolCatalog) {
         void toolCatalog.loadType({refresh: true}).catch(error => showToast(error.message, "error"));
       }
@@ -1619,11 +1554,17 @@
       }
       state.records = state.records.map(item => item.resource_id === id ? record : item);
       if (state.lastPayload) state.lastPayload.resources = state.records;
+      if (state.category !== "device") {
+        if (!state.lastPayload) return;
+        const focused = document.activeElement?.dataset.resourceOpen === id;
+        renderResults(state.lastPayload);
+        if (focused) elements.results.querySelector(`[data-resource-open="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+        return;
+      }
       const byId = new Map(state.records.map(item => [item.resource_id, item]));
       elements.results.querySelectorAll(`[data-resource-open="${CSS.escape(id)}"]`).forEach(node => {
         const markup = node.classList.contains("deviceTelemetryCard") ? renderTelemetryDevice(record, byId)
-          : node.classList.contains("deviceCapacityRow") ? renderComputeCapacity(record, state.records)
-          : renderCard(record);
+          : renderComputeCapacity(record, state.records);
         const template = document.createElement("template");
         template.innerHTML = markup;
         const replacement = template.content.firstElementChild;
@@ -1643,7 +1584,8 @@
       state.lastPayload.resources = state.records;
       if (existed) state.lastPayload.total = Math.max(0, Number(state.lastPayload.total || state.records.length + 1) - 1);
     }
-    elements.results.querySelectorAll(`[data-resource-open="${CSS.escape(id)}"]`).forEach(node => node.remove());
+    if (state.category !== "device" && state.lastPayload) renderResults(state.lastPayload);
+    else elements.results.querySelectorAll(`[data-resource-open="${CSS.escape(id)}"]`).forEach(node => node.remove());
     elements.count.textContent = state.category === "device"
       ? window.PortalI18n.text`${state.records.length} 个设备`
       : window.PortalI18n.text`${state.records.length} 项`;
@@ -2029,14 +1971,6 @@
   }
 
   elements.results.addEventListener("click", event => {
-    const projectToggle = event.target.closest("[data-resource-project-toggle]");
-    if (projectToggle) {
-      const project = projectToggle.closest(".portalProjectGroup");
-      const collapsed = project.classList.toggle("collapsed");
-      projectToggle.setAttribute("aria-expanded", String(!collapsed));
-      projectToggle.setAttribute("aria-label", `${collapsed ? window.PortalI18n.t("展开") : window.PortalI18n.t("折叠")} ${project.dataset.resourceProject || window.PortalI18n.t("Project")}`);
-      return;
-    }
     const open = event.target.closest("[data-resource-open]");
     if (open) {
       const record = state.records.find(item => item.resource_id === open.dataset.resourceOpen);
@@ -2047,7 +1981,7 @@
   elements.results.addEventListener("keydown", event => {
     if (!['Enter', ' '].includes(event.key)) return;
     const open = event.target.closest("[data-resource-open]");
-    if (!open) return;
+    if (!open || open.matches("button")) return;
     event.preventDefault();
     const record = state.records.find(item => item.resource_id === open.dataset.resourceOpen);
     openDetail(record).catch(error => console.error(error));

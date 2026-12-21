@@ -19,5 +19,6 @@ import "./portal_resource_detail.js";
 import "./portal_semantic_search.js";
 import "./portal_command_palette.js";
 import "./resource_tabs.js";
+import "./portal_collection_board.js";
 import "./resource_catalog_tools.js";
 import "./resource_catalog.js";

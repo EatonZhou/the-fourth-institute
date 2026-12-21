@@ -84,7 +84,7 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
         'portal_code_editor.mjs', 'portal_command_registry.js', 'portal_workbench_context.js', 'portal_editor_open_service.js',
         ...workbenchScripts, ...portalWorkspaceSurfaceScripts(),
         'portal_preview_contract.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.mjs',
-        'article_workspace_catalog.js', 'article_workspace_popovers.js', 'article_workspace_tools.js', 'article_workspace_layout.js',
+        'portal_collection_board.js', 'article_workspace_catalog.js', 'article_workspace_popovers.js', 'article_workspace_tools.js', 'article_workspace_layout.js',
         'article_workspace_events.js']) await page.addScriptTag(name.endsWith('.mjs') ? {type:'module', url:'/static/'+name} : {content:source(name)});
       await page.evaluate(async ({id}) => {
         const $ = name => document.getElementById(name), noop = () => {};

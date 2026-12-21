@@ -74,7 +74,7 @@ const resolvedArticle = {
         window.PortalSite = {setTitle() {}};
         window.PortalIdentity = {savePreferences: async () => {}};
       });
-      for (const name of ['portal_ui_primitives.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_resource_header.js', 'article_workspace_catalog.js', 'article_workspace_registration.js', 'article_workspace_search.js']) {
+      for (const name of ['portal_ui_primitives.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_resource_header.js', 'portal_collection_board.js', 'article_workspace_catalog.js', 'article_workspace_registration.js', 'article_workspace_search.js']) {
         await page.addScriptTag({path: fixtureStaticPath(name)});
       }
       await page.evaluate(() => {

@@ -15,7 +15,6 @@ const knowledgeStateHtml = (message, options = {}) => window.PortalUIPrimitives.
   density: options.density || "compact",
   icon: options.icon,
 });
-const verticalDisclosureIcon = (expanded) => portalIcon(expanded ? "chevron-up" : "chevron-down");
 const horizontalDisclosureIcon = (expanded) => portalIcon(expanded ? "chevron-left" : "chevron-right");
 const MESSAGE_ATTACHMENT_REF_RE = /\[(image|file):\s*([^\]]+)\]/g;
 

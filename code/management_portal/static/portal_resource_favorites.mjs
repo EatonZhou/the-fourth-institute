@@ -25,21 +25,25 @@ export default (() => {
   const contains = address => items.some(item => item.address === address);
 
   function syncButtons() {
-    for (const [container, button] of buttons) {
-      const address = container.dataset.resourceFavorite;
-      const selected = contains(address);
-      const label = container.hasAttribute("data-workspace-favorite")
-        ? (selected ? "取消收藏" : "收藏")
-        : selected ? "取消收藏此资源" : isArticle(address) ? "收藏此 Article" : "收藏此资源到 My Favorite";
-      button.textContent = selected ? "★" : "☆";
-      const type = container.hasAttribute("data-workspace-favorite")
-        ? window.PortalResourceChips.resourceTypeFromAddress(address) : "";
-      const scope = { lineage: "Lineage", resident: "Resident" }[type];
-      const description = scope ? `${text(label)} · ${scope}` : text(label);
-      button.title = description; button.setAttribute("aria-label", description);
-      button.setAttribute("aria-pressed", String(selected));
-      button.disabled = pending.has(address) || (!loaded && !!loading);
-    }
+    for (const [container, button] of buttons) syncButton(container, button);
+  }
+
+  function syncButton(container, button) {
+    const address = container.dataset.resourceFavorite;
+    const selected = contains(address);
+    const generic = container.hasAttribute("data-workspace-favorite")
+      || (container.hasAttribute("data-card-favorite") && !isKnowledge(address) && !isArticle(address));
+    const label = generic
+      ? (selected ? "取消收藏" : "收藏")
+      : selected ? "取消收藏此资源" : isArticle(address) ? "收藏此 Article" : "收藏此资源到 My Favorite";
+    button.textContent = selected ? "★" : "☆";
+    const type = container.hasAttribute("data-workspace-favorite")
+      ? window.PortalResourceChips.resourceTypeFromAddress(address) : "";
+    const scope = { lineage: "Lineage", resident: "Resident" }[type];
+    const description = scope ? `${text(label)} · ${scope}` : text(label);
+    button.title = description; button.setAttribute("aria-label", description);
+    button.setAttribute("aria-pressed", String(selected));
+    button.disabled = pending.has(address) || (!loaded && !!loading);
   }
 
   let retryTimer = 0, needsRecovery = false, refreshAgain = false;
@@ -117,12 +121,13 @@ export default (() => {
     if (container.dataset.resourceFavorite !== address) container.dataset.resourceFavorite = address;
     container.hidden = !(isKnowledge(address) || isArticle(address)
       || (isResident(address) && container.closest('[data-resource-favorites="resident"]'))
-      || (container.hasAttribute("data-workspace-favorite") && window.PortalResourceChips.isRootId(address)));
+      || ((container.hasAttribute("data-workspace-favorite") || container.hasAttribute("data-card-favorite"))
+        && window.PortalResourceChips.isRootId(address)));
     if (container.hidden) {
       removeButton(container); container.replaceChildren();
       return () => removeButton(container);
     }
-    if (buttons.has(container)) { syncButtons(); return () => removeButton(container); }
+    if (buttons.has(container)) { syncButton(container, buttons.get(container)); return () => removeButton(container); }
     const button = node("button", "portalButton is-icon is-quiet resourceFavoriteButton");
     button.type = "button";
     button.addEventListener("click", async event => {
@@ -139,7 +144,7 @@ export default (() => {
     button.addEventListener("pointerdown", event => event.stopPropagation());
     container.replaceChildren(button); buttons.set(container, button);
     if (!loaded) void refresh();
-    syncButtons();
+    syncButton(container, button);
     return () => removeButton(container);
   }
   function removeButton(container) { buttons.delete(container); }

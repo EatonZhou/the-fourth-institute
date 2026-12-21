@@ -62,7 +62,7 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
       return commit({items: snapshot.map(address => ({address, title: '知识收藏测试', status: 'available'}))});
     });
     await page.goto('http://knowledge.test/');
-    for (const name of ['portal_design_system.css', 'portal_components.css', 'knowledge_board.css']) {
+    for (const name of ['portal_design_system.css', 'portal_components.css', 'portal_collection_board.css', 'knowledge_board.css']) {
       await page.addStyleTag({content: source(name)});
     }
     await page.evaluate(() => {
@@ -83,6 +83,7 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
       window.disposeDetailPreview = window.resetDetailGraph = window.resetDetailChat = () => {};
       document.body.classList.remove('knowledgeInitializing');
     });
+    await page.addScriptTag({content: source('portal_collection_board.js')});
     const render = source('knowledge_board_render.js'), detail = source('knowledge_board_detail.js');
     await page.addScriptTag({content: extract(render, 'function createKnowledgeCard(', 'function getProjectColumnCount(')
       + extract(detail, 'function renderKnowledgeResourceIdentity(', 'function initialKnowledgeItemId(')

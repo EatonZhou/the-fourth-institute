@@ -19,7 +19,7 @@
     open.type = "button";
     open.title = open.textContent;
     heading.append(open);
-    // Keep metadata tooltips selectable by pointer and give the title native keyboard activation.
+    // Clicking a metadata label opens the title without covering its tooltip.
     card.addEventListener("click", event => {
       if (event.target.closest("button, a, [data-resource-favorite]")) return;
       event.stopPropagation();
@@ -43,17 +43,18 @@
       }
       meta.append(dots);
     }
+    const summary = node("p", "portalCardPreview");
     if (match) {
       card.classList.add("is-semantic-match");
       const score = node("span", "portalCollectionBadge portalCollectionSemanticMatch", match.label);
       score.title = match.reason || match.label;
-      meta.append(score);
+      summary.append(score);
     }
     for (const { text, className } of badges) {
       const element = node("span", "portalCollectionBadge", text);
       if (className) element.classList.add(className);
       element.title = text;
-      meta.append(element);
+      summary.append(element);
     }
     if (date) {
       const changed = node("span", "cardChanged", date);
@@ -63,8 +64,7 @@
     const resourceId = node("code", "cardResourceId", String(id || "").replace(/^[a-z]+_/, ""));
     resourceId.title = id || "";
     meta.append(resourceId);
-    const summary = node("p", "portalCardPreview", preview || "");
-    if (preview) summary.title = preview;
+    if (preview) summary.append(preview);
     card.append(heading, summary, meta);
     return { card, open };
   }

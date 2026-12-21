@@ -2,6 +2,7 @@ import "./portal_page_state.js";
 import "./portal_signed_in_shell.mjs";
 import "./portal_resource_routes.js";
 import "./resource_tabs.js";
+import "./portal_collection_board.js";
 import "./resident_projection.js";
 import "./portal_form_controls.js";
 import "./portal_button_tooltips.js";

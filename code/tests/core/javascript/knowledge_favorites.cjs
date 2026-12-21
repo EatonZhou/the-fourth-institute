@@ -27,6 +27,7 @@ function harness() {
     disposeDetailPreview() {}, resetDetailGraph() {}, resetDetailChat() {},
     detailDocumentSession: null, detailResourceGuest: null, detailHistory: { close() {} },
   });
+  vm.runInContext(source('portal_collection_board.js'), context);
   const render = source('knowledge_board_render.js');
   const detail = source('knowledge_board_detail.js');
   vm.runInContext(extract(render, 'function createKnowledgeCard(', 'function getProjectColumnCount(')
@@ -45,11 +46,35 @@ test('Knowledge cards declare real kb_id before the asynchronous favorites modul
     assert.equal(card.querySelector('[data-resource-favorite]').dataset.resourceFavorite, id);
     assert.equal(card.querySelector('.cardTitle').textContent, '<b>Title</b>');
     assert.equal(card.querySelector('.cardTitle b'), null);
-    card.click();
+    card.querySelector('[data-resource-favorite]').click();
+    assert.deepEqual(navigations, []);
+    card.querySelector('.portalCardPreview').click();
     assert.deepEqual(navigations, [id]);
     card.remove();
     assert.equal(card.querySelector('[data-resource-favorite]').isConnected, false);
     assert.equal(context.createKnowledgeCard({id: 'wrong-id'}).querySelector('[data-resource-favorite]'), null);
+  } finally { dom.window.close(); }
+});
+
+test('shared resource groups cycle through three rows, full list and collapsed', () => {
+  const { dom } = harness();
+  try {
+    const w = dom.window;
+    w.PortalUIPrimitives = {iconHtml: String};
+    const root = w.document.createElement('div');
+    const items = Array.from({length: 11}, (_, index) => String(index + 1));
+    const render = w.PortalCollectionBoard.createBoard(root, () => {});
+    w.innerWidth = 960;
+    render([['Group', items]], id => w.PortalCollectionBoard.createCard({id, type: 'skill'}).card);
+    const titles = () => Array.from(root.querySelectorAll('.cardTitle'), title => title.textContent);
+    const toggle = () => root.querySelector('.portalProjectToggle').click();
+    assert.deepEqual(titles(), items.slice(0, 9));
+    toggle();
+    assert.deepEqual(titles(), items);
+    toggle();
+    assert.deepEqual(titles(), []);
+    toggle();
+    assert.deepEqual(titles(), items.slice(0, 9));
   } finally { dom.window.close(); }
 });
 

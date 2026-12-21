@@ -29,9 +29,7 @@
       getUser: () => window.PortalIdentity?.username?.(),
     });
     const t = window.PortalI18n.t;
-    const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
-      year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-    });
+    let renderGroups;
     let projectFilter = "";
     let activeSearch = "";
     let scrollTop = 0;
@@ -59,7 +57,7 @@
       const direct = params.has("item") || params.has("view");
       if (!explicit && !direct && saved.item) state.lastSelectedId = saved.item;
       projectFilter = params.get("project") ?? (explicit ? "" : saved.project || "");
-      order.value = saved.order === "project" ? "project" : "recent";
+      order.value = saved.order === "recent" ? "recent" : "project";
       boardQuery = params.get("q") ?? (explicit ? "" : saved.query || "");
       scrollTop = explicit ? 0 : Math.max(0, Number(saved.scrollTop) || 0);
       activeSearch = params.get("semantic") || (!explicit && !direct && saved.semantic) || "";
@@ -108,20 +106,19 @@
       const current = id === (state.selectedId || state.lastSelectedId);
       const match = state.semanticSearch?.activeId() && state.semanticSearch.resultFor(id);
       const progress = page ? window.PortalI18n.text`读到第 ${page} 页` : record?.activeFile || "";
-      return `<article class="portalItemCard portalCollectionCard" data-resource-card="${esc(id)}">
-        <div class="articleBoardProject">
-          <span>${esc(articleProjects(article).join(" · ") || t("No Project"))}</span>
-          <span data-resource-favorite="${esc(id)}"></span>
-        </div>
-        <h3 class="portalItemTitle"><button type="button" class="articleBoardOpen" data-article-select="${esc(id)}"
-          data-portal-resource-id="${esc(id)}" title="${esc(id)}">${esc(article.title || id)}</button></h3>
-        ${match ? `<div class="portalCollectionSemanticMatch"><strong>${Number(match.score || 0)}%</strong> ${esc(match.reason || "")}</div>` : ""}
-        <div class="articleBoardMeta">
-          ${opened ? `<span>${esc(date.format(opened))}</span>` : ""}
-          ${progress ? `<span>${esc(progress)}</span>` : ""}
-          ${current ? `<span class="articleBoardResume">${esc(t("继续阅读"))} →</span>` : ""}
-        </div>
-      </article>`;
+      const timestamp = opened || article.compiled_pdf?.modified_at;
+      const { card, open } = window.PortalCollectionBoard.createCard({
+        id, type: "article", title: article.title,
+        preview: [progress, articleProjects(article).join(" · ") || t("No Project"), article.summary || article.description || (!progress && article.primary_file)]
+          .filter(Boolean).join(" · "),
+        date: timestamp && window.PortalUI.formatDateTime(timestamp, { style: "calendar-minute", shortYear: true, separator: "-" }),
+        badges: current ? [{ text: `${t("继续阅读")} →`, className: "articleBoardResume" }] : [],
+        match: match && { label: `${Number(match.score || 0)}%`, reason: match.reason },
+      });
+      open.classList.add("articleBoardOpen");
+      open.dataset.articleSelect = id;
+      open.dataset.portalResourceId = id;
+      return card;
     }
 
     function render() {
@@ -140,7 +137,7 @@
       $("articleBoardHeading").textContent = active ? t("语义结果") : input.value.trim() ? t("搜索结果") : t("全部文稿");
       $("articleBoardCount").textContent = String(articles.length);
       $("articleWorkspaceMode").disabled = !state.selectedId && !state.articles.some(a => a.id === state.lastSelectedId);
-      const grid = items => `<div class="portalProjectItems">${items.map(item => card(item, positions[item.id])).join("")}</div>`;
+      const renderCard = item => card(item, positions[item.id]);
       const cards = $("articleBoardCards");
       if (!articles.length) {
         cards.innerHTML = `<p class="articleBoardEmpty">${esc(state.boardError || (state.loadingArticles
@@ -154,11 +151,12 @@
             groups.get(name).push(article);
           }
         }
-        cards.innerHTML = `<div class="portalProjectCollection">${[...groups].sort(([a], [b]) => a.localeCompare(b))
-          .map(([name, items]) => `<section class="portalProjectGroup"><header class="portalProjectHeader">
-            <h3 class="portalProjectTitle">${esc(name)}</h3><span class="portalProjectCount">${items.length}</span>
-          </header>${grid(items)}</section>`).join("")}</div>`;
-      } else cards.innerHTML = grid(articles);
+        renderGroups ??= window.PortalCollectionBoard.createBoard(cards, render);
+        renderGroups([...groups].sort(([a], [b]) => a.localeCompare(b)), renderCard, {
+          view: JSON.stringify([input.value, active]),
+          defaultDisplay: active || input.value.trim() ? "expanded" : "three",
+        });
+      } else cards.replaceChildren(window.PortalCollectionBoard.grid(articles, renderCard));
       if (articles.length) board.scrollTop = scrollTop;
     }
 

@@ -31,88 +31,23 @@ function groupByProject(items) {
 }
 
 function createKnowledgeCard(it) {
-  const card = document.createElement("div");
-  card.className = "card";
-  card.addEventListener("click", () => openDetail(it.kb_id));
-
-  const title = document.createElement("div");
-  title.className = "cardTitle";
-  title.textContent = it.title || it.filename || it.kb_id;
-
-  const heading = document.createElement("div");
-  heading.className = "knowledgeCardHeading";
-  heading.appendChild(title);
-  if (it.kb_id) {
-    const favorite = document.createElement("span");
-    favorite.className = "knowledgeFavoriteSlot";
-    favorite.dataset.resourceFavorite = it.kb_id;
-    heading.appendChild(favorite);
-  }
-
-  title.title = title.textContent;
-  if (it.type) card.dataset.type = it.type;
-
-  const preview = document.createElement("p");
-  preview.className = "preview";
-  preview.textContent = it.preview || "";
-
-  // One line of small print: type, importance, relevance when searching,
-  // last change, and the ID at the far end.
-  const meta = document.createElement("div");
-  meta.className = "cardMeta";
-  if (it.type) {
-    const type = document.createElement("span");
-    type.className = "cardType";
-    type.textContent = it.type;
-    meta.appendChild(type);
-  }
-  const importance = Math.max(0, Math.min(10, Number(it.importance) || 0));
-  const dots = document.createElement("span");
-  dots.className = "cardImportance";
-  dots.title = window.PortalI18n.text`importance ${it.importance ?? 0}`;
-  dots.setAttribute("aria-label", dots.title);
-  for (let index = 0; index < 5; index += 1) {
-    const dot = document.createElement("i");
-    if (index < Math.round(importance / 2)) dot.className = "is-filled";
-    dots.appendChild(dot);
-  }
-  meta.appendChild(dots);
-  if (Number.isFinite(Number(it.semantic_score))) {
-    const sem = document.createElement("span");
-    sem.className = "badge";
-    sem.textContent = window.PortalI18n.text`relevance ${it.semantic_score}`;
-    sem.title = it.semantic_reason || "";
-    meta.appendChild(sem);
-  }
-  const changed = document.createElement("span");
-  changed.className = "cardChanged";
-  changed.textContent = knowledgeBoardShell.formatDateTime(it.mtime, {
-    unixSeconds: true,
-    shortYear: true,
-    separator: "-",
-    fallback: "",
+  const { card, open } = window.PortalCollectionBoard.createCard({
+    id: it.kb_id, title: it.title || it.filename, type: it.type,
+    preview: it.preview, importance: it.importance ?? 0,
+    match: Number.isFinite(Number(it.semantic_score)) ? {
+      label: window.PortalI18n.text`relevance ${it.semantic_score}`, reason: it.semantic_reason,
+    } : null,
+    date: knowledgeBoardShell.formatDateTime(it.mtime, {
+      unixSeconds: true, shortYear: true, separator: "-", fallback: "",
+    }),
+    dateLabel: window.PortalI18n.t("最近修改时间"),
   });
-  changed.title = window.PortalI18n.t("最近修改时间");
-  meta.appendChild(changed);
-  const resourceId = document.createElement("code");
-  resourceId.className = "cardResourceId";
-  resourceId.textContent = String(it.kb_id || "").replace(/^[a-z]+_/, "");
-  resourceId.title = it.kb_id || "";
-  meta.appendChild(resourceId);
-
-  card.appendChild(heading);
-  card.appendChild(preview);
-  card.appendChild(meta);
-
+  open.addEventListener("click", () => openDetail(it.kb_id));
   return card;
 }
 
 function getProjectColumnCount() {
-  const width = el.grid?.clientWidth || window.innerWidth || 1;
-  if (window.innerWidth <= 620) return 1;
-  if (window.innerWidth <= 900) return 2;
-  if (window.innerWidth <= 1200) return 3;
-  return Math.max(1, Math.floor((width - 36 + 12) / 312));
+  return window.PortalCollectionBoard.columnCount((el.grid?.clientWidth || window.innerWidth) - 36);
 }
 
 function getVirtualProjectGap() {
@@ -189,55 +124,15 @@ function ensureVirtualCanvas() {
 }
 
 function renderProjectSection(projectId, list) {
-  const section = document.createElement("div");
-  section.className = "project";
+  const { section, header } = window.PortalCollectionBoard.group(projectId, list, createKnowledgeCard, {
+    columns: getProjectColumnCount(),
+    display: projectDisplayFor(projectId),
+    onDisplay: display => setProjectDisplay(projectId, display),
+  });
+  section.classList.add("project");
   section.dataset.projectId = projectId;
-  const display = projectDisplayFor(projectId);
-  section.classList.toggle("collapsed", display === "collapsed");
-
-  const header = document.createElement("div");
-  header.className = "projectHeader";
   header.draggable = true;
   header.title = window.PortalI18n.t("拖动项目排序");
-  const h2 = document.createElement("h2");
-  h2.textContent = projectId;
-  const count = document.createElement("div");
-  count.className = "count";
-  count.textContent = window.PortalI18n.text`${list.length} 项`;
-  const actions = document.createElement("div");
-  actions.className = "projectHeaderActions";
-  actions.appendChild(count);
-  const nextDisplays = { collapsed: "three", three: "expanded", expanded: "collapsed" };
-  const displayLabels = { collapsed: window.PortalI18n.t("全部折叠"), three: window.PortalI18n.t("三行"), expanded: window.PortalI18n.t("全部展开") };
-  const expandBtn = document.createElement("button");
-  expandBtn.className = "projectExpandBtn";
-  expandBtn.type = "button";
-  expandBtn.innerHTML = verticalDisclosureIcon(display === "expanded");
-  expandBtn.title = window.PortalI18n.text`当前：${displayLabels[display]}；点击切换到${displayLabels[nextDisplays[display]]}`;
-  expandBtn.setAttribute("aria-label", expandBtn.title);
-  expandBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    setProjectDisplay(projectId, nextDisplays[display]);
-  });
-  actions.appendChild(expandBtn);
-  header.appendChild(h2);
-  header.appendChild(actions);
-  section.appendChild(header);
-
-  const itemsEl = document.createElement("div");
-  itemsEl.className = "items";
-  const columns = getProjectColumnCount();
-  const visibleCount = Math.max(1, columns) * 3;
-  const renderedItems = display === "expanded"
-    ? list
-    : display === "three"
-      ? list.slice(0, visibleCount)
-      : [];
-
-  for (const it of renderedItems) {
-    itemsEl.appendChild(createKnowledgeCard(it));
-  }
-
   header.addEventListener("dragstart", (event) => {
     if (event.target.closest("button")) {
       event.preventDefault();
@@ -273,7 +168,6 @@ function renderProjectSection(projectId, list) {
     moveProjectBefore(sourceId, projectId, after);
   });
 
-  if (renderedItems.length) section.appendChild(itemsEl);
   return section;
 }
 

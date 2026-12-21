@@ -21,7 +21,7 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js', 'portal_code_editor.mjs',
   'portal_workbench_context.js', ...portalWorkbenchScripts(), ...portalWorkspaceSurfaceScripts(), 'portal_resident_service.mjs',
   'portal_resident_runtime_controller.js', 'resident_protocol.js', ...chatWorkspaceScripts(),
-  'article_workspace_monaco.js', 'article_workspace_pdf.js', 'article_workspace_tools.js', 'article_workspace_layout.js', 'article_workspace_catalog.js', 'article_workspace_chat.js', 'article_workspace_events.js'];
+  'article_workspace_monaco.js', 'article_workspace_pdf.js', 'article_workspace_tools.js', 'article_workspace_layout.js', 'portal_collection_board.js', 'article_workspace_catalog.js', 'article_workspace_chat.js', 'article_workspace_events.js'];
 const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/article/templates/article_workspace.html"), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
   .replace('</body>', () => '<script src="/routes.js"></script>' + articleFixtureScripts(modules) + '</body>');
@@ -425,6 +425,7 @@ const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFil
       const catalog = PortalArticleWorkspaceCatalog.createCatalog({
         ...Object.fromEntries(PortalArticleWorkspaceCatalog.dependencies.map(name => [name, noop])),
         $: id => document.getElementById(id), state,
+        queryState: () => new URLSearchParams(location.search),
         selectArticleChat: host.selectArticleChat,
         loadArticleChat: () => (pending = host.loadArticleChat()),
         readingPosition: {persist: noop, prepare: noop, restoreDocuments: noop},

@@ -15,7 +15,7 @@ from management_portal.resources.portal import portal_route_script
     'close', 'filter', 'latest', 'stale-error', 'failure-retry',
     'list-close', 'list-detail-failure', 'list-service-unavailable',
     'query-actions-skill', 'query-actions-experiment', 'device-permissions', 'tool-link',
-    'card-grid-tool', 'card-grid-report',
+    'card-grid-skill', 'card-grid-experiment', 'card-grid-tool', 'card-grid-report',
 ])
 def test_resource_catalog_detail_lookup_follows_current_navigation(case):
     result = subprocess.run(

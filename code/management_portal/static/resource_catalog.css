@@ -8,18 +8,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.portalCollectionTypeChip[data-type="skill"] { background: rgba(60, 145, 135, .52); }
-.portalCollectionTypeChip[data-type="repo"] { background: rgba(76, 112, 178, .52); }
-.portalCollectionTypeChip[data-type="article"] { background: rgba(175, 148, 60, .52); }
-.portalCollectionTypeChip[data-type="experiment"] { background: rgba(120, 120, 200, .52); }
-.portalCollectionTypeChip[data-type="device"] { background: rgba(105, 116, 130, .52); }
-.portalCollectionTypeChip[data-type="tool"] { background: rgba(47, 121, 144, .76); }
-.portalCollectionTypeChip[data-type="report"] { background: rgba(121, 94, 156, .76); }
 #resourceLoadMore:not([hidden]) { display: block; margin: 12px auto; }
 
 .resourcePage {
   position: relative;
   min-height: 360px;
+}
+
+body:not([data-resource-category="device"]) .resourcePage {
+  padding-inline: calc(var(--portal-page-gap) + 18px);
 }
 
 .resourceError {

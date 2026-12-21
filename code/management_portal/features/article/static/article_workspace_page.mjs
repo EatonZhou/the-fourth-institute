@@ -31,6 +31,7 @@ import "./portal_resident_runtime_controller.js";
 import "./portal_chat_workspace.mjs";
 import "./portal_command_palette.js";
 import "./resource_tabs.js";
+import "./portal_collection_board.js";
 import "./portal_code_editor.mjs";
 import "./markdown.js";
 import "./article_workspace_monaco.js";
