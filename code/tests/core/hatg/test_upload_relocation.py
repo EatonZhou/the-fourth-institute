@@ -75,6 +75,8 @@ class UploadRelocationTests(unittest.TestCase):
         self.assertEqual(Path(read_upload(self.upload_id)["path"]), current / "picture.png")
 
     def test_pending_upload_finishes_in_new_instance_without_persisting_path(self):
+        from management_portal.permission_system.engine.store import Store
+        Store().install()
         current = self.relocate(ready=False, purpose="conversation_attachment")
         before = (current / "meta.json").read_bytes()
         with self.assertRaises(InstructionError) as denied:

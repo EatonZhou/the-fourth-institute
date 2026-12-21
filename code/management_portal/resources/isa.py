@@ -737,10 +737,11 @@ def _complete_upload_locked(upload_id: str, data: bytes, *, actor: str) -> dict[
 
     meta = read_upload(upload_id)
     from management_portal import permission_system
+    from management_portal.permission_system.record_access import matches_record
     creator = meta.get("created_by")
     if not isinstance(creator, str) or not creator or not isinstance(actor, str) or not actor:
         raise InstructionError("instruction.forbidden", "上传缺少有效身份")
-    if not permission_system.allows(actor, "CreateUpload", meta):
+    if not matches_record(actor, (creator,)) or not permission_system.allows(actor, "CreateUpload", meta):
         raise InstructionError("instruction.forbidden", "没有上传权限")
     if meta.get("target"):
         _check_target(meta["target"], actor)
