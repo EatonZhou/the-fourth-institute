@@ -190,9 +190,27 @@
     }
 
     function forgetMissing() {
-      if (!state.selected.size) return;
-      const movable = new Set(movableIds());
-      for (const id of state.selected) if (!movable.has(id)) state.selected.delete(id);
+      if (state.selected.size) {
+        const movable = new Set(movableIds());
+        for (const id of state.selected) if (!movable.has(id)) state.selected.delete(id);
+      }
+      // A card can outlive its row. Keep its full round until the card closes,
+      // including members still shared with another group after a merge.
+      const retained = new Set();
+      function retain(item) {
+        if (!item) return;
+        retained.add(item.message_id);
+        for (const member of item.members || []) retained.add(member.message_id);
+        for (const info of item.infos || []) retain(info);
+      }
+      for (const item of state.view?.pending || []) retain(item);
+      retain(state.view?.active);
+      for (const item of state.view?.recent || []) retain(item);
+      retain(state.card?.round || state.card?.item);
+      for (const cache of [state.details, state.prompts, messageCache]) {
+        for (const id of cache.keys()) if (!retained.has(id)) cache.delete(id);
+      }
+      for (const key of state.expanded) if (!retained.has(key.slice("infos:".length))) state.expanded.delete(key);
     }
 
     function focusKey() {
@@ -439,11 +457,13 @@
       const key = round.message_id;
       // An empty result is read again next time: the round in progress may not be in the transcript yet.
       if (state.prompts.get(key)?.status === "loading" || state.prompts.get(key)?.content) return;
-      state.prompts.set(key, { status: "loading" });
+      const pending = { status: "loading" };
+      state.prompts.set(key, pending);
       const ids = [...new Set([key, ...(round.members || []).map(member => member.message_id)].filter(Boolean))];
       let prompt = null;
       let failure = null;
       for (const messageId of ids) {
+        if (state.prompts.get(key) !== pending) return;
         try {
           prompt = await protocol.loadSentPrompt(residentId, messageId);
           if (prompt?.content) break;
@@ -451,6 +471,7 @@
           failure = error;
         }
       }
+      if (state.prompts.get(key) !== pending) return;
       state.prompts.set(key, prompt
         ? { status: "ready", content: String(prompt.content || ""), source: String(prompt.source || "") }
         : { status: "error", error: failure?.message || String(failure) });
@@ -460,10 +481,13 @@
     // What Portal adds under the Resident's current Harness settings, for a later turn of the session.
     async function loadPreview() {
       if (["ready", "loading"].includes(state.preview?.status)) return;
-      state.preview = { status: "loading" };
+      const pending = state.preview = { status: "loading" };
       try {
-        state.preview = { status: "ready", data: await protocol.previewPromptInjection(residentId, "later") || {} };
+        const data = await protocol.previewPromptInjection(residentId, "later");
+        if (state.preview !== pending) return;
+        state.preview = { status: "ready", data: data || {} };
       } catch (error) {
+        if (state.preview !== pending) return;
         state.preview = { status: "error", error: error?.message || String(error) };
       }
       renderCard();
@@ -564,6 +588,9 @@
           cancelDetails();
           const id = state.card?.id || "";
           state.card = null;
+          state.preview = null;
+          cardOverlay.querySelector("[data-mailbox-card-body]").replaceChildren();
+          if (!state.destroyed) forgetMissing();
           // The list may have re-rendered while the card was open; return to the item's current button.
           requestAnimationFrame(() => {
             const item = id ? root.querySelector(`[data-mailbox-item="${CSS.escape(id)}"]`) : null;
@@ -620,6 +647,7 @@
       ensureCard();
       if (state.card?.id !== id) cancelDetails();
       state.card = { id, ...found };
+      forgetMissing();
       // Harness settings may change between cards; each card reads its own preview.
       if (state.preview?.status !== "loading") state.preview = null;
       renderCard();
@@ -792,6 +820,9 @@
         clearTimeout(timer);
         cancelDetails();
         messageCache.clear();
+        state.details.clear();
+        state.prompts.clear();
+        state.preview = null;
         releaseInterest?.();
         window.removeEventListener("portal:change", onChange);
         window.removeEventListener("portal:events-ready", onReady);

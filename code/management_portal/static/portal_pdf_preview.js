@@ -6,6 +6,9 @@
   const activeByRoot = new WeakMap();
   const documentCache = new Map();
   const MAX_CACHED_DOCUMENTS = 4;
+  const IDLE_DOCUMENT_MS = 5000;
+  const MAX_PAINTED_PAGES = 6;
+  const MAX_PAINTED_PIXELS = 12_000_000;
   let pdfJsPromise = null;
 
   const escapeHtml = window.PortalUIPrimitives.escapeHtml;
@@ -33,15 +36,21 @@
     return pdfJsPromise;
   }
 
+  async function discardDocument(entry, failed = false) {
+    if ((!failed && entry.refs) || documentCache.get(entry.key) !== entry) return;
+    documentCache.delete(entry.key);
+    clearTimeout(entry.expiry);
+    entry.cancelLoading?.();
+    try { await (entry.loadingTask || entry.pdf)?.destroy?.(); } catch (_error) {}
+  }
+
   function trimDocumentCache() {
     if (documentCache.size <= MAX_CACHED_DOCUMENTS) return;
     const removable = [...documentCache.values()]
       .filter(entry => entry.refs === 0 && entry.pdf)
       .sort((left, right) => left.lastUsed - right.lastUsed);
     while (documentCache.size > MAX_CACHED_DOCUMENTS && removable.length) {
-      const entry = removable.shift();
-      documentCache.delete(entry.key);
-      try { entry.pdf?.destroy?.(); } catch (_error) {}
+      void discardDocument(removable.shift());
     }
   }
 
@@ -66,18 +75,23 @@
         lastUsed: Date.now(),
         promise: null,
       };
-      entry.promise = loadingTask.promise.then(pdf => {
+      // Destroying a pending PDF.js task need not settle its loading promise.
+      const cancelled = new Promise(resolve => { entry.cancelLoading = () => resolve(null); });
+      entry.promise = Promise.race([loadingTask.promise, cancelled]).then(pdf => {
+        entry.cancelLoading = null;
+        if (!pdf) return null;
         entry.loadingTask = null;
         entry.pdf = pdf;
         entry.lastUsed = Date.now();
         trimDocumentCache();
         return pdf;
       }).catch(error => {
-        documentCache.delete(key);
+        void discardDocument(entry, true);
         throw error;
       });
       documentCache.set(key, entry);
     }
+    clearTimeout(entry.expiry);
     entry.refs += 1;
     entry.lastUsed = Date.now();
     return entry;
@@ -89,7 +103,39 @@
     entry.refs = Math.max(0, entry.refs - 1);
     entry.lastUsed = Date.now();
     active.documentEntry = null;
+    if (!entry.refs && documentCache.get(entry.key) === entry) {
+      if (!entry.pdf) void discardDocument(entry);
+      else entry.expiry = setTimeout(() => discardDocument(entry), IDLE_DOCUMENT_MS);
+    }
     trimDocumentCache();
+  }
+
+  function releasePage(active, record) {
+    active.painted.delete(record);
+    record.revision += 1;
+    record.canvas.width = record.canvas.height = 0;
+    record.canvas.remove();
+    record.textLayer?.remove();
+    record.canvas = record.textLayer = null;
+    record.pageElement.dataset.pdfRenderState = "pending";
+    delete record.pageElement.dataset.pdfTextLayerState;
+    active.pageStates.set(record.pageElement, "pending");
+    // PDF.js page proxies can be shared by two viewers of the same document.
+    if (active.documentEntry?.refs === 1) record.page?.cleanup?.();
+  }
+
+  function trimPages(active, keep) {
+    if (!active.observer || active.cancelled) return;
+    let pixels = 0;
+    for (const { canvas } of active.painted) pixels += canvas.width * canvas.height;
+    const selection = window.getSelection();
+    for (const record of active.painted) {
+      if (active.painted.size <= MAX_PAINTED_PAGES && pixels <= MAX_PAINTED_PIXELS) break;
+      if (record === keep || record.nearViewport || active.pageStates.get(record.pageElement) !== "done") continue;
+      if (selection && !selection.isCollapsed && selection.containsNode(record.pageElement, true)) continue;
+      pixels -= record.canvas.width * record.canvas.height;
+      releasePage(active, record);
+    }
   }
 
   function cancel(root) {
@@ -106,6 +152,10 @@
     active.observer = null;
     active.renderTasks?.clear?.();
     active.textLayerTasks?.clear?.();
+    for (const record of active.painted) releasePage(active, record);
+    active.pages.length = 0;
+    active.recordsByPage.clear();
+    active.schedule = active.ensurePageRecord = null;
     active.pdf = null;
     releaseDocument(active);
     activeByRoot.delete(root);
@@ -159,6 +209,7 @@
       pdf: null,
       options,
       pages: [],
+      painted: new Set(),
       recordsByPage: new Map(),
       recordsByElement: new WeakMap(),
       renderQueue: Promise.resolve(),
@@ -182,8 +233,8 @@
       const requestUrl = options.version ? `${url}${separator}v=${encodeURIComponent(options.version)}` : url;
       active.documentEntry = acquireDocument(pdfjs, requestUrl, options);
       const pdf = await active.documentEntry.promise;
-      active.pdf = pdf;
       if (active.cancelled) return null;
+      active.pdf = pdf;
       root.dataset.pdfStatus = "rendering";
       root.dataset.pdfPageCount = String(pdf.numPages);
       root.dataset.pdfInitializedPages = "0";
@@ -231,7 +282,6 @@
         return record.pagePromise;
       };
 
-      let renderedPages = 0;
       const enhanceWithTextLayer = async (record, revision, canvas, scale, viewport) => {
         record.pageElement.dataset.pdfTextLayerState = "loading";
         let textTask = null;
@@ -269,7 +319,6 @@
         if (active.cancelled || revision !== record.revision) return;
         await loadRecordPage(record);
         if (active.cancelled || revision !== record.revision) return;
-        const previouslyRendered = record.pageElement.dataset.pdfRenderState === "done";
         active.pageStates.set(record.pageElement, "rendering");
         record.pageElement.dataset.pdfRenderState = "rendering";
         const viewport = record.viewport;
@@ -295,18 +344,23 @@
         } finally {
           active.renderTasks.delete(renderTask);
         }
-        if (active.cancelled || revision !== record.revision) return null;
+        if (active.cancelled || revision !== record.revision) {
+          canvas.width = canvas.height = 0;
+          return null;
+        }
+        if (record.canvas) record.canvas.width = record.canvas.height = 0;
         record.pageElement.replaceChildren(canvas);
         record.canvas = canvas;
         record.textLayer = null;
         active.pageStates.set(record.pageElement, "done");
         record.pageElement.dataset.pdfRenderState = "done";
         record.pageElement.dataset.pdfTextLayerState = "pending";
-        active.observer?.unobserve(record.pageElement);
-        if (!previouslyRendered) renderedPages += 1;
-        if (status) status.textContent = window.PortalI18n.text`Rendered ${renderedPages} / ${pdf.numPages} pages`;
+        active.painted.delete(record);
+        active.painted.add(record);
+        trimPages(active, record);
         options.onPage?.({ ...record, scale, viewport, canvas, textLayer: null });
         await new Promise(resolve => window.requestAnimationFrame(resolve));
+        if (active.cancelled || revision !== record.revision) return;
         void enhanceWithTextLayer(record, revision, canvas, scale, viewport);
       };
 
@@ -320,6 +374,7 @@
           .then(() => renderPage(record, revision))
           .catch(error => {
             if (active.cancelled || revision !== record.revision) return null;
+            if (record.canvas) releasePage(active, record);
             active.pageStates.set(record.pageElement, "error");
             record.pageElement.dataset.pdfRenderState = "error";
             record.pageElement.innerHTML = window.PortalI18n.html`<div class="${escapeHtml(options.statusClass)}">Unable to render page ${record.pageNumber}</div>`;
@@ -331,9 +386,14 @@
 
       if (typeof IntersectionObserver === "function") {
         active.observer = new IntersectionObserver(entries => {
+          if (active.cancelled) return;
           for (const entry of entries) {
-            if (entry.isIntersecting) schedule(active.recordsByElement.get(entry.target));
+            const record = active.recordsByElement.get(entry.target);
+            if (!record) continue;
+            record.nearViewport = entry.isIntersecting;
+            if (entry.isIntersecting) schedule(record);
           }
+          trimPages(active);
         }, { root: options.viewport, rootMargin: "800px 0px" });
       }
 
@@ -387,7 +447,11 @@
       status?.remove();
       const initialPages = typeof options.initialPages === "function"
         ? options.initialPages({ root, pageCount: pdf.numPages }) : [1];
-      for (const pageNumber of initialPages) schedule(createPageRecord(pageNumber));
+      for (const pageNumber of initialPages) {
+        const record = createPageRecord(pageNumber);
+        record.nearViewport = true;
+        schedule(record);
+      }
       await active.renderQueue;
       if (active.cancelled) return null;
       for (const record of active.pages) {
@@ -575,7 +639,7 @@
     };
 
     return Object.freeze({
-      cancel: () => cancel(root),
+      cancel: () => activeByRoot.get(root) === active && cancel(root),
       cancelGestureScale,
       captureAnchor,
       commitGestureScale,

@@ -64,9 +64,23 @@ async function panel() {
   w.dispatchEvent(new w.CustomEvent('portal:events-ready'));await sleep(280);assert.equal(reads,4);
   w.dispatchEvent(new w.CustomEvent('portal:events-resubscribed',{detail:{added_resident_ids:['resident_test']}}));
   await sleep(280);assert.equal(reads,5);
+  open('g');await drain();
+  const group=groups.shift();
+  await api.reload();
+  const body=w.document.querySelector('[data-mailbox-card-body]');
+  assert.ok(body.textContent.includes('m7'),'the open group survives a row leaving the mailbox');
+  w.document.querySelector('[data-portal-detail-close]').click();await drain();
+  assert.equal(body.childElementCount,0,'closed cards release their rendered content');
+  groups.unshift(group);
+  await api.reload();
+  const before=calls.length;
+  open('g');await drain();
+  assert.deepEqual(calls.slice(before).map(x=>x.id),['m1','m2'],
+    'discard removed messages but reuse m0 still present in group h');
+  const beforeDestroy=reads;
   w.dispatchEvent(new w.Event('portal:identity-changed'));await drain();
   assert.equal(interest,0);assert.equal(w.document.querySelector('.mailboxPanel'),null);
-  api.destroy();change('resident.queue.changed');await sleep(280);assert.equal(reads,5);
+  api.destroy();change('resident.queue.changed');await sleep(280);assert.equal(reads,beforeDestroy);
   console.log(JSON.stringify({activity_notifications:12,mailbox_reads:0,queue_notifications:12,coalesced_reads:1,hidden_reads:0,peak_details:peak,group_members:8,cached_overlap_extra_reads:1,chat_loads:chat}));
   w.close();
 }
