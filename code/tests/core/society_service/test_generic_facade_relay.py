@@ -165,7 +165,7 @@ def test_relay_reply_uses_received_source_and_retains_message_only_permission(te
     if permission_mode:
         permission_fixture = request.getfixturevalue("permissions")
         permission_fixture.place(Fact("resident", facade), Fact("resident", SPARE))
-        permission_fixture.grant(SPARE, facade, "@message")
+        permission_fixture.grant(SPARE, facade, "@communicate")
         permission_fixture.deny(SPARE, facade, "RelayRequest")
     repository = resident_conversation_stream.get_repository()
     source = resident_input_queue_domain.build_message("user", "接口何时冻结？", facade)

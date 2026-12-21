@@ -148,6 +148,7 @@ def test_prepared_messages_reject_service_and_require_fixed_identity_and_real_wo
 
 def test_concurrent_prepare_has_global_winner(parties, monkeypatch):
     recipient, issuer = parties
+    second = resident_domain.register_resident(_new_session_payload("Second recipient"), "sample_admin")["resident_id"]
     # The repository is initialized on the fixture thread. Check the global
     # persistence constraint with two independently admitted recipient IDs.
     get_lineage_data_store()
@@ -161,7 +162,7 @@ def test_concurrent_prepare_has_global_winner(parties, monkeypatch):
 
     with ThreadPoolExecutor(2) as pool:
         results = [future.result(timeout=10) for future in
-                   [pool.submit(attempt, target) for target in (recipient, OTHER)]]
+                   [pool.submit(attempt, target) for target in (recipient, second)]]
     assert results.count(None) == 1
 
 
@@ -208,28 +209,28 @@ def test_admission_activates_staged_permission_and_terminal_input_revokes_it(par
     recipient, issuer = parties
     permissions = enable(monkeypatch)
     permissions.place(Fact("resident", issuer), Fact("resident", recipient))
-    permissions.grant(issuer, "@shared", "@admin")
+    permissions.grant(issuer, "@operations", "@full")
     monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(resident=resident_policy_facts))
 
     message = _message()
     prepared.prepare(recipient, issuer, message)
-    arguments = {"principal_id": recipient, "message_id": MID, "a": "@admin", "resource_id": "@shared"}
+    arguments = {"principal_id": recipient, "message_id": MID, "a": "@full", "resource_id": "@operations"}
 
     def issue():
         return permissions.implementation.manage("CreateTemporaryCredential", arguments, actor=issuer)
 
     pending = issue()
     assert pending["state"] == "pending"
-    assert not permissions.holds(recipient, "@admin", "@shared")
+    assert not permissions.holds(recipient, "@full", "@operations")
     with prepared.release(recipient, issuer, message):
         _deliver(recipient, issuer, message)
-    assert permissions.holds(recipient, "@admin", "@shared")
+    assert permissions.holds(recipient, "@full", "@operations")
     active = issue()
     assert active["state"] == "active" and active["credential_id"] == pending["credential_id"]
     with prepared.release(recipient, issuer, message):
         _deliver(recipient, issuer, message)
     resident_conversation_stream.get_repository().set_input_state(recipient, MID, "completed")
-    assert not permissions.holds(recipient, "@admin", "@shared")
+    assert not permissions.holds(recipient, "@full", "@operations")
     from management_portal.permission_system.temporary import LoanRefused
     with pytest.raises(LoanRefused):
         issue()
@@ -273,8 +274,8 @@ def test_authenticated_user_prepares_stages_and_delivers_under_own_identity(deli
     permissions.users(owner, other)
     permissions.place(Fact("resident", recipient))
     for user in (owner, other):
-        permissions.grant(user, recipient, "@message")
-        permissions.grant(user, "@shared", "@admin")
+        permissions.grant(user, recipient, "@communicate")
+        permissions.grant(user, "@operations", "@full")
 
     def dispatch(_client, method, params=None, **kwargs):
         assert method == "domain.call"
@@ -287,24 +288,24 @@ def test_authenticated_user_prepares_stages_and_delivers_under_own_identity(deli
     monkeypatch.setattr(society_service, "get_society_service", lambda: client)
 
     arguments = {"resident_id": recipient, "message": _message()}
-    credential = {"principal_id": recipient, "message_id": MID, "a": "@admin", "resource_id": "@shared"}
+    credential = {"principal_id": recipient, "message_id": MID, "a": "@full", "resource_id": "@operations"}
     assert run("PrepareResidentInput", arguments, actor=owner, key="user-prepare").raise_for_error()["status"] == "prepared"
-    assert not permissions.holds(recipient, "@admin", "@shared")
+    assert not permissions.holds(recipient, "@full", "@operations")
     assert run("CreateTemporaryCredential", credential, actor=other, key="other-stage").status != "committed"
     pending = run("CreateTemporaryCredential", credential, actor=owner, key="user-stage").raise_for_error()
     assert pending["state"] == "pending"
     assert pending["issued_by"] == owner
-    assert not permissions.holds(recipient, "@admin", "@shared")
+    assert not permissions.holds(recipient, "@full", "@operations")
     assert run("DeliverMessage", arguments, actor=other, key="other-release").error["code"] == "instruction.conflict"
     released = run("DeliverMessage", arguments, actor=owner, key="user-release").raise_for_error()
     assert released["message_id"] == MID
-    assert permissions.holds(recipient, "@admin", "@shared")
+    assert permissions.holds(recipient, "@full", "@operations")
     repository = resident_conversation_stream.get_repository()
     accepted = repository.message(recipient, MID)
     assert accepted["author_id"] == owner
     assert accepted["origin"]["sender"] == {"kind": "user", "id": owner}
     repository.set_input_state(recipient, MID, "completed")
-    assert not permissions.holds(recipient, "@admin", "@shared")
+    assert not permissions.holds(recipient, "@full", "@operations")
 
     ordinary_id = "msg_43c96c8596b223bcf6c2a1ab58d08cc2"
     ordinary = {"resident_id": recipient, "message": _message("Ordinary input", ordinary_id)}

@@ -90,7 +90,7 @@ def test_context_isa_returns_the_shared_catalog_under_the_callers_permission(per
     assert [item['id'] for item in result.result['agents']] == ['team']
     assert [item['id'] for item in result.result['skills']] == ['notes']
 
-    permissions.grant('alice', '@shared', '@viewer', effect=DENY)
+    permissions.grant('alice', '@public', '@read', effect=DENY)
     denied = kernel.execute(InstructionCall(name, {}), caller)
     assert denied.error['code'] == 'instruction.not_found'
     assert not denied.result

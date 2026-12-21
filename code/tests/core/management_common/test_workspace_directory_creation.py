@@ -289,15 +289,15 @@ def test_workspace_permission_uses_owner_or_fixed_resource(monkeypatch, instruct
                       Fact("lineage", team, {"project": "Alpha"}),
                       Fact("resident", actor, {"lineage": team}))
     par = permissions.implementation
-    assert not permissions.holds(actor, "@admin", "@shared")
+    assert not permissions.holds(actor, "@manage", "@operations")
     owners = ["Alpha", team, actor, "Beta"]
     expected = [True, True, True, False]
     assert par.allows_calls(actor, instruction, [{"owner_id": x} for x in owners]) == expected
     assert list(par.permitted(actor, instruction, "owner_id", owners, batch=2)) == list(zip(owners, expected))
     assert not par.allows(actor, instruction, {})
     assert not par.allows(actor, instruction, {"owner_id": "  "})
-    permissions.deny(actor, "Alpha", "@contributor")
+    permissions.deny(actor, "Alpha", "@write")
     assert not par.allows(actor, instruction, {"owner_id": "Alpha"})
-    permissions.grant(actor, "@shared", "@admin")
+    permissions.grant(actor, "@operations", "@manage")
     assert par.allows(actor, instruction, {})
     assert not par.allows(actor, instruction, {"owner_id": "Alpha"})

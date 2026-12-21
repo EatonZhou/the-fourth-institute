@@ -49,7 +49,7 @@ def test_resident_default_runtime_reaches_execution_contracts(monkeypatch, subte
             explicit = prepared({**settings, 'model': 'gpt-6-astra', 'reasoning_effort': 'xhigh'})
             assert explicit['model'] == 'gpt-6-astra'
             assert explicit['effort'] == 'xhigh'
-            assert prepared({'inherit_session_runtime': True}) == {}
+            assert prepared({'inherit_session_runtime': True}) == {'sleep_tool': False}
     with subtests.test(contract='test_resident_session_state_uses_preloaded_provider_binding'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             monkeypatch.setattr(resident_backend, 'record_session_id', lambda _record: pytest.fail('preloaded binding must avoid a point lookup'))

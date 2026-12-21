@@ -166,20 +166,21 @@ def test_scheme_checks_each_batch_target_and_revocation(permissions):
     from management_portal.permission_system.facts import Fact
     first, second = "repo_f00000000001", "repo_f00000000002"
     permissions.place(Fact("repo", first), Fact("repo", second))
-    permissions.grant("reader", first, "@viewer")
+    permissions.grant("reader", first, "@read")
     context = InstructionContext("reader", "web")
     catalog = instruction_catalog(scope="tool")
     permission_system.authorize_instruction(catalog["ReadRepoFile"], {"repo_id": first}, context)
-    permissions.grant("reader", second, "@viewer")
+    permissions.grant("reader", second, "@read")
     permission_system.authorize_instruction(catalog["GetRepoAutomationStatus"], {"repo_ids": [first, second]}, context)
-    permissions.deny("reader", second, "@viewer")
-    permissions.deny("reader", first, "@contributor")
+    permissions.deny("reader", second, "@read")
+    permissions.deny("reader", first, "@write")
+    permissions.deny("reader", first, "@manage")
     for name, args in [("ListRepoCredentials", {"repo_id": first}), ("WriteRepoFile", {"repo_id": first}),
                        ("GetRepoAutomationStatus", {"repo_ids": [first, second]})]:
         with pytest.raises(InstructionError) as failure:
             permission_system.authorize_instruction(catalog[name], args, context)
         assert failure.value.code == ("instruction.forbidden" if catalog[name].mutates else "instruction.not_found")
-    permissions.deny("reader", first, "@viewer")
+    permissions.deny("reader", first, "@read")
     with pytest.raises(InstructionError):
         permission_system.authorize_instruction(catalog["ReadRepoFile"], {"repo_id": first}, context)
 

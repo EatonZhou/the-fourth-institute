@@ -3937,7 +3937,7 @@
         "discovery_group": "general",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。",
+        "description": "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。仅人工重开因低额度自动关闭的接单时，才对当前账号本轮低额度临时放行。",
         "mutates": true,
         "streaming": false
       },
@@ -4453,7 +4453,7 @@
         "discovery_group": "operations",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "保存自定义规则；信封 expected_version 比较版本。来源合并保留实例编辑与临时凭证。",
+        "description": "保存自定义规则；信封 expected_version 比较版本。所有规则修改保留实例编辑与临时凭证，无法保留时拒绝保存。",
         "mutates": true,
         "streaming": false
       },
@@ -5274,6 +5274,12 @@
             "type": "string",
             "required": true,
             "description": "要施加的模板"
+          },
+          {
+            "name": "template_version",
+            "type": "integer",
+            "required": false,
+            "description": "选择已保存的模板版本，未指定则按当前版本执行"
           },
           {
             "name": "target",
@@ -13442,7 +13448,7 @@
             "name": "diff",
             "type": "object",
             "required": false,
-            "description": "重新生成的差异：added、removed、lost_edits 各含 total 与 items（最多 diff_limit 项）；added/removed 每项含 effect、p、a、r、disabled，lost_edits 每项含 kind（added 人工新增、deleted 人工删除、disabled 人工停用）与 entry"
+            "description": "重新生成的差异：added、removed、lost_edits 各含 total 与 items（最多 diff_limit 项）；added/removed 每项含 effect、p、a、r、disabled，lost_edits 非空时阻止保存，列出无法恢复的表项和缺失节点"
           },
           {
             "name": "auth_diff",
@@ -13472,13 +13478,13 @@
             "name": "unrestored",
             "type": "array",
             "required": false,
-            "description": "带 source_digest 时：不能写回的实例中的编辑与临时凭证，每项带 missing"
+            "description": "不能写回的实例中的编辑与临时凭证，每项带 missing"
           },
           {
             "name": "deleted_again",
             "type": "array",
             "required": false,
-            "description": "带 source_digest 时：人删掉、因此没有加回的规则行"
+            "description": "人删掉、因此没有加回的规则行"
           },
           {
             "name": "valid",
@@ -15829,6 +15835,12 @@
             "type": "string",
             "required": true,
             "description": "要读取的模板"
+          },
+          {
+            "name": "version",
+            "type": "integer",
+            "required": false,
+            "description": "已保存的版本号，省略读取当前版本"
           }
         ],
         "result": [
@@ -15864,6 +15876,12 @@
             "type": "string",
             "required": true,
             "description": "要施加的模板"
+          },
+          {
+            "name": "template_version",
+            "type": "integer",
+            "required": false,
+            "description": "选择已保存的模板版本，未指定则按当前版本执行"
           },
           {
             "name": "target",
@@ -16024,6 +16042,12 @@
             "type": "string",
             "required": true,
             "description": "商店条目 store-<12hex>"
+          },
+          {
+            "name": "version",
+            "type": "integer",
+            "required": false,
+            "description": "读取已保存的发布版本"
           }
         ],
         "result": [
@@ -16053,6 +16077,12 @@
             "type": "string",
             "required": true,
             "description": "要修改的模板"
+          },
+          {
+            "name": "refresh_dependencies",
+            "type": "boolean",
+            "required": false,
+            "description": "为新版本重新选择各依赖的当前版本，默认保留已有绑定"
           },
           {
             "name": "template",
@@ -22925,7 +22955,7 @@
         "discovery_group": "general",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。",
+        "description": "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。仅人工重开因低额度自动关闭的接单时，才对当前账号本轮低额度临时放行。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -24026,7 +24056,7 @@
             "name": "preserve_files",
             "type": "boolean",
             "required": false,
-            "description": "显式保留文件，仅 Workspace 支持；默认 false。要求自身持有目录所有权、无 Resident 绑定、无依赖自身身份的其他目录产物及重叠占位。独立同址或嵌套资源及其绑定、归属保持；拒绝时不降级。成功仅撤销目标登记，旧目标地址失效，不删除目录、软链接或目标，不产生文件清理任务，也不自动回收讨论投影。"
+            "description": "默认 false。Repo 保留所有 checkout 和嵌套资源，仅撤销登记并忽略这些路径的自动发现，有保留产物时拒绝。Workspace 要求自身持有目录所有权、无 Resident 绑定、无依赖自身身份的其他目录产物及重叠占位。独立同址或嵌套资源及其绑定、归属保持；拒绝时不降级。成功仅撤销目标登记，旧目标地址失效，不删除目录、软链接或目标，不产生文件清理任务，也不自动回收讨论投影。"
           }
         ],
         "result": [
@@ -25197,7 +25227,7 @@
         "discovery_group": "operations",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "保存自定义规则；信封 expected_version 比较版本。来源合并保留实例编辑与临时凭证。",
+        "description": "保存自定义规则；信封 expected_version 比较版本。所有规则修改保留实例编辑与临时凭证，无法保留时拒绝保存。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -25245,7 +25275,7 @@
             "name": "diff",
             "type": "object",
             "required": false,
-            "description": "重新生成的差异：added、removed、lost_edits 各含 total 与 items（最多 diff_limit 项）；added/removed 每项含 effect、p、a、r、disabled，lost_edits 每项含 kind（added 人工新增、deleted 人工删除、disabled 人工停用）与 entry"
+            "description": "重新生成的差异：added、removed、lost_edits 各含 total 与 items（最多 diff_limit 项）；added/removed 每项含 effect、p、a、r、disabled，lost_edits 非空时阻止保存，列出无法恢复的表项和缺失节点"
           },
           {
             "name": "auth_diff",
@@ -25275,13 +25305,13 @@
             "name": "unrestored",
             "type": "array",
             "required": false,
-            "description": "带 source_digest 时：不能写回的实例中的编辑与临时凭证，每项带 missing"
+            "description": "不能写回的实例中的编辑与临时凭证，每项带 missing"
           },
           {
             "name": "deleted_again",
             "type": "array",
             "required": false,
-            "description": "带 source_digest 时：人删掉、因此没有加回的规则行"
+            "description": "人删掉、因此没有加回的规则行"
           },
           {
             "name": "valid",
@@ -26350,6 +26380,12 @@
             "type": "string",
             "required": true,
             "description": "要修改的模板"
+          },
+          {
+            "name": "refresh_dependencies",
+            "type": "boolean",
+            "required": false,
+            "description": "为新版本重新选择各依赖的当前版本，默认保留已有绑定"
           },
           {
             "name": "template",

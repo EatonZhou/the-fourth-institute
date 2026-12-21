@@ -18,6 +18,9 @@ from management_portal.society_service.domain_ports import resident_lineage_host
 
 def test_conversation_accounts_use_visible_residents_and_bulk_canonical_routes(monkeypatch):
     """会话账号仅取可见 Resident 并批量读取实际路由"""
+    # No subscription is available for the unbound project Resident.
+    from management_portal.execution.accounts import selection
+    monkeypatch.setattr(selection, "observations", lambda: [])
     records = [
         {"resident_id": "resident_000000000001", "backend": "codex", "backend_route_id": "one"},
         {"resident_id": "resident_000000000002", "backend": "codex", "backend_route_id": "one"},

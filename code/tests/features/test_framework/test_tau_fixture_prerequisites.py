@@ -70,7 +70,7 @@ def test_negative_access_fixture_uses_existing_protected_route(permissions, monk
     permissions.users("test-actor")
     monkeypatch.setattr(network, "read_settings", lambda: pytest.fail("private network read before denial"))
     status, error = post_browser_instruction("GetPortalNetworkSettings", {}, username="test-actor")
-    assert status == 403 and error["code"] == "instruction.forbidden"
+    assert status == 404 and error["code"] == "instruction.not_found"
 
 
 def test_runtime_open_intake_runs_with_stale_quota_gate(configured):
@@ -87,15 +87,15 @@ def test_runtime_open_intake_runs_with_stale_quota_gate(configured):
 def test_workspace_binding_does_not_grant_mutation_and_fixture_loans_are_exact(permissions, tmp_path):
     permissions.users('controller', 'test-actor')
     permissions.place(Fact('workspace', W), Fact('workspace', OTHER))
-    permissions.grant('controller', W, '@admin')
-    permissions.grant('controller', OTHER, '@admin')
+    permissions.grant('controller', W, '@full')
+    permissions.grant('controller', OTHER, '@full')
     recipient = lambda name, args, **kw: attempt(name, 'test-actor', args)
     issuer = lambda name, args, **kw: attempt(name, 'controller', args)
     assert not access.prepare_workspace_access(tmp_path, W, check=recipient)['ready']
     readiness = access.prepare_workspace_access(tmp_path, W, check=recipient, issue=issuer)
     assert readiness['ready']
     assert json.loads((tmp_path / 'workspace-permission-check.json').read_text()) == readiness
-    assert not permissions.holds('test-actor', '@admin', W)
+    assert not permissions.holds('test-actor', '@full', W)
     assert not permissions.holds('test-actor', 'UpdateWorkspaceFile', OTHER)
     assert permissions.holds('test-actor', 'UpdateWorkspaceFile', W)
     assert permissions.holds('test-actor', 'UnregisterResource', W)
@@ -117,7 +117,7 @@ def test_permission_denial_and_ambiguous_reply_keep_original_grant_request(permi
     with pytest.raises(PermissionError):
         access.prepare_workspace_access(tmp_path, W, check=recipient, issue=issuer)
     assert not permissions.holds('test-actor', 'UpdateWorkspaceFile', W)
-    permissions.grant('controller', W, '@admin')
+    permissions.grant('controller', W, '@full')
     keys = []
     def disconnected(name, args, **kw):
         keys.append(kw['key'])
@@ -133,7 +133,7 @@ def test_permission_denial_and_ambiguous_reply_keep_original_grant_request(permi
 def test_committed_permission_with_lost_reply_must_recover_receipt(permissions, tmp_path):
     permissions.users('controller', 'test-actor')
     permissions.place(Fact('workspace', W))
-    permissions.grant('controller', W, '@admin')
+    permissions.grant('controller', W, '@full')
     recipient = lambda name, args, **kw: attempt(name, 'test-actor', args)
     receipts, keys = {}, []
     def issuer(name, args, **kw):

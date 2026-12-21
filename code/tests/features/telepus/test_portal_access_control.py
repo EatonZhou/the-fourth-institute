@@ -457,6 +457,7 @@ def test_registered_project_residents_share_resource_read_access(
     permissions.users("engineer")
     permissions.place(Fact("project", "RobotWorker"), Fact("lineage", "lineage_0123456789ab", {"project": "RobotWorker"}),
                       *(Fact("resident", rid, {"lineage": "lineage_0123456789ab"}) for rid in identifiers))
+    permissions.grant("engineer", "RobotWorker", "@read")
     try:
         assert permission_system.readable_ids("GetResident", "resident_id", identifiers, actor="engineer") == set(identifiers)
     finally:

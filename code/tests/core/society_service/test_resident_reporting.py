@@ -227,10 +227,10 @@ def test_exact_temporary_ama_loan_does_not_require_router_access(team, monkeypat
     permissions = enable(monkeypatch)
     permissions.users("report-owner", "report-reader", category="intern")
     permissions.place(Fact("resident", facade), Fact("resident", router))
-    permissions.grant("report-owner", facade, "@admin")
+    permissions.grant("report-owner", facade, "@full")
     scheme, engine, _instance = permissions.implementation.current()
     temporary.issue(engine, scheme, issuer="report-owner", recipient="report-reader",
-                    a="@contributor", resource=facade, seconds=120)
+                    a="@write", resource=facade, seconds=120)
     before = run("GetResidentSettings", {"resident_id":facade}, actor="report-reader")
     assert before.status == "committed", before.error
     assert before.result["runtime_settings_access"] == "unavailable"
@@ -246,8 +246,9 @@ def test_exact_temporary_ama_loan_does_not_require_router_access(team, monkeypat
     assert reporting.effective(router)["configured"] is False
     facade_runtime = run("UpdateResidentSettings", {"resident_id": facade,
         "changes": {"allow_subagents": True}}, actor="report-reader")
-    assert facade_runtime.error["code"] == "instruction.invalid_arguments"
-    assert facade_runtime.error["details"]["runtime_settings_resident_id"] == router
+    # The temporary write loan does not confer settings management.
+    assert facade_runtime.error["code"] == "instruction.forbidden"
+    assert "runtime_settings_resident_id" not in facade_runtime.error["details"]
     denied = run("GetResidentSettings", {"resident_id":router}, actor="report-reader")
     assert denied.status != "committed"
 
@@ -264,13 +265,13 @@ def test_facade_reporting_and_router_runtime_use_independent_permissions(team, m
     permissions = enable(monkeypatch)
     permissions.users("report-viewer", "report-writer", "router-author", category="intern")
     permissions.place(Fact("resident", facade), Fact("resident", router))
-    permissions.grant("report-viewer", facade, "@viewer")
-    permissions.grant("report-writer", facade, "@contributor")
+    permissions.grant("report-viewer", facade, "@read")
+    permissions.grant("report-writer", facade, "@write")
     permissions.deny("report-viewer", router, "GetResidentSettings")
     permissions.deny("report-writer", router, "GetResidentSettings")
     permissions.deny("report-writer", router, "UpdateResidentSettings")
-    permissions.grant("router-author", facade, "@viewer")
-    permissions.grant("router-author", router, "@admin")
+    permissions.grant("router-author", facade, "@read")
+    permissions.grant("router-author", router, "@full")
 
     viewer_read = run("GetResidentSettings", {"resident_id": facade}, actor="report-viewer")
     assert viewer_read.status == "committed", viewer_read.error
@@ -282,6 +283,7 @@ def test_facade_reporting_and_router_runtime_use_independent_permissions(team, m
     assert viewer_write.error["code"] == "instruction.forbidden"
 
     runtime_changes = {"allow_subagents": True}
+    permissions.grant("report-writer", facade, "UpdateResidentSettings")
     redirect = run("UpdateResidentSettings", {"resident_id": facade, "changes": runtime_changes}, actor="report-writer")
     assert redirect.error["code"] == "instruction.invalid_arguments"
     assert redirect.error["details"]["runtime_settings_resident_id"] == router
