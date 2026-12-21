@@ -6,6 +6,7 @@
 from types import SimpleNamespace
 import pytest
 from management_portal import permission_system
+from management_portal.execution.providers import account_probes
 from management_portal.execution.accounts import setup as account_setup; from management_portal.execution import isa, service_rpc
 from management_portal.execution.client import ExecutionClient
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
@@ -13,6 +14,7 @@ from tests.support.permission_test_support import permissions, Fact
 
 ACTOR = 'resident_111111111111'
 OTHER = 'resident_222222222222'
+BACKEND = 'aibackend_0123456789ab'
 
 @pytest.fixture
 def probe(permissions, monkeypatch, tmp_path):
@@ -20,9 +22,8 @@ def probe(permissions, monkeypatch, tmp_path):
     # The fixture account belongs to an AI backend that everyone may use, as a site account does.
     from management_portal.execution.accounts import backends
     from management_portal.permission_system.facts import fact_from_record
-    backend='aibackend_0123456789ab'
-    permissions.place(fact_from_record({'resource_id':backend,'grantees':['*']},'aibackend'))
-    monkeypatch.setattr(backends,'account_backends',lambda ids,arguments=None:{account_id:{'aibackend':backend} for account_id in ids})
+    permissions.place(fact_from_record({'resource_id':BACKEND,'grantees':['*']},'aibackend'))
+    monkeypatch.setattr(backends,'account_backends',lambda ids,arguments=None:{account_id:{'aibackend':BACKEND} for account_id in ids})
     row={'account_id':'configured_fixture','provider':'claude','kind':'subscription_login',
          'enabled':True,'config':{},'route_id':'configured_fixture'}
     monkeypatch.setattr(account_setup,'account',lambda account_id: row if account_id==row['account_id'] else {**row,'account_id':account_id})
@@ -31,9 +32,10 @@ def probe(permissions, monkeypatch, tmp_path):
     monkeypatch.setattr(account_setup,'catalog',lambda row:{'default_model':'fixture-model'})
     monkeypatch.setattr(account_setup.provider_updates,'runtime_available',lambda provider:True)
     monkeypatch.setattr(account_setup.provider_updates,'STATE_ROOT',tmp_path)
-    definition=SimpleNamespace(check_permission_preset='',operations={'turn'},accepts_routes=True,validate_settings=lambda *a:None,
-        runtime_adapter=lambda:SimpleNamespace(defaults=lambda *a:{}))
     for provider in ('claude','codex','antigravity','kimi'):
+        definition=SimpleNamespace(account_probe=account_setup.account_probe(provider), operations={'turn'},
+            accepts_routes=True,validate_settings=lambda *a:None,
+            runtime_adapter=lambda:SimpleNamespace(defaults=lambda *a:{}))
         monkeypatch.setitem(account_setup.AGENT_PROVIDERS,provider,definition)
     from management_portal.execution.providers import service_units as portal_service_units
     from management_portal.execution.accounts import hosting as account_hosting; from management_portal.execution.providers.codex import api_accounts as codex_api_accounts
@@ -63,9 +65,9 @@ def probe(permissions, monkeypatch, tmp_path):
 @pytest.mark.parametrize(('provider','kind'),[
     ('claude','subscription_login'),('codex','subscription_login'),
     ('codex','api_profile'),('antigravity','subscription_login'),('kimi','service')])
-def test_resident_checks_configured_account_without_shared_admin(probe,permissions,provider,kind):
+def test_resident_checks_configured_account_without_backend_management(probe,permissions,provider,kind):
     probe.row.update(provider=provider,kind=kind)
-    assert not permissions.holds(ACTOR,'@admin','@shared')
+    assert not permissions.holds(ACTOR,'@manage',BACKEND)
     assert permission_system.allows(ACTOR,'ListProviderAccounts')
     assert permission_system.allows(ACTOR,'GetProviderAccountSetup',{'account_id':probe.row['account_id']})
     result=probe.call('CheckProviderAccount',account_id=probe.row['account_id'],model='fixture-model')
@@ -98,11 +100,11 @@ def test_probe_denial_revocation_and_current_configuration_are_preserved(probe,p
     monkeypatch.setattr(account_setup,'signature',lambda row:{'registration_version':2})
     stale=probe.call('GetProviderAccountCheck',account_id=probe.row['account_id'],execution_id=rid)
     assert stale.status=='committed' and not stale.result['check']['passed'] and not stale.result['check']['configuration_current']
-    permissions.deny(ACTOR,'@shared','CheckProviderAccount')
+    permissions.deny(ACTOR,BACKEND,'CheckProviderAccount')
     denied=probe.call('CheckProviderAccount',account_id=probe.row['account_id'],model='fixture-model')
     assert denied.status=='failed' and denied.error['details']['reason']=='denied'
     assert len(probe.requests)==1
-    permissions.deny(ACTOR,'@shared','GetProviderAccountCheck')
+    permissions.deny(ACTOR,BACKEND,'GetProviderAccountCheck')
     read=probe.call('GetProviderAccountCheck',account_id=probe.row['account_id'],execution_id=rid)
     assert read.status=='failed' and read.error['details']['reason']=='denied'
 
@@ -117,14 +119,14 @@ def test_unready_account_does_not_bootstrap_or_submit(probe,monkeypatch):
 @pytest.mark.parametrize('denied_configuration',[False,True])
 def test_service_bootstrap_requires_current_configuration_permission(probe,permissions,monkeypatch,denied_configuration):
     from management_portal.execution.providers import service_units as portal_service_units
-    monkeypatch.setattr(account_setup.sys,'platform','linux')
-    permissions.administrator(ACTOR)
+    monkeypatch.setattr(account_probes.sys,'platform','linux')
+    permissions.grant(ACTOR,BACKEND,'@manage')
     if denied_configuration:
-        permissions.deny(ACTOR,'@shared','UpdateProviderAccountConfiguration')
+        permissions.deny(ACTOR,BACKEND,'UpdateProviderAccountConfiguration')
     assert permission_system.allows(ACTOR,'UpdateProviderAccountConfiguration',
         {'account_id':probe.row['account_id']}) is not denied_configuration
     monkeypatch.setattr(portal_service_units,'start_claude_service',lambda:probe.maintenance.append('start'))
-    monkeypatch.setattr(account_setup,'_started_claude_catalog',lambda row:{'default_model':'fixture-model'})
+    monkeypatch.setattr(account_probes,'_started_claude_catalog',lambda row,catalog:{'default_model':'fixture-model'})
     result=probe.call('CheckProviderAccount',account_id=probe.row['account_id'],model='fixture-model')
     assert result.status=='committed',result
     assert probe.maintenance==([] if denied_configuration else ['start'])

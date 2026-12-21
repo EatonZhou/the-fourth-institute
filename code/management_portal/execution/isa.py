@@ -7,13 +7,14 @@ from __future__ import annotations
 from management_common.clock import utc_now
 
 from .accounts.busy import account_busy_counts
+from .providers.declarations import DECLARATIONS, account_runtime
 
 import copy
 import hashlib
 import json
 import math
 import re
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -317,14 +318,11 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
         raise
     except ValueError as exc:
         raise invalid(str(exc)) from exc
-    from .providers.codex import api_accounts as codex_api_accounts
-    # The edit form sends every field; only values that change reconfigure an app-server.
+    # Compare values because the edit form submits every field.
     changed = {name for name, value in stored.items() if current.get(name) != value}
     if changed & {"kind", "provider", "protocols"}:
         _check_api_users_keep_protocols(api_id, {**current, **stored})
-    reconfigures = secret is not None or bool(changed & codex_api_accounts.CONFIGURED_FIELDS)
-    if reconfigures:
-        _refuse_busy_codex_api_accounts(api_id)
+    affected = _api_runtime_changes(api_id, changed, secret is not None)
     try:
         from .providers.model_api.api_accounts import ensure_routes
         with _api_route_transaction():
@@ -339,8 +337,7 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
         raise invalid(str(exc)) from exc
     if updated is None:
         raise not_found(f"模型接口不存在：{api_id}")
-    if reconfigures:
-        codex_api_accounts.refresh(codex_api_accounts.api_accounts(api_id))
+    _refresh_api_accounts(api_id, affected)
     item, version = updated
     return {"api": _public_api(item, version), "version": version, "accounts": accounts}
 
@@ -524,7 +521,6 @@ def probe_model_api(inv: Invocation) -> dict[str, Any]:
 
 def _registration_public(row, actor, *, login_states=None, can_update=None):
     from .accounts.login import get_login_state, observed_login_state
-    from .accounts.hosting import account_home, codex_socket_path
     from management_portal import permission_system
     if login_states is not None:
         login_state = observed_login_state(row, states=login_states)
@@ -536,12 +532,11 @@ def _registration_public(row, actor, *, login_states=None, can_update=None):
                 raise
             login_state = "unavailable"
     result = {**row, "login_state": login_state}
-    if (row["kind"] == "subscription_login" or row["provider"] == "codex") and (
+    runtime = account_runtime(row["provider"])
+    if runtime.has_home(row) and (
             can_update if can_update is not None else permission_system.allows(
                 actor, "UpdateProviderAccount", {"account_id": row["account_id"]})):
-        result["home_path"] = str(account_home(row["provider"], row["account_id"]))
-        if row["provider"] == "codex":
-            result["socket_path"] = str(codex_socket_path(row["account_id"]))
+        result.update(runtime.host_fields(row))
     return result
 
 
@@ -626,7 +621,7 @@ def register_provider_account(inv):
             raise InstructionError("instruction.forbidden", "为模型 API 增加执行路线需要对它所属的 AI 接入有管理权限")
         _check_api_protocol(data["provider"], api_id)
         if secret is not None:
-            _refuse_busy_codex_api_accounts(api_id)
+            affected = _api_runtime_changes(api_id, set(), True)
             model_api_store.update_api(api_id, {}, inv.caller, secret=secret)
     row = (store.create_registration(data, inv.caller, require_existing=True)
            if inv.argument("reuse_existing") is True else store.create_registration(data, inv.caller))
@@ -634,36 +629,71 @@ def register_provider_account(inv):
         raise InstructionError("instruction.conflict", "执行账号已经登记")
     from .accounts import backends
     backends.account_registered(row, inv.caller, use_scope)
-    from .providers.updates import runtime_available
-    if row["kind"] == "subscription_login":
-        host.ensure_account_home(row["provider"], row["account_id"])
-        if row["provider"] == "codex" and row["enabled"] and runtime_available("codex"):
-            host.start_codex_instance(row["account_id"])
-    elif row["provider"] == "codex":
-        from .providers.codex import api_accounts as codex_api_accounts
-        host.ensure_account_home("codex", row["account_id"])
-        if row["enabled"] and runtime_available("codex"):
-            codex_api_accounts.prepare(row)
-            host.start_codex_instance(row["account_id"])
-    if row["kind"] == "api_profile" and secret is not None:
-        from .providers.codex import api_accounts as codex_api_accounts
-        codex_api_accounts.refresh([other for other in codex_api_accounts.api_accounts(row["config"]["api_id"])
-                                    if other["account_id"] != row["account_id"]])
+    runtime = account_runtime(row["provider"])
+    if runtime.has_home(row):
+        with _runtime_step("home", account_id=row["account_id"]):
+            host.ensure_account_home(row["provider"], row["account_id"])
+    _apply_account_change(runtime.change(None, row), None, row)
+    if secret is not None:
+        _refresh_api_accounts(api_id, affected, exclude=row["account_id"])
     return {"registration": _registration_public(row, inv.caller)}
 
 
-def _refuse_busy_codex_api_accounts(api_id):
-    """Changing what a Codex API account authenticates with restarts its app-server.
+@contextmanager
+def _runtime_step(stage, *, account_id=None, api_id=None):
+    """A failed host operation must not masquerade as a rejected storage write."""
+    try:
+        yield
+    except InstructionError as error:
+        if stage != "remove":
+            error.commit_state = "committed"
+        raise
+    except Exception:
+        deleting = stage == "remove"
+        message = ("账号运行环境清理失败，登记已保留，请重试删除。" if deleting else
+                   "配置已保存，账号运行环境更新失败，请检查服务状态后重新测试。")
+        raise InstructionError("instruction.owner_unavailable", message, retryable=deleting,
+                               commit_state="not_committed" if deleting else "committed",
+                               details={"reason": "account.runtime_failed", "stage": stage,
+                                        **({"api_id": api_id} if api_id else {"account_id": account_id})}) from None
 
-    Bound sessions continue on the restarted app-server, as after a runtime
-    update; queued or running executions would be cut off.
-    """
-    from .providers.codex.api_accounts import busy_accounts
-    busy = sorted(busy_accounts(api_id))
-    if busy:
-        raise InstructionError("instruction.conflict",
-                               "使用该模型 API 的 Codex 账号正在执行任务：" + "、".join(busy) + "；请等任务结束后再保存。",
-                               details={"reason": "account.running", "account_ids": busy})
+
+def _apply_account_change(change, previous, current):
+    if change.release:
+        with _runtime_step("release", account_id=previous["account_id"]):
+            change.release(previous)
+    if change.prepare:
+        with _runtime_step("prepare", account_id=current["account_id"]):
+            change.prepare(current)
+
+
+def _api_runtime_changes(api_id, fields, secret_changed):
+    """Check running work before writing. Bound sessions survive a restart."""
+    from .accounts import busy
+    affected = {name: definition.account_runtime for name, definition in DECLARATIONS.items()
+                if definition.account_runtime.affected_by_api(fields, secret_changed)}
+    if affected:
+        running = sorted(row["account_id"] for row in _api_users(api_id)
+                         if row["provider"] in affected and row["enabled"]
+                         and busy.account_busy_counts(row)["execution_count"])
+        if running:
+            raise InstructionError("instruction.conflict",
+                                   "使用该模型 API 的账号正在执行任务：" + "、".join(running) + "；请等任务结束后再保存。",
+                                   details={"reason": "account.running", "account_ids": running})
+    return affected
+
+
+def _refresh_api_accounts(api_id, affected, *, exclude=None):
+    if not affected:
+        return
+    # The write may have provisioned new routes. Read the committed membership.
+    rows = _api_users(api_id)
+    for provider, runtime in affected.items():
+        selected = [row for row in rows if row["provider"] == provider and row["account_id"] != exclude
+                    and row["enabled"]]
+        if selected:
+            with _runtime_step("refresh", api_id=api_id):
+                runtime.refresh(selected)
 
 
 def _registration_expected_version(inv, object_id, *, minimum):
@@ -675,10 +705,10 @@ def _registration_expected_version(inv, object_id, *, minimum):
 
 def update_provider_account_registration(inv):
     from .accounts import registrations as store
-    from .accounts import hosting as host
     account_id = inv.argument("account_id")
     previous = _registered_account(account_id)
-    config = (inv.argument("changes") or {}).get("config", previous["config"])
+    changes = dict(inv.argument("changes") or {})
+    config = changes.get("config", previous["config"])
     if not isinstance(config, dict):
         raise invalid("config 必须是对象")
     changed_directory = previous["kind"] == "subscription_login" and config.get("account_dir") != previous["config"]["account_dir"]
@@ -690,43 +720,31 @@ def update_provider_account_registration(inv):
             raise invalid(str(exc)) from None
         if not directory.is_dir():
             raise invalid("账号目录不存在")
-        if any(account_busy_counts(previous).values()):
-            raise InstructionError("instruction.conflict", "账号仍有绑定会话或排队、运行中的执行")
         from .accounts.login import login_store
         login = login_store().get(account_id)
         if login and login.get("state") in {"starting", "awaiting_user"}:
             raise InstructionError("instruction.conflict", "账号正在登录")
-    api_id = (inv.argument("changes") or {}).get("config", {}).get("api_id")
+    api_id = config.get("api_id")
     changed_api = previous["kind"] == "api_profile" and bool(api_id) and api_id != previous["config"].get("api_id")
     if changed_api:
         if model_api_store.api_version(api_id) is None:
             raise not_found("请先登记 config.api_id 对应的模型 API")
         _check_api_protocol(previous["provider"], api_id)
-        if previous["provider"] == "codex" and any(account_busy_counts(previous).values()):
-            raise InstructionError("instruction.conflict", "账号仍有绑定会话或排队、运行中的执行",
-                                   details={"reason": "account.busy", **account_busy_counts(previous)})
-    row = store.update_registration(account_id, dict(inv.argument("changes") or {}),
-                                    _registration_expected_version(inv, account_id, minimum=1), inv.caller)
-    if changed_directory:
-        if previous["provider"] == "codex":
-            host.stop_codex_instance(account_id)
-        elif previous["provider"] == "kimi":
-            from management_portal.execution.providers.kimi_account_runtime import remove_account
-            remove_account(previous)
-    # Disabled accounts drain through Scheduler admission; existing turns retain
-    # their Provider process until explicit deletion or service maintenance.
-    if row["provider"] == "codex" and row["kind"] == "api_profile":
-        from .providers.codex import api_accounts as codex_api_accounts
-        if changed_api:
-            codex_api_accounts.refresh([row])
-        elif not previous["enabled"] and row["enabled"]:
-            from .providers.updates import runtime_available
-            if runtime_available("codex"):
-                codex_api_accounts.prepare(row)
-                host.start_codex_instance(account_id)
-    elif row["provider"] == "codex" and (changed_directory or not previous["enabled"]) and row["enabled"]:
-        host.start_codex_instance(account_id)
+    runtime = account_runtime(previous["provider"])
+    plan = runtime.change(previous, {**previous, **changes}, directory_changed=changed_directory, api_changed=changed_api)
+    if changed_directory or plan.requires_idle:
+        _require_idle(previous)
+    expected = _registration_expected_version(inv, account_id, minimum=1)
+    row = store.update_registration(account_id, changes, previous["version"] if expected is None else expected, inv.caller)
+    _apply_account_change(plan, previous, row)
     return {"registration": _registration_public(row, inv.caller)}
+
+
+def _require_idle(row):
+    busy = account_busy_counts(row)
+    if any(busy.values()):
+        raise InstructionError("instruction.conflict", "账号仍有绑定会话或排队、运行中的执行",
+                               details={"reason": "account.busy", **busy})
 
 
 def get_provider_account_deletion_plan(inv):
@@ -750,23 +768,14 @@ def delete_provider_account(inv):
     if inv.argument("registration_version") is not None and inv.argument("registration_version") != row["version"]:
         raise InstructionError("instruction.conflict", "账号登记已更改，请重新查看删除计划")
     recovery.cancel_unclaimed_account_checks(row["account_id"], actor=inv.caller)
-    busy = account_busy_counts(row)
-    if any(busy.values()):
-        raise InstructionError("instruction.conflict", "账号仍有绑定会话或排队、运行中的执行",
-                               details={"reason": "account.busy", **busy})
+    _require_idle(row)
     from .accounts.busy import configured_residents
     if configured_residents(row):
         raise InstructionError("instruction.conflict", "仍有 Resident 配置使用这个账号，请刷新删除计划")
-    if row["provider"] == "codex":
-        host.remove_codex_instance(row["account_id"])
-    if row["provider"] == "kimi":
-        from management_portal.execution.providers.kimi_account_runtime import remove_account
-        remove_account(row)
-    if row["provider"] == "antigravity":
-        from management_portal.execution.providers.service_units import antigravity_account_service
-        antigravity_account_service(row["account_id"], action="remove")
-    delete_login_data(row["account_id"])
-    host.remove_account_runtime(row["provider"], row["account_id"])
+    with _runtime_step("remove", account_id=row["account_id"]):
+        account_runtime(row["provider"]).remove(row)
+        delete_login_data(row["account_id"])
+        host.remove_account_runtime(row["provider"], row["account_id"])
     store.delete_registration(row["account_id"])
     from .accounts import backends
     backends.account_deleted(row)
@@ -825,7 +834,7 @@ def list_provider_accounts(inv: Invocation) -> dict[str, Any]:
     present = {item.get("account_id") or item.get("id") for item in accounts}
     accounts.extend({"account_id": key, "provider": row["provider"]} for key, row in by_id.items() if key not in present)
     from management_portal import permission_system
-    gated_ids = [row["account_id"] for row in rows if row["kind"] == "subscription_login" or row["provider"] == "codex"]
+    gated_ids = [row["account_id"] for row in rows if account_runtime(row["provider"]).has_home(row)]
     can_update = dict(zip(gated_ids, permission_system.allows_calls(
         inv.caller, "UpdateProviderAccount", [{"account_id": identifier} for identifier in gated_ids]
     ), strict=True))
@@ -1140,8 +1149,9 @@ def version_of(inv: Invocation, object_id: str) -> Any:
     return model_api_store.api_version(object_id)
 
 
-def _account_check_scope(inv: Invocation):
-    if inv.declaration.name not in {"CheckProviderAccount", "DeleteProviderAccount"}:
+def _account_scope(inv: Invocation):
+    if inv.declaration.name not in {"CheckProviderAccount", "DeleteProviderAccount", "RegisterProviderAccount",
+                                    "UpdateProviderAccountRegistration"}:
         return nullcontext()
     from .accounts.registrations import database
     db = database().database
@@ -1152,7 +1162,7 @@ def _account_check_scope(inv: Invocation):
 
 def binding() -> OwnerBinding:
     return OwnerBinding(owner="execution", handlers=HANDLERS, streams={}, version_of=version_of,
-                        execution_scope=_account_check_scope, recover_projections=recover_projections)
+                        execution_scope=_account_scope, recover_projections=recover_projections)
 
 
 def build_kernel() -> InstructionKernel:

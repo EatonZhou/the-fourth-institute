@@ -10,6 +10,7 @@ import sys
 
 import pytest
 
+from management_portal.execution.providers import account_probes
 from management_portal.execution.accounts import setup as setup, registrations as registrations
 from management_portal.execution.providers import updates as updates
 from management_portal.hatg.contracts import InstructionError
@@ -201,12 +202,12 @@ def test_check_uses_normal_execution_owner(monkeypatch, tmp_path, provider):
     if provider == "claude":
         from management_portal.execution.providers import service_units as portal_service_units
         monkeypatch.setattr(portal_service_units, "start_claude_service", lambda: None)
-        monkeypatch.setattr(setup, "_started_claude_catalog", lambda _: {"models": ["model"]})
+        monkeypatch.setattr(account_probes, "_started_claude_catalog", lambda row, catalog: {"models": ["model"]})
     monkeypatch.setattr(setup, "account", lambda _: account)
     monkeypatch.setattr(setup, "signature", lambda _: {"registration_version": 1})
     monkeypatch.setattr(updates, "STATE_ROOT", tmp_path)
     monkeypatch.setattr(updates, "runtime_available", lambda _: True)
-    monkeypatch.setattr(setup, "AGENT_PROVIDERS", {provider: SimpleNamespace(validate_settings=lambda *args: None, check_permission_preset="",
+    monkeypatch.setattr(setup, "AGENT_PROVIDERS", {provider: SimpleNamespace(validate_settings=lambda *args: None,
         runtime_adapter=lambda: SimpleNamespace(defaults=lambda *args: {"permission_preset": "full-access"}))})
     monkeypatch.setattr(resident_configuration, "validate_api_settings", lambda *args: None)
     requests = []
@@ -252,7 +253,7 @@ def test_failed_codex_service_reports_recovery_without_submitting(monkeypatch, s
     monkeypatch.setattr(updates, "runtime_available", lambda _: True)
     start = Mock(side_effect=OSError("private service detail") if stage == "start" else None)
     monkeypatch.setattr(account_hosting, "start_codex_instance", start)
-    monkeypatch.setattr(setup, "_started_codex_catalog", Mock(side_effect=CodexAppServerUnavailable("private socket path")))
+    monkeypatch.setattr(account_probes, "_started_codex_catalog", Mock(side_effect=CodexAppServerUnavailable("private socket path")))
     client = Mock()
     monkeypatch.setattr(setup, "ExecutionClient", client)
     with pytest.raises(InstructionError) as error:

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from management_portal.execution.providers import account_probes
 from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable
 from management_portal.execution.accounts import setup as account_setup
 
@@ -22,26 +23,26 @@ class AccountSetupReadinessTests(unittest.TestCase):
         info = {"models": ["model"], "default_model": "model"}
         with patch.object(account_setup, "catalog", side_effect=[
             CodexAppServerUnavailable("socket not listening"), info
-        ]) as catalog, patch.object(account_setup.time, "sleep") as sleep:
-            self.assertEqual(account_setup._started_codex_catalog({"account_id": "test"}), info)
+        ]) as catalog, patch.object(account_probes.time, "sleep") as sleep:
+            self.assertEqual(account_probes._started_codex_catalog({"account_id": "test"}, account_setup.catalog), info)
         self.assertEqual(catalog.call_count, 2)
         sleep.assert_called_once()
 
     def test_unavailable_service_remains_an_error_after_deadline(self):
         """就绪期限耗尽后仍报告服务不可用，不继续重试。"""
         with patch.object(account_setup, "catalog", side_effect=CodexAppServerUnavailable("down")), \
-                patch.object(account_setup.time, "monotonic", side_effect=[0, 30]), \
-                patch.object(account_setup.time, "sleep") as sleep:
+                patch.object(account_probes.time, "monotonic", side_effect=[0, 30]), \
+                patch.object(account_probes.time, "sleep") as sleep:
             with self.assertRaises(CodexAppServerUnavailable):
-                account_setup._started_codex_catalog({"account_id": "test"})
+                account_probes._started_codex_catalog({"account_id": "test"}, account_setup.catalog)
         sleep.assert_not_called()
 
     def test_invalid_catalog_is_not_retried(self):
         """模型目录内容无效时直接失败，不按启动延迟重试。"""
         with patch.object(account_setup, "catalog", side_effect=ValueError("invalid model")), \
-                patch.object(account_setup.time, "sleep") as sleep:
+                patch.object(account_probes.time, "sleep") as sleep:
             with self.assertRaisesRegex(ValueError, "invalid model"):
-                account_setup._started_codex_catalog({"account_id": "test"})
+                account_probes._started_codex_catalog({"account_id": "test"}, account_setup.catalog)
         sleep.assert_not_called()
 
 
@@ -107,7 +108,7 @@ def test_empty_route_service_check_keeps_explicit_account_selection(tmp_path, mo
     monkeypatch.setattr(portal_service_units, 'start_kimi_service', lambda **kw: None)
     monkeypatch.setattr(account_setup, 'catalog', lambda _: {'default_model': 'kimi-k2.6'})
     monkeypatch.setattr(account_setup, 'signature', lambda _: {})
-    definition = SimpleNamespace(check_permission_preset='', validate_settings=lambda *a: None, operations={'turn'}, accepts_routes=True,
+    definition = SimpleNamespace(account_probe=account_setup.account_probe('kimi'), validate_settings=lambda *a: None, operations={'turn'}, accepts_routes=True,
         runtime_adapter=lambda: SimpleNamespace(defaults=lambda *a: {}))
     monkeypatch.setitem(account_setup.AGENT_PROVIDERS, 'kimi', definition)
     monkeypatch.setattr(account_registrations, 'registrations', lambda _: [row])
@@ -120,3 +121,23 @@ def test_empty_route_service_check_keeps_explicit_account_selection(tmp_path, mo
     inv = SimpleNamespace(caller='alice', argument=lambda n: 'kimi_default' if n == 'account_id' else None)
     account_setup.check(inv)
     assert selected[0].account_id == 'kimi_default'
+
+
+def test_preparation_does_not_start_a_refreshed_instance_twice(monkeypatch):
+    """刷新配置已重启服务时只等就绪，不再启动一次。"""
+    from management_portal.execution.accounts import hosting
+    from management_portal.execution.providers.codex import api_accounts
+
+    row = {"kind": "api_profile", "account_id": "example"}
+    starts = []
+    monkeypatch.setattr(hosting, "start_codex_instance", starts.append)
+
+    def refresh(rows):
+        assert rows == [row]
+        hosting.start_codex_instance(row["account_id"])
+        return [row["account_id"]]
+
+    monkeypatch.setattr(api_accounts, "refresh", refresh)
+    monkeypatch.setattr(account_probes, "_started_codex_catalog", lambda row, catalog: catalog(row))
+    assert account_probes.prepare_codex(row, lambda _: {"default_model": "test"}) == {"default_model": "test"}
+    assert starts == ["example"]

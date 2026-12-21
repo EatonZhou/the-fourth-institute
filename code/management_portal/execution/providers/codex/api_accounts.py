@@ -89,18 +89,6 @@ def prepare(row: dict[str, Any]) -> bool:
     return _write_config(row["account_id"], entry) or changed
 
 
-def busy_accounts(api_id: str) -> dict[str, dict[str, int]]:
-    """Enabled API accounts of ``api_id`` whose running work a restart would cut off."""
-    from ...accounts.busy import account_busy_counts
-    busy = {}
-    for row in api_accounts(api_id):
-        if row["enabled"]:
-            counts = account_busy_counts(row)
-            if counts["execution_count"]:
-                busy[row["account_id"]] = counts
-    return busy
-
-
 def refresh(rows: list[dict[str, Any]]) -> list[str]:
     """Rewrite the homes of ``rows`` and restart the app-servers whose configuration changed."""
     from ...accounts.hosting import start_codex_instance, stop_codex_instance

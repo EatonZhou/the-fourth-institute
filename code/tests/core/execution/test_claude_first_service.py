@@ -17,6 +17,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_common.portal import paths as portal_paths
+from management_portal.execution.providers import account_probes
 from management_portal.execution.accounts import setup as setup; from management_portal.execution.providers import updates as updates
 from management_portal.hatg.contracts import InstructionError
 from management_portal.execution.providers import service_units as units, unit_control
@@ -108,7 +109,7 @@ def check(monkeypatch, control):
     monkeypatch.setattr(setup, "signature", lambda _: {"registration_version": 1})
     monkeypatch.setattr(updates, "runtime_available", lambda _: True)
     monkeypatch.setattr(setup, "catalog", lambda _: {"default_model": "sonnet"})
-    definition = Mock()
+    definition = Mock(account_probe=setup.account_probe("claude"))
     definition.operations = {"turn"}
     definition.runtime_adapter.return_value.defaults.return_value = {}
     monkeypatch.setitem(setup.AGENT_PROVIDERS, "claude", definition)
@@ -154,7 +155,7 @@ def test_check_never_queues_on_wrong_socket_protocol(control, check, monkeypatch
     monkeypatch.setattr(ClaudeCodeClient, "health", lambda client: seen.append(client.socket_path) or
                         {"backend": "kimi", "protocol_version": 1})
     ticks = iter([0, 31, 32, 33])
-    monkeypatch.setattr(setup, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=time.sleep))
+    monkeypatch.setattr(account_probes, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=time.sleep))
     with pytest.raises(InstructionError) as error:
         setup.check(inv)
     assert error.value.details["reason"] == "account.service_not_ready"
@@ -200,8 +201,8 @@ def test_real_socket_is_awaited_before_durable_submit(control, check, monkeypatc
 
 def test_missing_socket_times_out_without_execution(control, check, monkeypatch):
     inv, execution = check
-    original = setup._started_claude_catalog
-    monkeypatch.setattr(setup, "_started_claude_catalog", lambda row: original(row, timeout=0.02))
+    original = account_probes._started_claude_catalog
+    monkeypatch.setattr(account_probes, "_started_claude_catalog", lambda row, catalog: original(row, catalog, timeout=0.02))
     with pytest.raises(InstructionError) as error:
         setup.check(inv)
     assert error.value.details["reason"] == "account.service_not_ready"

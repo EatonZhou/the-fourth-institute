@@ -597,3 +597,101 @@ def test_reenable_starts_registered_codex_instance(tmp_path, monkeypatch):
                                                                       expected_version_for=lambda account_id: 1))
     assert result["registration"]["enabled"]
     assert started == ["codex_one"]
+
+
+def test_declared_account_runtime_owns_transitions_and_retryable_cleanup(monkeypatch, tmp_path):
+    """新增常驻进程只注入声明。写入失败不动进程，清理失败可重试。"""
+    from management_portal.execution import isa
+    from management_portal.execution.accounts import backends, busy, hosting, login, registrations
+    from management_portal.execution.providers.account_runtime import AccountChange, AccountRuntime
+    from management_portal.execution.providers.declarations import DECLARATIONS, PROVIDER_KINDS, ProviderDeclaration
+
+    events = []
+
+    class FixtureRuntime(AccountRuntime):
+        fail_remove = True
+        fail_prepare = False
+
+        def change(self, previous, current, *, directory_changed=False, api_changed=False):
+            activate = current["enabled"] and (not previous or not previous["enabled"] or directory_changed)
+            return AccountChange(requires_idle=directory_changed,
+                                 release=self.stop if directory_changed else None,
+                                 prepare=self.start if activate else None)
+
+        def start(self, row):
+            events.append(("start", row["config"]["account_dir"]))
+            if self.fail_prepare:
+                raise OSError("private diagnostic")
+
+        def stop(self, row):
+            events.append(("stop", row["config"]["account_dir"]))
+
+        def remove(self, row):
+            events.append(("remove", row["account_id"]))
+            if self.fail_remove:
+                raise RuntimeError("private diagnostic")
+
+    runtime = FixtureRuntime()
+    definition = ProviderDeclaration("fixture", "Test", frozenset(), (),
+                                     account_kinds=("subscription_login",), account_runtime=runtime)
+    monkeypatch.setitem(DECLARATIONS, "fixture", definition)
+    monkeypatch.setitem(PROVIDER_KINDS, "fixture", definition.account_kinds)
+    counts = dict(execution_count=0, session_count=0)
+    monkeypatch.setattr(isa, "account_busy_counts", lambda row: counts)
+    monkeypatch.setattr(isa, "_registration_public", lambda row, actor: row)
+    monkeypatch.setattr(isa, "_host_registration_allowed", lambda actor: True)
+    monkeypatch.setattr(backends, "account_registered", lambda *args: None)
+    monkeypatch.setattr(backends, "account_deleted", lambda row: None)
+    monkeypatch.setattr(busy, "configured_residents", lambda row: [])
+    monkeypatch.setattr(login, "login_store", lambda: {})
+    monkeypatch.setattr(login, "delete_login_data", lambda key: events.append(("login", key)))
+    monkeypatch.setattr(hosting, "remove_account_runtime", lambda provider, key: events.append(("files", key)))
+    recovery = SimpleNamespace(cancel_unclaimed_account_checks=lambda *args, **kw: None)
+    monkeypatch.setattr(isa, "_SERVER", SimpleNamespace(scheduler=SimpleNamespace(recovery=recovery)))
+    key = "test_account"
+    old = str(tmp_path / "old")
+    new = str(tmp_path / "new")
+    Path(new).mkdir()
+
+    def call(handler, version=None, **kwargs):
+        args = dict(kwargs, account_id=key)
+        return handler(SimpleNamespace(caller="alice", argument=args.get, expected_version_for=lambda _: version))
+
+    call(isa.register_provider_account, provider="fixture", kind="subscription_login", config={"account_dir": old})
+    assert events == [("start", old)]
+    events.clear()
+    update = isa.update_provider_account_registration
+    call(update, changes={"enabled": False})
+    assert events == []
+    call(update, changes={"enabled": True})
+    assert events == [("start", old)]
+    events.clear()
+    move = {"config": {"account_dir": new}}
+    counts["session_count"] = 1
+    for operation in (lambda: call(update, changes=move), lambda: call(isa.delete_provider_account)):
+        with pytest.raises(InstructionError) as error:
+            operation()
+        assert error.value.details["reason"] == "account.busy"
+    counts["session_count"] = 0
+    with pytest.raises(InstructionError) as stale:
+        call(update, version=1, changes=move)
+    assert stale.value.code == "instruction.version_conflict"
+    assert events == [] and registrations.registration(key)["config"]["account_dir"] == old
+    call(update, changes=move)
+    assert events == [("stop", old), ("start", new)]
+    events.clear()
+    call(update, changes={"enabled": False})
+    runtime.fail_prepare = True
+    with pytest.raises(InstructionError) as failure:
+        call(update, changes={"enabled": True})
+    assert failure.value.commit_state == "committed" and failure.value.details["stage"] == "prepare"
+    assert registrations.registration(key)["enabled"] and events == [("start", new)]
+    events.clear()
+    with pytest.raises(InstructionError) as failure:
+        call(isa.delete_provider_account)
+    assert failure.value.retryable and "private diagnostic" not in str(failure.value)
+    assert events == [("remove", key)] and registrations.registration(key)
+    runtime.fail_remove = False
+    call(isa.delete_provider_account)
+    assert events == [("remove", key), ("remove", key), ("login", key), ("files", key)]
+    assert registrations.registration(key) is None and Path(old).is_dir() and Path(new).is_dir()

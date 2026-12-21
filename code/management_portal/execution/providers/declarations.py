@@ -6,6 +6,8 @@ from typing import Any, Callable
 
 from .codex.route_media import route_takes_images as codex_route_takes_images
 
+from .account_probes import AccountProbe, claude_verification_required, prepare_claude, prepare_codex, prepare_kimi
+from .account_runtime import AccountRuntime, AntigravityRuntime, CodexRuntime, KimiRuntime, NO_ACCOUNT_PROCESS
 from .account_declarations import AccountOperation, LoginProfile
 
 from ..harness.capability_names import ACTIVE_TURN_INPUT, NATIVE_IMAGE_INPUT, AUTO_COMPACT_THRESHOLD, CONTEXT_USAGE_EVENTS, ERROR_CONTINUATION, INPUT_IMAGE_DETAIL, NATIVE_MCP, NATIVE_TOOL_EVENTS, PORTAL_TOOLS, SUBAGENT_EVENTS, SUBAGENT_STOP, SUBAGENTS, TURN_REASONING_EFFORT
@@ -135,16 +137,14 @@ class ProviderDeclaration:
     session_controls_entry: str = ""
     session_controls_executable: bool = False
     previous_session_settings: dict[str, Any] = field(default_factory=dict)
-    # The account check discovers the model during the check instead of
-    # naming one, and runs with ``check_permission_preset``.
-    check_discovers_model: bool = False
-    check_permission_preset: str = ""
+    account_probe: AccountProbe = AccountProbe()
     scoped_lifecycle_operations: frozenset[str] = frozenset()
     compact_requires_session: bool = False
     fork_accepts_context: bool = False
     resident_tool_instructions: str = ""
     paid_session_credits: bool = False
 
+    account_runtime: AccountRuntime = NO_ACCOUNT_PROCESS
     account_kinds: tuple[str, ...] = ()
     account_config_fields: tuple[str, ...] = ()
     request_receipt_methods: tuple[str, ...] = ()
@@ -240,6 +240,7 @@ DEFAULT_DECLARATIONS = {
     p.provider: p for p in (
         ProviderDeclaration("antigravity", "Google Antigravity", frozenset({"create", "turn", "compact", "release"}),
                       ("model", "permissions", "collaboration_mode"), 'management_portal.execution.providers.antigravity_accounts',
+                      account_runtime=AntigravityRuntime(),
                       account_kinds=('subscription_login',),
                       active_turn_input=True, media=True,
                       account_adapter="AntigravityAccounts", session_model_default=True,
@@ -266,7 +267,7 @@ DEFAULT_DECLARATIONS = {
                       ),
                       scoped_lifecycle_operations=frozenset({"create", "turn"}),
                       previous_session_settings={"runtime_settings": ("model", "permissions"), "active_turn_input": False},
-                      check_discovers_model=True, check_permission_preset="portal-tools-only",
+                      account_probe=AccountProbe(discovers_model=True, permission_preset="portal-tools-only"),
                       system_instructions_place="ACP session 的 systemPrompt.append，恢复时完整替换",
                       credential_globs=(".gemini*",),
                       session_environment_via_tool=True,
@@ -277,6 +278,8 @@ DEFAULT_DECLARATIONS = {
                       canonical_history_import="validated_codex_history",
                       display_only_segment_hook="management_portal.execution.providers.codex.history.is_display_only_reasoning",
                       display_only_segment_types=("model",),
+                      account_runtime=CodexRuntime(),
+                      account_probe=AccountProbe(observed_subscription_catalog=True, prepare=prepare_codex),
                       account_kinds=('subscription_login', 'api_profile'),
                       # App-server owns the running turn and its native processes.
                       # Interrupting a follower's handover can abandon those processes.
@@ -309,6 +312,8 @@ DEFAULT_DECLARATIONS = {
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP})),
         ProviderDeclaration("claude", "Claude Code", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort", "permissions"), 'management_portal.execution.providers.claude_provider_catalog', adapter='management_portal.execution.providers.claude.backend.ClaudeBackend', account_adapter="ClaudeAccounts", options_adapter="ClaudeOptions", session_commands=("checkpoints", "rewind"), resume_without_session=True,
+                      account_runtime=NO_ACCOUNT_PROCESS,
+                      account_probe=AccountProbe(prepare=prepare_claude, verification_required=claude_verification_required),
                       account_kinds=('subscription_login', 'api_profile'), account_config_fields=("models", "default_model"),
                       initial_instructions_transport="system_instructions", system_context_every_turn=True, media=True, local_file_read=True,
                       # The CLI takes a user message that arrives during a turn after the
@@ -333,6 +338,8 @@ DEFAULT_DECLARATIONS = {
                       self_started_usage="management_portal.execution.unattributed_usage.record_self_started_claude_usage"),
         ProviderDeclaration("kimi", "Kimi Code", frozenset({"create", "turn", "fork", "compact", "release"}),
                       ("model", "permissions"), media=True, local_file_read=True, adapter='management_portal.execution.providers.kimi.backend.KimiBackend', native_questions=True, account_adapter="KimiAccounts", options_adapter="KimiOptions", previous_session_settings={"native_questions": False}, api_protocol="openai_chat",
+                      account_runtime=KimiRuntime(),
+                      account_probe=AccountProbe(observed_subscription_catalog=True, prepare=prepare_kimi),
                       account_kinds=('subscription_login', 'service', 'api_profile'),
                       # Kimi Code steers a prompt queued during a turn into the running one.
                       implicit_account_route=True,
@@ -356,6 +363,7 @@ DEFAULT_DECLARATIONS = {
                       session_controls_entry="kimi_runtime_current", runtime_updater="KimiRuntime"),
         ProviderDeclaration("dsh", "DeepSeek Harness", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort"), 'management_portal.execution.providers.dsh_provider_catalog', "deepseek", previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="DshOptions", fork_accepts_context=True,
+                      account_runtime=NO_ACCOUNT_PROCESS,
                       account_kinds=('api_profile',),
                       adapter='management_portal.execution.providers.dsh.dsh_backend.DshBackend', runtime_package="management_portal/dsh_runtime", resume_without_session=True,
                       # The agent takes steering at the running turn's next step (bridge ``turn/steer``).
@@ -371,6 +379,8 @@ DEFAULT_DECLARATIONS = {
                       system_instructions_place="每轮完整替换运行时系统提示", session_commands=("goal",), session_controls_entry="dsh_runtime_current", runtime_updater="DshRuntime"),
         ProviderDeclaration("opencode", "OpenCode", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort"), 'management_portal.execution.providers.opencode_provider_catalog', "zen_free", api_protocol="openai_chat",
+                      account_runtime=NO_ACCOUNT_PROCESS,
+                      account_probe=AccountProbe(turn_timeout_seconds=90),
                       account_kinds=('service', 'api_profile'),
                       previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="OpenCodeOptions", fork_accepts_context=True,
                       adapter='management_portal.execution.providers.opencode_backend.OpenCodeBackend', session_commands=("diff", "revert", "unrevert"), resume_without_session=True,
@@ -399,6 +409,22 @@ PROVIDER_KINDS = {
     **{name: definition.account_kinds for name, definition in DECLARATIONS.items()},
     "provider_api": ("api_profile",),
 }
+
+
+DIRECT_API_PROBE = AccountProbe(direct=True)
+
+
+def account_probe(provider: str | None) -> AccountProbe:
+    if provider == "provider_api":
+        return DIRECT_API_PROBE
+    definition = DECLARATIONS.get(provider)
+    return definition.account_probe if definition else AccountProbe()
+
+
+def account_runtime(provider: str) -> AccountRuntime:
+    if provider == "provider_api":
+        return NO_ACCOUNT_PROCESS
+    return DECLARATIONS[provider].account_runtime
 
 
 def provider_name(value: object) -> str:

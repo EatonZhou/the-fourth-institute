@@ -104,12 +104,11 @@ def create_registration(data, actor, *, require_existing=False):
         except (OSError, ValueError):
             raise invalid("复用登录必须指定现有的主机规范绝对目录") from None
     data = new_registration(data)
-    if not data.get("route_id") and data.get("provider") != "provider_api" and not (
-            data.get("provider") == "kimi" and data.get("kind") == "service"):
-        data["route_id"] = str(data.get("account_id") or "").removeprefix("codex_") if data.get("provider") == "codex" else data.get("account_id", "")
-    _validate(data)
     from ..providers.declarations import DECLARATIONS
-    definition = DECLARATIONS.get(data["provider"])
+    definition = DECLARATIONS.get(data.get("provider"))
+    if not data.get("route_id") and definition and data.get("account_id") and data.get("kind"):
+        data["route_id"] = definition.account_runtime.default_route(data)
+    _validate(data)
     if data["kind"] == "subscription_login" and definition and not definition.supports_platform():
         raise invalid(definition.subscription_platform_error)
     created = None

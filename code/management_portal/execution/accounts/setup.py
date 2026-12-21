@@ -5,11 +5,8 @@ owners. A check is an ordinary durable Execution, never a second model client.
 """
 from __future__ import annotations
 
-import time
 import logging
-import subprocess
 import json
-import sys
 
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
@@ -18,8 +15,10 @@ from .accounts import default_execution_accounts
 from ..client import ExecutionClient
 from ..contracts import ExecutionRequest, SessionOptions
 from ..providers.catalog import AGENT_PROVIDERS
+from ..providers.declarations import account_probe
+from ..providers.account_probes import direct_api_options
 from ..activity_redaction import redact_sensitive_mapping
-from ..providers.failures import failure_code, failure_message, is_egress_block_failure, is_network_failure, is_usage_limit_failure
+from ..providers.failures import failure_code, is_egress_block_failure, is_network_failure, is_usage_limit_failure
 from ..scheduler.rows import ACCOUNT_CHECK_DEADLINE_CODE
 from management_portal.execution.providers.provider_transport_diagnostics import sanitize_transport_observation
 
@@ -34,12 +33,12 @@ def account(account_id):
 
 
 def route(row):
-    return row["config"]["api_id"] if row["provider"] == "provider_api" else row["route_id"]
+    return row["config"]["api_id"] if account_probe(row["provider"]).direct else row["route_id"]
 
 
 def catalog(row):
     return default_execution_accounts().runtime_catalog(
-        route(row) if row["provider"] == "provider_api" else row["account_id"], backend=row["provider"])
+        route(row) if account_probe(row["provider"]).direct else row["account_id"], backend=row["provider"])
 
 
 def signature(row):
@@ -82,7 +81,7 @@ def get_setup(inv):
               "operations": sorted(definition.operations) if definition else [],
               "models": [], "default_model": "", "catalog_error": ""}
     try:
-        if row["kind"] == "subscription_login" and row["provider"] in {"codex", "kimi"}:
+        if row["kind"] == "subscription_login" and account_probe(row["provider"]).observed_subscription_catalog:
             info = observed_account_catalog(row["account_id"]) if runtime_ready else {}
             if not info.get("models"):
                 result["catalog_error"] = "尚无模型目录观察。"
@@ -97,47 +96,6 @@ def get_setup(inv):
     return {"setup": result}
 
 
-def _started_codex_catalog(row, *, timeout=30.0):
-    """Wait for the socket after service start, without retrying model execution."""
-    from management_portal.execution.providers.codex_app_server_client import client_for_socket
-    from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable
-    from .hosting import codex_socket_path
-
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            if row.get("kind") == "api_profile":
-                # Its catalog is local data; ask the app-server so the turn finds it listening.
-                client_for_socket(codex_socket_path(row["account_id"])).request("account/read", {}, timeout=10.0)
-            return catalog(row)
-        except CodexAppServerUnavailable:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise
-            time.sleep(min(0.1, remaining))
-
-
-def _started_claude_catalog(row, *, timeout=30.0):
-    from management_portal.execution.providers.claude_code_client import ClaudeCodeUnavailable, shared_client
-
-    # A reusable SDK says nothing about the new instance's listening daemon.
-    client = shared_client(row["route_id"])
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            health = client.health()
-            if health.get("backend") != "claude":
-                raise ClaudeCodeUnavailable("Unexpected Claude daemon backend")
-            # health's default profile may not be registered on a fresh site.
-            # Validate this account's catalog; the durable check tests its login.
-            return catalog(row)
-        except ClaudeCodeUnavailable:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise
-            time.sleep(min(0.1, remaining))
-
-
 def check(inv):
     row = account(inv.argument("account_id"))
     if not row["enabled"]:
@@ -147,109 +105,33 @@ def check(inv):
     from management_portal import permission_system
     can_configure = permission_system.allows(inv.caller, "UpdateProviderAccountConfiguration",
                                              {"account_id": row["account_id"]})
-    if not can_configure:
-        # Ordinary use never starts services or refreshes native configuration.
-        # Model discovery below still uses the selected account's normal catalog.
-        info = None
-    elif row["provider"] == "codex":
-        from . import hosting as account_hosting
-        if row["kind"] == "api_profile":
-            # The home may predate the runtime or the Model API's current key;
-            # an app-server whose configuration changes is restarted.
-            from ..providers.codex.api_accounts import refresh
-            refresh([row])
-        # Registration may precede runtime preparation. Starting an already
-        # running instance is idempotent and preserves its existing login.
-        from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable
-        try:
-            account_hosting.start_codex_instance(row["account_id"])
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-            logger.warning("Codex service start failed for %s (%s)", row["account_id"], type(exc).__name__)
-            raise InstructionError("instruction.owner_unavailable",
-                "Codex 本地后台启动失败。登录授权仍然保留；请重试“测试并完成”，若仍失败请检查该账号的后台服务日志。",
-                details={"reason": "account.service_start_failed"}, retryable=True) from None
-        try:
-            # Process startup does not prove that the listening socket is ready.
-            info = _started_codex_catalog(row)
-        except CodexAppServerUnavailable:
-            raise InstructionError("instruction.owner_unavailable",
-                "Codex 本地后台未能在规定时间内就绪。登录授权仍然保留；请重试“测试并完成”，若仍失败请检查该账号的后台服务日志。",
-                details={"reason": "account.service_not_ready"}, retryable=True) from None
-    elif row["provider"] == "claude" and (sys.platform.startswith("linux") or sys.platform in {"win32", "darwin"}):
-        from management_portal.execution.providers.service_units import start_claude_service
-        from management_portal.execution.providers.claude_code_client import ClaudeCodeUnavailable
-        try:
-            start_claude_service()
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-            logger.warning("Claude service start failed for %s (%s)", row["account_id"], type(exc).__name__)
-            raise InstructionError("instruction.owner_unavailable",
-                "Claude 本地后台启动失败。登录授权仍然保留；请重试“测试并完成”，若仍失败请检查本站后台服务日志。",
-                details={"reason": "account.service_start_failed"}, retryable=True) from None
-        try:
-            info = _started_claude_catalog(row)
-        except ClaudeCodeUnavailable:
-            raise InstructionError("instruction.owner_unavailable",
-                "Claude 本地后台未能在规定时间内就绪。登录授权仍然保留；请重试“测试并完成”，若仍失败请检查本站后台服务日志。",
-                details={"reason": "account.service_not_ready"}, retryable=True) from None
-    elif row["provider"] == "kimi" and row["kind"] == "service":
-        from management_portal.execution.providers.kimi_code_server import provider_profile_id, service_configured
-        if not service_configured():
-            raise InstructionError("instruction.conflict",
-                f"Kimi 服务账号使用本站登记的 Kimi 模型 API（{provider_profile_id() or '站点设置 deployment.kimi.provider_profile 未配置'}）运行共享服务，本站还没有这个模型 API。"
-                "请改用“订阅登录”接入 Kimi 会员账号，或用“模型 API 账号”填写 Kimi API Key。",
-                details={"reason": "account.service_unconfigured"})
-        from management_portal.execution.providers.service_units import start_kimi_service
-        from management_portal.execution.providers.kimi_code_client import KimiCodeClient, KimiCodeUnavailable
-        def wait_ready():
-            deadline = time.monotonic() + 45
-            while True:
-                try:
-                    KimiCodeClient()._request("GET", "/sessions", timeout=2)
-                    return
-                except KimiCodeUnavailable:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("Kimi shared service did not become ready")
-                    time.sleep(.1)
-        try:
-            start_kimi_service(wait_ready=wait_ready)
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-            logger.warning("Kimi shared service start failed (%s)", type(exc).__name__)
-            raise InstructionError("instruction.owner_unavailable",
-                "本站的 Kimi Code 共享服务未能就绪。请检查本站后台服务后重试；现有账号登记与授权保持不变。",
-                details={"reason": "account.service_not_ready"}, retryable=True) from None
-        info = None
-    else:
-        info = None
-    antigravity = row["provider"] == "antigravity"
+    probe = account_probe(row["provider"])
+    # Ordinary account use cannot start services or refresh native configuration.
+    info = probe.prepare(row, catalog) if can_configure and probe.prepare else None
     model = inv.argument("model") or ""
-    if not antigravity:
+    if not probe.discovers_model:
         model = model or (info if info is not None else catalog(row)).get("default_model", "")
         if not model:
             raise invalid("请选择模型")
-    # ACP discovers and checks the model during the admitted execution. A new
-    # registration may not have a catalog snapshot before its first test.
-    if row["provider"] == "provider_api":
+    options = {"model": model, "allow_subagents": False}
+    if probe.direct:
         from ..resident.configuration import validate_api_settings
         validate_api_settings(route(row), {"model": model}, {})
-    elif not antigravity:
+        options.update(direct_api_options(route(row)))
+    elif not probe.discovers_model:
         AGENT_PROVIDERS[row["provider"]].validate_settings(route(row), model)
     # A scratch cwd prevents the test from encountering the operator's project
     # instructions. It is retained while the durable execution is in flight.
     cwd = provider_updates.STATE_ROOT / "account-checks" / row["account_id"]
     cwd.mkdir(parents=True, exist_ok=True)
-    direct = row["provider"] == "provider_api"
-    options = {"model": model, "allow_subagents": False}
-    if row['provider'] == 'opencode':
-        options['turn_timeout_seconds'] = 90
-    if direct:
-        from management_portal.execution.providers.ai_provider_registry import shared_ai_provider_registry
-        if shared_ai_provider_registry.get(route(row))["kind"] == "typesafe_system_one":
-            options["parameters"] = {"questions": {"greeting": {"type": "noul", "instructions": "Does the message request a greeting?"}}}
+    direct = probe.direct
+    if probe.turn_timeout_seconds is not None:
+        options["turn_timeout_seconds"] = probe.turn_timeout_seconds
     if not direct:
         definition = AGENT_PROVIDERS[row["provider"]]
         settings = definition.runtime_adapter().defaults(definition, {"model": model})
-        if definition.check_permission_preset:
-            settings["permission_preset"] = definition.check_permission_preset
+        if probe.permission_preset:
+            settings["permission_preset"] = probe.permission_preset
         options.update(is_owner=True, runtime_settings={**settings, "model": model, "allow_subagents": False})
         if not route(row):
             # The shared service has an empty native route. Its registration
@@ -294,25 +176,13 @@ _CHECK_FAILURES = {
 }
 
 
-def _claude_verification_required(result):
-    # A failed turn can surface a generic error and preserve the provider's
-    # explanation only in error_details.diagnostic.
-    diagnostic = (result.get("error_details") or {}).get("diagnostic")
-    for value in (failure_message(result), diagnostic):
-        if not isinstance(value, str):
-            continue
-        message = value.casefold().replace("’", "'")
-        if "your account can't receive replies from claude" in message and "anthropic verification portal" in message:
-            return True
-    return False
-
-
 def _check_failure(snapshot, row):
     """Project existing execution evidence, never expose provider bodies or credentials."""
     result = snapshot.get("result") or {}
     transport = sanitize_transport_observation((result.get("error_details") or {}).get("provider_transport")) or {}
     http_status = (transport.get("response") or {}).get("http_status")
     kind = transport.get("error_kind")
+    verification_required = account_probe(row.get("provider")).verification_required
     code = failure_code(result)
     status = snapshot.get("status")
     if code == ACCOUNT_CHECK_DEADLINE_CODE:
@@ -321,7 +191,7 @@ def _check_failure(snapshot, row):
         reason = "cancelled"
     elif status == "completed" and not (result.get("error") or result.get("error_code")) and result.get("status") != "failed":
         reason = "empty_reply"
-    elif row.get("provider") == "claude" and _claude_verification_required(result):
+    elif verification_required and verification_required(result):
         reason = "verification_required"
     elif is_usage_limit_failure(result):
         reason = "quota"
@@ -397,7 +267,7 @@ def _check_result(account_id, execution_id, actor):
     failed = bool(result.get("error") or result.get("error_code")) or result.get("status") in {"failed", "cancelled"}
     passed = status == "completed" and has_reply and not failed and current and row["enabled"]
     model = checked.get("model", "")
-    if row["provider"] == "antigravity" and not model:
+    if account_probe(row["provider"]).discovers_model and not model:
         observed = output.get("model") if has_reply else None
         model = observed.strip() if isinstance(observed, str) else ""
         passed = passed and bool(model)
