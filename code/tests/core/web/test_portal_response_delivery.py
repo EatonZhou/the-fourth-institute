@@ -98,7 +98,7 @@ def test_a_static_file_outside_the_public_list_is_revalidated_not_cached_by_heur
 
 
 def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, isolated_portal_case, monkeypatch):
-    """静态资源支持 gzip 和 ETag 重新验证，只有 Release 内容摘要匹配的资源长期缓存"""
+    """静态资源支持 gzip 和 ETag 重新验证，仅内容摘要匹配的资源长期缓存，Dev 限浏览器复用"""
     with subtests.test(contract='test_static_assets_support_gzip_and_etag_revalidation'), isolated_portal_case() as case_path:
         server = ThreadingHTTPServer(('127.0.0.1', 0), _QuietHandler)
         thread = Thread(target=server.serve_forever, daemon=True)
@@ -130,11 +130,10 @@ def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, is
                     digest = 'sha256-' + hashlib.sha256(expected).hexdigest()
                     for version in ('', 'previous-build', http_instance.build_id(), digest):
                         versioned_url = f'{url}?portal_v={quote(str(version), safe="")}'
-                        expected_cache = (
-                            'public, max-age=31536000, immutable'
-                            if deployment == 'release' and version == digest
-                            else 'public, max-age=0, must-revalidate'
-                        )
+                        expected_cache = 'public, max-age=0, must-revalidate'
+                        if version == digest:
+                            scope = 'private' if deployment == 'dev' else 'public'
+                            expected_cache = f'{scope}, max-age=31536000, immutable'
                         versioned = urllib.request.Request(versioned_url, headers={'Accept-Encoding': 'gzip'})
                         with urllib.request.urlopen(versioned) as response:
                             assert response.headers['Cache-Control'] == expected_cache

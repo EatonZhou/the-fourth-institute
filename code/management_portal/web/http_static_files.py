@@ -28,7 +28,6 @@ ROOT = frontend_assets.ROOT
 
 
 _STATIC_CACHE_CONTROL = "public, max-age=0, must-revalidate"
-_STATIC_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 _STATIC_PAYLOAD_CACHE_LIMIT = 512
 _STATIC_PAYLOAD_CACHE: dict[tuple, tuple[bytes, str, str]] = {}
 _PENDING_PAYLOADS: dict[tuple, Future] = {}
@@ -274,20 +273,6 @@ def _document_plan(key: tuple, publication=None) -> tuple[dict, bytes]:
     return assets, tags + translation_tags
 
 
-def _static_cache_control(handler: SimpleHTTPRequestHandler, version: str) -> str:
-    requested = str(
-        (parse_qs(urlparse(handler.path).query).get("portal_v") or [""])[0]
-    ).strip()
-    # Only a digest of the bytes in this response is an immutable identity.
-    if (
-        http_instance.deployment() == "release"
-        and requested
-        and requested == version
-    ):
-        return _STATIC_IMMUTABLE_CACHE_CONTROL
-    return _STATIC_CACHE_CONTROL
-
-
 def _cached_static_payload(
     path: Path,
     *,
@@ -393,14 +378,19 @@ def _serve_static_bytes(handler, path, content_type, data, version):
         and http_responses._accepts_gzip(handler)
     )
     requested = (parse_qs(urlparse(handler.path).query).get("portal_v") or [""])[0]
-    if requested.startswith("sha256-") and requested != version:
+    pinned = requested.startswith("sha256-")
+    if pinned and requested != version:
         return http_responses._serve_payload(
             handler, 409, b"Static asset version changed; reload the document",
             "text/plain", cache_control="no-store",
         )
     variant = "-gzip" if gzip_variant else ""
     etag = f'"{version}{variant}"'
-    cache_control = _static_cache_control(handler, version)
+    cache_control = _STATIC_CACHE_CONTROL
+    if pinned:
+        # New documents select new URLs on edit. Keep Dev bytes out of shared caches.
+        scope = "public" if http_instance.deployment() == "release" else "private"
+        cache_control = f"{scope}, max-age=31536000, immutable"
     if if_none_match_matches(handler.headers.get("If-None-Match", ""), etag):
         handler.send_response(304)
         handler.send_header("Cache-Control", cache_control)

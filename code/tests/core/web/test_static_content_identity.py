@@ -4,10 +4,8 @@
 :design: decision_f25266e5a0e7
 :importance: P1
 """
-from dataclasses import replace
-
-from management_common.runtime_configuration import configuration
-from tests.support.runtime_configuration_support import configure_runtime
+from tests.support.instance_test_support import selected_instance
+from tests.support.runtime_configuration_support import configure_runtime, configured_runtime
 import gzip
 import hashlib
 import os
@@ -64,13 +62,15 @@ def test_static_only_update_and_old_document_recovery(tmp_path, monkeypatch):
         legacy = serve(url)
         assert legacy.status == 200
         assert legacy.response_headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
-    manifest = configuration().manifest
-    deployments = {**manifest.deployments, 'dev': manifest.deployments.get('dev', {})}
-    configure_runtime(
-        instance=replace(manifest, document={**manifest.document, 'deployments': deployments}),
-        web_deployment='dev',
-    )
-    assert serve(new_url).response_headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
+    with selected_instance(tmp_path / 'paired', dev=True) as instance, configured_runtime(
+        instance=instance, web_deployment='dev',
+    ):
+        assert serve(new_url).response_headers['Cache-Control'] == 'private, max-age=31536000, immutable'
+        asset.write_bytes(b'const edited = true;')
+        edited_url = unescape(static._version_static_asset_urls(html).decode().split('"')[1])
+        assert edited_url != new_url
+        assert serve(new_url, current.response_headers['ETag']).status == 409
+        assert serve(edited_url).wfile.getvalue() == asset.read_bytes()
 
 
 def test_versioning_cannot_read_outside_static_root(tmp_path, monkeypatch):
@@ -171,7 +171,16 @@ def test_native_static_versioning_matches_http_routes(tmp_path, monkeypatch):
             thread.join(timeout=2)
 
 
-def test_browser_finishes_document_across_static_publication(tmp_path, monkeypatch):
+def test_browser_finishes_document_across_static_publication(tmp_path, monkeypatch, subtests):
+    with selected_instance(tmp_path / 'paired', dev=True) as instance:
+        for deployment in ('dev', 'release'):
+            with subtests.test(deployment=deployment), configured_runtime(instance=instance, web_deployment=deployment):
+                root = tmp_path / deployment
+                root.mkdir()
+                _check_browser_publication(root, monkeypatch)
+
+
+def _check_browser_publication(tmp_path, monkeypatch):
     """HTML is issued, scripts change, then Chromium fetches its dependencies."""
     import json
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -181,7 +190,6 @@ def test_browser_finishes_document_across_static_publication(tmp_path, monkeypat
     from management_portal.web.page_bootstrap import inject_page_bootstrap
 
     monkeypatch.setattr(static, 'ROOT', tmp_path)
-    configure_runtime(web_deployment='release')
     assets = tmp_path / 'static'
     assets.mkdir()
     (assets / 'portal_theme.js').write_text('window.PortalI18n = {message: value => value};')
@@ -242,7 +250,8 @@ def test_browser_finishes_document_across_static_publication(tmp_path, monkeypat
         assert documents == ['/workspace?case=ready'] * 3 + ['/workspace?case=limit'] * 3
         warm = [i for i, (_, path, _) in enumerate(responses) if path == '/workspace?case=ready'][-1]
         limit = next(i for i, (_, path, _) in enumerate(responses) if path == '/workspace?case=limit')
-        assert not any(path.startswith('/static/') for _, path, _ in responses[warm + 1:limit])
+        rechecks = [path for _, path, _ in responses[warm + 1:limit] if path.startswith('/static/')]
+        assert not rechecks, rechecks
         assert all(method == 'GET' for method, _, _ in responses)
         rejected = [url for _, url, status in responses if status == 409]
         assert len(rejected) == 4
