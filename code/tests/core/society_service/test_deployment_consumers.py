@@ -127,6 +127,6 @@ def test_uninstalled_switch_configuration_preserves_local_settings(configure, mo
 
 def test_backup_guide_follows_current_site_configuration(configure):
     configure(backup={'restore_guide_resource_id': 'information_777777777777'})
-    assert backup.restore_guide()['url'] == '/resource/knowledge?item=information_777777777777'
+    assert backup.restore_guide()['url'] == '/r/information_777777777777'
     configure()
     assert backup.restore_guide()['url'] == ''

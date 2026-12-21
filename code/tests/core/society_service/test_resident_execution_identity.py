@@ -157,6 +157,8 @@ def test_missing_operating_account_keeps_one_preparation(resident_record, monkey
     work.write(resident_record, job)
     record = {**resident_record, "backend_route_id": "", "intake_open": True, "family": {"role": role}}
     monkeypatch.setattr(backend, "session_record", lambda _: {})
+    from management_portal.execution.accounts import selection
+    monkeypatch.setattr(selection, "observations", lambda: [])
     assert availability_reason(record, operating_role=True)[0] == "account_unconfigured"
     for _ in range(2):
         assert domain._prepare_resident_continuation(record) is None

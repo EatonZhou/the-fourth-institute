@@ -61,7 +61,7 @@ def test_binding_validates_old_owner_uniqueness_and_account_existence(contacts):
 def test_notification_recipients_use_live_inherited_admin_and_active_users(contacts, permissions):
     """通知收件人是自己的表项在当前祖先链上放行 UpdateLineage 的用户，排除停用用户和 Resident
 
-    分类节点上的表项代表该分类的每位 User：管理员和一般用户都是收件人；实习用户只因自己的表项成为收件人。
+    从项目继承写权限，停用用户与撤销授权的用户不再接收通知。
     """
     from management_portal import permission_system
     lineage = 'lineage_aaaaaaaaaaaa'
@@ -69,8 +69,11 @@ def test_notification_recipients_use_live_inherited_admin_and_active_users(conta
     permissions.place(Fact('project', P), Fact('lineage', lineage, {'project': P}))
     permissions.administrator('alice')
     permissions.users('bob', category='intern')
-    entry = permissions.grant('bob', P, '@admin')
-    permissions.grant(R, lineage, '@admin')
+    permissions.users('carol')
+    permissions.grant('alice', P, '@write')
+    permissions.grant('carol', P, '@write')
+    entry = permissions.grant('bob', P, '@write')
+    permissions.grant(R, lineage, '@write')
     recipients = lambda: permission_system.users_permitted('UpdateLineage', 'lineage_id', lineage)  # noqa: E731
     assert recipients() == ['alice', 'bob', 'carol']
     contacts.users[1]['status'] = 'disabled'
