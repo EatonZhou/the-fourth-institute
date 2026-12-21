@@ -6,6 +6,8 @@ import hashlib
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
+from management_common.canonical_json import canonical_json_digest
+from management_common.inflight import InFlightRequests
 from management_common.text_values import stripped_text
 from management_portal.resources import resource_identity_backend
 from management_portal.features.repo.workspace_ai import default_commit_provider, _generate_commit_message, _normalize_generated_commit
@@ -18,6 +20,7 @@ from management_portal.resources.git.state import _branch_name, _push_remote_nam
 
 MAX_COMMIT_CONTEXT_BYTES = 160 * 1024
 MAX_UNTRACKED_SAMPLE_BYTES = 24 * 1024
+_COMMIT_REQUESTS = InFlightRequests()
 
 
 def _looks_sensitive_path(value: object) -> bool:
@@ -198,6 +201,18 @@ def auto_commit_repo(
         checkout,
         status,
     )
+    # Match the actual checkout and captured changes, not just the Repo ID.
+    # The write lock and final change check still belong to the committing call.
+    key = (actor, provider_id, repo_id, str(checkout), branch, tuple(remotes), push_enabled,
+           canonical_json_digest(context), id(message_generator))
+    return _COMMIT_REQUESTS.run(
+        key, lambda: _commit_snapshot(context, actor, provider_id, message_generator,
+                                      branch, remotes, push_enabled)
+    )
+
+
+def _commit_snapshot(context, actor, provider_id, message_generator, branch, remotes, push_enabled):
+    repo_id = context["repo_id"]
     generated_raw = (
         message_generator(context)
         if message_generator is not None

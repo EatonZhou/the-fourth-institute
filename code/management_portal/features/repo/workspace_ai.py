@@ -179,6 +179,45 @@ def _parse_generated_commit(content: str) -> dict[str, Any]:
     raise CommitMessageGenerationError("无法解析 Kimi 返回的 commit 信息。")
 
 
+def _prompt_bytes(text: str) -> int:
+    return len(canonical_json(text).encode()) - 2  # Exclude JSON string quotes.
+
+
+def _evidence_excerpt(text: str, budget: int) -> str:
+    if _prompt_bytes(text) <= budget:
+        return text
+    # Retain both the start of the material and closing lines such as diff totals.
+    low, high = 0, min(len(text), budget)
+    result = ""
+    while low <= high:
+        keep = (low + high) // 2
+        tail = min(keep // 4, 800)
+        excerpt = text[:keep - tail] + "\n…\n" + text[len(text) - tail:]
+        if _prompt_bytes(excerpt) <= budget:
+            result = excerpt
+            low = keep + 1
+        else:
+            high = keep - 1
+    return result
+
+
+def _fit_evidence(headers: list[str], sections: list[str], window: int, error_type) -> str:
+    # Leave half of the normal chat window for the Resident system prompt,
+    # presets and reply. Model API estimates three serialized bytes per token.
+    budget = min(window, 32768) // 2 * 3
+    remaining = budget - len(canonical_json("".join(headers)).encode())
+    if remaining < len(sections) * _prompt_bytes("\n…\n"):
+        raise error_type("仓库元数据已超过模型输入预算。")
+    # Short sections leave their unused space to longer ones.
+    order = sorted(range(len(sections)), key=lambda i: _prompt_bytes(sections[i]))
+    excerpts = list(sections)
+    for count, index in enumerate(order):
+        share = remaining // (len(sections) - count)
+        excerpts[index] = _evidence_excerpt(sections[index], share)
+        remaining -= _prompt_bytes(excerpts[index])
+    return "".join(header + text for header, text in zip(headers, excerpts, strict=True))
+
+
 def _generate_commit_message(
     context: dict[str, Any],
     *,
@@ -194,25 +233,20 @@ def _generate_commit_message(
         "reason 用一到三句话说明为什么需要这些改动以及它解决了什么问题；"
         "不要提及 AI、提示词或模型。"
     )
-    user_prompt = (
+    header = (
         f"Repo: {context['repo_name']} ({context['repo_id']})\n"
         f"Branch: {context['branch']}\n"
-        f"Changed files: {context['change_count']}\n\n"
-        f"Git status:\n{context['status'] or '(none)'}\n\n"
-        f"Diff stat:\n{context['diff_stat'] or '(not available)'}\n\n"
-        f"Diff:\n{context['diff'] or '(content not available)'}"
+        f"Changed files: {context['change_count']}\n\nGit status:\n"
+    )
+    user_prompt = _fit_evidence(
+        [header, "\n\nDiff stat:\n", "\n\nDiff:\n"],
+        [context["status"] or "(none)", context["diff_stat"] or "(not available)",
+         context["diff"] or "(content not available)"],
+        int(cfg.get("context_window") or 32768),
+        CommitMessageGenerationError,
     )
     payload = dict(cfg.get("default_parameters") or {})
-    payload.update(
-        {
-            "model": cfg["model"],
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            "max_tokens": 700,
-        }
-    )
+    payload["max_tokens"] = 700
     if re.fullmatch(r"kimi-k2\.(?:5|6)", cfg["model"], flags=re.IGNORECASE):
         payload["thinking"] = {"type": "disabled"}
         payload.pop("temperature", None)
@@ -347,50 +381,17 @@ def _parse_repo_descriptions(
     return output
 
 
-def _description_bytes(text: str) -> int:
-    return len(canonical_json(text).encode()) - 2  # Exclude JSON string quotes.
-
-
-def _evidence_excerpt(text: str, budget: int) -> str:
-    if _description_bytes(text) <= budget:
-        return text
-    # Keep the beginning of the README and the repository structure at the end.
-    low, high = 0, min(len(text), budget)
-    result = ""
-    while low <= high:
-        keep = (low + high) // 2
-        tail = min(keep // 4, 800)
-        excerpt = text[:keep - tail] + "\n…\n" + text[len(text) - tail:]
-        if _description_bytes(excerpt) <= budget:
-            result = excerpt
-            low = keep + 1
-        else:
-            high = keep - 1
-    return result
-
-
 def _description_prompt(contexts: list[dict[str, Any]], window: int) -> str:
-    # The Resident also supplies its own system context, presets and output
-    # allowance. Keep the business input within half the normal chat window
-    # (3 serialized bytes/token), even for a larger configured provider.
-    budget = min(window, 32768) // 2 * 3
     intro = f"请为以下 {len(contexts)} 个仓库逐一生成简介，不得遗漏或新增 ID："
     headers = [
         f"\n\n## {item['id']}\nName: {item['name']}\nProjects: {', '.join(item['project_ids']) or '(unassigned)'}\n"
         for item in contexts
     ]
-    remaining = budget - len(canonical_json(intro + "".join(headers)).encode())
-    if remaining < 0:
-        raise RepoDescriptionGenerationError("仓库名称与项目列表已超过简介输入预算。")
-    evidence = [str(item["evidence"]) for item in contexts]
-
-    # Short checkouts leave their unused space to longer ones.
-    order = sorted(range(len(evidence)), key=lambda i: _description_bytes(evidence[i]))
-    for count, index in enumerate(order):
-        share = remaining // (len(evidence) - count)
-        evidence[index] = _evidence_excerpt(evidence[index], share)
-        remaining -= _description_bytes(evidence[index])
-    return intro + "".join(header + text for header, text in zip(headers, evidence))
+    if not headers:
+        raise RepoDescriptionGenerationError("没有可生成简介的仓库。")
+    headers[0] = intro + headers[0]
+    return _fit_evidence(headers, [str(item["evidence"]) for item in contexts],
+                         window, RepoDescriptionGenerationError)
 
 
 def _generate_repo_description_batch(

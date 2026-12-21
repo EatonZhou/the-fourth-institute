@@ -147,28 +147,27 @@
             const description = descriptions.get(String(record.resource_id || ""));
             if (description) record.summary = description;
           });
-          const failed = new Set(
-            (Array.isArray(payload.errors) ? payload.errors : [])
-              .map(item => String(item?.id || ""))
-              .filter(Boolean),
-          );
+          // A skipped checkout without a description is no longer pending.
           batch.forEach(id => {
-            if (!descriptions.has(id) && failed.has(id)) {
-              state.descriptionFailed.add(id);
-            }
+            if (!descriptions.has(id)) state.descriptionFailed.add(id);
+            state.descriptionPending.delete(id);
           });
-          batch.forEach(id => state.descriptionPending.delete(id));
         }
       } catch (error) {
-        if (querySequence !== state.requestSequence || error?.name === "AbortError") {
-          ids.forEach(id => state.descriptionAttempted.delete(id));
-        } else {
-          ids.forEach(id => { if (state.descriptionPending.has(id)) state.descriptionFailed.add(id); });
-        }
+        if (querySequence !== state.requestSequence) return null;
+        ids.forEach(id => {
+          if (!state.descriptionPending.has(id)) return;
+          if (error?.name === "AbortError") state.descriptionAttempted.delete(id);
+          else state.descriptionFailed.add(id);
+        });
         throw error;
       } finally {
-        ids.forEach(id => state.descriptionPending.delete(id));
-        if (querySequence === state.requestSequence) applyVisibleRecords({ render });
+        // cancelRepoQuery already cleared the old query's pending IDs. A
+        // delayed response must not clear the replacement query's IDs.
+        if (querySequence === state.requestSequence) {
+          ids.forEach(id => state.descriptionPending.delete(id));
+          applyVisibleRecords({ render });
+        }
       }
     }
 

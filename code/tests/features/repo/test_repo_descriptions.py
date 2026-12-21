@@ -4,6 +4,7 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Event
 
+from management_common import inflight
 from management_portal.execution.chat.completion_service import _budget_resident_chat
 from management_portal.features.repo import workspace_ai, workspace_descriptions as descriptions
 
@@ -43,7 +44,7 @@ def test_concurrent_board_requests_share_failures_but_later_refresh_can_retry(mo
         assert joined.wait(5)
         return {"errors": [{"id": requested[0]}]}
 
-    monkeypatch.setattr(descriptions, "Future", ObservedFuture)
+    monkeypatch.setattr(inflight, "Future", ObservedFuture)
     monkeypatch.setattr(descriptions, "_generate_requested", generate)
     run = descriptions.generate_repo_descriptions
     with ThreadPoolExecutor(max_workers=2) as pool:

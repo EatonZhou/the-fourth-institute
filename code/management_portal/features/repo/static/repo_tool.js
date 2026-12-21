@@ -13,8 +13,10 @@
       return read("GetRepoLatexBuild", { ...repo, path: args.path, compiler: args.compiler }, options);
     }
     if (name === "GenerateRepoDescriptions") {
-      const view = receipt.generated_ids.length
-        ? await read("GetRepoDescriptions", { repo_ids: receipt.generated_ids }, options)
+      // A concurrent batch may already have saved a description we skipped.
+      const ids = [...receipt.generated_ids, ...(receipt.skipped_ids || [])];
+      const view = ids.length
+        ? await read("GetRepoDescriptions", { repo_ids: ids }, options)
         : { repos: [] };
       return { ...view, errors: receipt.failed_ids.map(id => ({ id })) };
     }

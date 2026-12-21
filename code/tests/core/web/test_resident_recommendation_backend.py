@@ -992,3 +992,58 @@ def test_slow_workflow_observation_cannot_replace_newer_history(monkeypatch):
     monkeypatch.setattr(backend.WorkflowBindings, "observe", observe)
     backend.latest_recommendation(actor=actor)
     assert backend.latest_recommendation(actor=actor) == newer
+
+
+def test_concurrent_recommendations_share_only_the_same_authorized_request(monkeypatch, capability_binding):
+    """相同推荐并发投递一次。用户和候选范围不同的请求互不等待，完成后可重新发起。"""
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from threading import Event
+    from unittest.mock import Mock
+    from management_common import inflight
+
+    sending, joined, release = Event(), Event(), Event()
+    calls = []
+
+    class ObservedFuture(Future):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout=5)
+
+    class Directory(Discovery):
+        def routing_candidates(self, **kwargs):
+            result = super().routing_candidates()
+            if kwargs.get("resident_ids"):
+                result["results"][0]["resident_id"] = kwargs["resident_ids"][0]
+            return result
+
+    def submit(**kwargs):
+        calls.append(kwargs["actor"])
+        if len(calls) == 1:
+            sending.set()
+            assert release.wait(5)
+        return {**capability_binding, "message_id": kwargs["business_ref"]}
+
+    monkeypatch.setattr(inflight, "Future", ObservedFuture)
+    monkeypatch.setattr(backend, "submit_invocation", submit)
+    store = Mock(association_lock=None)
+    store.get.return_value = None
+    monkeypatch.setattr(backend, "get_portal_ui_state_store", lambda: store)
+
+    def start(actor="alice", ids=None):
+        return backend.start_recommendation(actor=actor, query="修复 Portal 后端",
+                                            resident_ids=ids, client=Directory())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(start)
+        try:
+            assert sending.wait(5)
+            second = pool.submit(start)
+            assert joined.wait(5)
+            other = start("bob")
+            restricted = start(ids=["resident_bbbbbbbbbbbb"])
+        finally:
+            release.set()
+        assert first.result() == second.result()
+    assert len({other["message_id"], restricted["message_id"], first.result()["message_id"],
+                start()["message_id"]}) == 4
+    assert calls == ["alice", "bob", "alice", "alice"]

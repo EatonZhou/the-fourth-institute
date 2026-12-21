@@ -8,6 +8,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from management_common.canonical_json import canonical_json_digest
+from management_common.inflight import InFlightRequests
 from management_common.instance.locations import current_instance
 
 from .resident_discovery_client import ResidentDiscoveryClient, ResidentDiscoveryUnavailable
@@ -24,6 +26,7 @@ RECOMMENDATION_UI_NAMESPACE = "resident-recommendation"
 RECOMMENDATION_UI_KEY = "latest"
 RECOMMENDATION_ARGUMENT_BUDGET = 56_000
 RECOMMENDATION_PROMPT_BUDGET = 128_000
+_RECOMMENDATION_REQUESTS = InFlightRequests()
 
 
 class RecommendationIntakeClosed(ResidentDiscoveryUnavailable):
@@ -556,6 +559,15 @@ def start_recommendation(
         }
         _store_latest_recommendation(actor=actor_id, query=clean_query, response=response)
         return response
+    # Resolve visibility and the capability for every caller. Only the public
+    # request ID differs between concurrent submissions of the same snapshot.
+    key = (actor_id, canonical_json_digest([binding, prompt, context["resident_routing"]["candidates"]]))
+    return _RECOMMENDATION_REQUESTS.run(
+        key, lambda: _dispatch_recommendation(binding, actor_id, clean_query, prompt, context, request_id)
+    )
+
+
+def _dispatch_recommendation(binding, actor_id, clean_query, prompt, context, request_id):
     prepared = False
 
     def save_pending(handle):
