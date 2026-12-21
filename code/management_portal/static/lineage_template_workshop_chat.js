@@ -20,7 +20,7 @@ Effect 描述与确认协议：读取组件 config.script_draft.description，�
     const element = id => root.querySelector(`[data-workshop-id="${id}"],#${id}`);
     const owner = window.PortalIdentity.username();
     let personalLineageId = '';
-    let assistant = '', assistantTemplate = '', workspaceId = '', pending = null, panel = null;
+    let assistant = '', assistantTemplate = null, workspaceId = '', pending = null, panel = null;
     let reading = false, disposed = false, prepared = false, sentDraft = null;
     const versions = new Map();
     const checkedTurns = new Set();
@@ -34,11 +34,11 @@ Effect 描述与确认协议：读取组件 config.script_draft.description，�
       personalLineageId = (listing.lineages || []).find(lineage => lineage.lineage_membership === 'personal' && String(lineage.created_by || '').toLowerCase() === owner.toLowerCase())?.lineage_id || '';
       if (!personalLineageId) { assistant = ''; return ''; }
       if (!assistantTemplate) {
-        assistantTemplate = (await execute('ListTemplates', {})).templates.find(item => item.builtin_key === 'workshop_assistant')?.template_id || '';
+        assistantTemplate = (await execute('ListTemplates', {})).templates.find(item => item.builtin_key === 'workshop_assistant');
         if (!assistantTemplate) throw new Error(t('工坊助手模板尚未安装'));
       }
       const {lineage} = await execute('GetLineage', {lineage_id:personalLineageId});
-      assistant = findAssistant(lineage, assistantTemplate);
+      assistant = findAssistant(lineage, assistantTemplate.template_id);
       return assistant;
     }
     async function installAssistantDuty(revision) {
@@ -53,7 +53,7 @@ Effect 描述与确认协议：读取组件 config.script_draft.description，�
       }});
       try {
         await execute('ApplyTemplate', {
-          lineage_id:personalLineageId, template_id:template.template_id,
+          lineage_id:personalLineageId, template_id:template.template_id, template_version:template.version,
           target:{kind:'resident',resident_ids:[assistant]}, parameters:{workshop_prompt:DUTY_PROMPT},
         }, {expectedVersion:revision,idempotencyKey:`workshop-assistant-duty:${assistant}:${template.template_id}`});
       } finally {
@@ -66,7 +66,7 @@ Effect 描述与确认协议：读取组件 config.script_draft.description，�
         await discover();
         if (!personalLineageId) throw new Error(t('当前用户没有 My Lineage，无法使用工坊助手'));
         if (!assistant) {
-          const args = {lineage_id:personalLineageId,template_id:assistantTemplate,target:{kind:'canvas'}};
+          const args = {lineage_id:personalLineageId,template_id:assistantTemplate.template_id,template_version:assistantTemplate.version,target:{kind:'canvas'}};
           await execute('GetTemplateApplyPreview', args);
           await execute('ApplyTemplate', args, {idempotencyKey:`workshop-assistant:${personalLineageId}`});
           await discover();

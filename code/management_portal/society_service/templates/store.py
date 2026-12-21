@@ -6,13 +6,12 @@ import secrets
 from copy import deepcopy
 
 from ..graph.script_candidate import reconcile, template_items
-from .persistence import (  # noqa: F401  (the rows of the templates domain are read and written through this module)
-    CONTENT, DDL, FIELDS, content_hash, current_recipes, database, get_persisted, read_rows, resolve_id, store_items,
-    write_rows as _write, write_store_items,
+from . import kinds, versions
+from .persistence import (
+    CONTENT, content_hash, current_recipes, database, get_persisted, read_rows,
+    resolve_id, with_pins, write_rows as _write,
 )
-from .registry import now, TemplateError
-from . import versions
-from .persistence import with_pins
+from .registry import TemplateError, now
 
 
 def install_builtins(declarations):
@@ -23,14 +22,12 @@ def install_builtins(declarations):
     and service startup never import definitions from the running checkout.
     """
     from psycopg.types.json import Jsonb
-    from .kinds import normalize
-    from .registry import TemplateError
     from management_common.resource.identity import get_resource_type_registry
 
     sources = {}
     identities = set()
     for raw in declarations:
-        template = normalize(raw)
+        template = kinds.normalize(raw)
         key, template_id = template.get("builtin_key"), template.get("template_id")
         if not isinstance(key, str) or not key or key in sources or template_id in identities:
             raise TemplateError("内置模板声明需要唯一的 builtin_key 和 template_id")
@@ -113,32 +110,26 @@ def save(template, actor, *, template_id=None, transform=None, reviewed_effect_i
             template_items(template), template_items(previous), actor,
             key='key', reviewed_effect_id=reviewed_effect_id,
         )
-        if template['kind'] == 'familize' and template['body'].get('role_templates'):
-            from .family_duty_sources import validate_composition
-            from .role_recipes import resolve
-            body = template['body']
+        prepare = getattr(kinds.get(template["kind"]), "prepare_dependencies", None)
+        refs = versions.references(template)
+        if prepare and refs:
             bound = versions.resolve(connection, template)
-            template['dependency_versions'] = bound
-            dependencies = {identity: versions.snapshot(connection, identity, bound[key])
-                            for key, identity in body['role_templates'].items()}
-            sources = resolve(body['role_templates'], body.get('role_duty_orders'), lookup=dependencies.__getitem__)
-            validate_composition(sources, body.get('duties', []))
-        if template['kind'] == 'familize' and template['body'].get('role_duty_orders'):
-            body = template['body']
-            orders = body.pop('role_duty_orders')
-            for key in orders:
-                previous_role = dependencies[sources[key]['template_id']]
-                if sources[key]['body'] == previous_role['body']:
-                    continue
-                # Save a private role in the same transaction as the Family. Other
-                # families continue referencing the original role.
-                role_id = "template_" + secrets.token_hex(6)
+            dependencies = {identity: versions.snapshot(connection, identity, bound[slot])
+                            for slot, identity in refs.items()}
+
+            def save_copy(slot, source, body):
+                identity = "template_" + secrets.token_hex(6)
                 stamp = now()
-                rows[role_id] = {**{k:deepcopy(previous_role[k]) for k in CONTENT},
-                    'template_id':role_id, 'body':sources[key]['body'], 'version':1,
-                    'created_by':actor,'updated_by':actor,'created_at':stamp,'updated_at':stamp}
-                body['role_templates'][key] = role_id
-                bound[key] = 1
+                rows[identity] = {
+                    **{k: deepcopy(source[k]) for k in CONTENT}, "body": body,
+                    "template_id": identity, "version": 1,
+                    "created_by": actor, "updated_by": actor, "created_at": stamp, "updated_at": stamp,
+                }
+                bound[slot] = 1
+                return identity
+
+            prepare(template, dependencies, save_copy)
+            template["dependency_versions"] = bound
         identity = template_id or "template_" + secrets.token_hex(6)
         value = {
             **{k: deepcopy(template[k]) for k in CONTENT},
@@ -172,7 +163,6 @@ def references(template_id):
 
 
 def delete(template_id, confirmed_reference_ids=None):
-    from .registry import TemplateError
 
     with database().transaction("templates") as connection:
         template_id = resolve_id(connection, template_id)
@@ -187,7 +177,6 @@ def delete(template_id, confirmed_reference_ids=None):
 
 
 def restore(template_id, actor):
-    from .registry import TemplateError
 
     with database().transaction("templates") as connection:
         template_id = resolve_id(connection, template_id)
@@ -205,12 +194,11 @@ def restore(template_id, actor):
         value = {
             **template,
             "builtin_source": source["content_hash"],
-            "version": int(previous["version"]) + 1 if previous else 1,
+            "version": (last or 0) + 1,
             "created_at": previous["created_at"] if previous else now(),
             "created_by": previous["created_by"] if previous else actor,
             "updated_at": now(),
             "updated_by": actor,
         }
-        value["version"] = (last or 0) + 1
         _write(connection, [value])
         return value

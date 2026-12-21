@@ -120,6 +120,11 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     // Opening stays read-only; first conversation creates in the user's My Lineage.
     assert.equal(await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyTemplate').length),0);
     const assistant=await page.evaluate(()=>chat.prepare());
+    const versions=await page.evaluate(()=>calls
+      .filter(call=>['GetTemplateApplyPreview','ApplyTemplate'].includes(call.instruction) && call.args.target.kind==='canvas')
+      .map(call=>call.args.template_version));
+    assert.equal(versions.length,2);
+    assert.ok(Number.isInteger(versions[0]) && versions[0]===versions[1]);
     assert.equal(assistant.lineage_id,process.env.WORKSHOP_PERSONAL_LINEAGE);
     assert.notEqual(assistant.lineage_id,process.env.WORKSHOP_TEST_LINEAGE);
     const graph=await page.evaluate(lineage_id=>execute('GetLineage',{lineage_id}),assistant.lineage_id);

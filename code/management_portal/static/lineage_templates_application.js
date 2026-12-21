@@ -35,10 +35,11 @@ export const LineageTemplatesApplication = (() => {
       const parameters = template.application_parameters || template.parameters || [];
       // A template that finds existing elements always shows what it would change first.
       const rewrites = template.kind === 'structure' && (template.body.match || []).length > 0;
+      const application = {lineage_id: context.lineage_id, template_id: id, template_version: template.version, target};
       const choices = {};
       const send = async (values, title, settings) => {
         if (context.lineage_id !== getContext().lineage_id) throw new Error(t('目标 Lineage 已切换，请重新施加'));
-        const result = await request('ApplyTemplate', { lineage_id: context.lineage_id, template_id: id, target,
+        const result = await request('ApplyTemplate', { ...application,
           ...(parameters.length ? { parameters: values } : {}), ...(title ? { title } : {}), ...(roles.length ? { resident_settings: settings } : {}),
           });
         if (!result) return;
@@ -61,7 +62,7 @@ export const LineageTemplatesApplication = (() => {
         <div class="templateApplyParameters">${parameters.map(parameter => field(parameter, parameter.default, `data-apply-parameter="${esc(parameter.name)}"`)).join('')}</div>
         ${roles.length ? `<section><h3>${esc(t('新建 Resident 的起始设置'))}</h3><div data-resident-settings></div></section>` : ''}`;
       const typedValues = () => Object.fromEntries(parameters.map(parameter => [parameter.name, readField(view.root.querySelector(`[data-apply-parameter="${CSS.escape(parameter.name)}"]`), parameter.type)]));
-      const preview = rewrites ? foundPreview(view, { context, id, target, parameters, choices, values: typedValues }) : null;
+      const preview = rewrites ? foundPreview(view, { context, application, parameters, choices, values: typedValues }) : null;
       const refreshBehavior = () => {
         const values = Object.fromEntries(parameters.map(parameter => {
           const input = view.root.querySelector(`[data-apply-parameter="${CSS.escape(parameter.name)}"]`);
@@ -87,7 +88,7 @@ export const LineageTemplatesApplication = (() => {
     // Lists what applying would keep, update and delete for each target, asks for a
     // choice where one wire has several candidates, and outlines those elements on
     // the canvas while the dialog is open.
-    function foundPreview(view, { context, id, target, parameters, choices, values }) {
+    function foundPreview(view, { context, application, parameters, choices, values }) {
       const section = view.content.querySelector('[data-apply-found]');
       const outline = document.head.appendChild(document.createElement('style'));
       const offered = {};
@@ -128,7 +129,7 @@ export const LineageTemplatesApplication = (() => {
       async function refresh() {
         const current = ++serial;
         try {
-          const result = await request('GetTemplateApplyPreview', { lineage_id: context.lineage_id, template_id: id, target,
+          const result = await request('GetTemplateApplyPreview', { ...application,
             ...(parameters.length ? { parameters: values() } : {}) });
           if (current !== serial || !section.isConnected) return;
           const needsChoice = Object.keys(choices).length === 0 && (result.preview || []).some(entry => entry.ambiguous?.length);

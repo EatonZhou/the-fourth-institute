@@ -738,6 +738,22 @@ class FamilizeKind:
         refs = body.get('role_templates') if isinstance(body, dict) else None
         return refs if isinstance(refs, dict) else {}
 
+    @staticmethod
+    def prepare_dependencies(template, dependencies, save_copy):
+        from .family_duty_sources import validate_composition
+        from .role_recipes import resolve
+
+        body = template["body"]
+        refs = body["role_templates"]
+        orders = body.pop("role_duty_orders", {})
+        sources = resolve(refs, orders, lookup=dependencies.__getitem__)
+        validate_composition(sources, body.get("duties", []))
+        # A local duty order belongs to this Family, never to a shared role.
+        for key in orders:
+            previous = dependencies[refs[key]]
+            if sources[key]["body"] != previous["body"]:
+                refs[key] = save_copy(key, previous, sources[key]["body"])
+
     def normalize(self, template: dict) -> dict:
         body = dict(template.get("body") or {})
         from .structure import normalize_duties

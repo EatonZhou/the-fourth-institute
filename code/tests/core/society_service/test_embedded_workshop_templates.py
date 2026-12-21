@@ -59,7 +59,8 @@ def test_family_role_order_is_private_and_pin_is_independent(lineage):
 def test_publication_migrates_catalogue_and_applied_source_atomically(lineage, charters):
     from psycopg.types.json import Jsonb
     from management_common.portal.database import portal_database
-    from management_portal.society_service.templates import builtins, store
+    from management_portal.society_service.templates import builtins, persistence, store
+    from management_portal.society_service.templates.registry import now
     from management_portal.society_service.templates.registry import template_id
     from tests.support.family_familize_test_support import graph, resident
 
@@ -104,6 +105,10 @@ def test_publication_migrates_catalogue_and_applied_source_atomically(lineage, c
         rows[old_id]["body"]["duty"]["memory"]["prompt"] = "用户修改过的指南"
         rows[role["template_id"]]["version"] += 1
         store._write(connection, [rows[role["template_id"]], rows[old_id]])
+        release = dict(source, store_id="store-123456789abc", version=1, publisher="user",
+                       source_template_id=role["template_id"], active=True, published_at=now(),
+                       updated_at=now(), release_note="", dependency_versions={})
+        persistence.save_release(connection, release)
     old_params = {**block["duty"]["parameters"], "source": {"template_id": old_id, "version": 1}}
     with portal_database(schema="society").transaction() as connection:
         connection.execute(
@@ -118,10 +123,18 @@ def test_publication_migrates_catalogue_and_applied_source_atomically(lineage, c
     store.install_builtins(builtins.definitions())
     assert report == {
         "templates": [role["template_id"]],
-        "store_items": [],
+        "store_items": [release["store_id"]],
         "removed": [old_id],
         "installed_sources": 1,
     }
+    with store.database().read() as connection:
+        saved = [r["snapshot"] for r in connection.execute(
+            "SELECT snapshot FROM template_store_versions WHERE store_id=%s ORDER BY version",
+            (release["store_id"],))]
+        assert len(saved) == 2 and saved[0]["body"]["duties"] == [old_id]
+        assert saved[1]["body"]["duties"][0]["key"] == entry["key"]
+        listing = persistence.active_item(connection, release["store_id"])
+        assert listing["version"] == 2 and listing["content_hash"] == saved[1]["content_hash"]
     installed = store.get(role["template_id"])
     assert installed["body"]["duties"][0]["body"]["duty"]["memory"]["prompt"] == "用户修改过的指南"
     after = graph(lineage)

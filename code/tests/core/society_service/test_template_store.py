@@ -51,6 +51,13 @@ def test_snapshot_install_update_conflicts_and_unpublish(lineage, users):
     assert copied['detached_template_id'] == local_id and copied['template']['template_id'] != local_id
     retained = ok('GetTemplate', {'template_id':local_id}, actor='store-reader')['template']
     assert retained['title'] == 'My edit' and retained['store_status'] is None
+    assert retained['version'] == repeated['version'] + 1
+    history = ok('GetTemplate', {'template_id': local_id, 'version': retained['version']},
+                 actor='store-reader')['template']
+    assert history['store_status'] is None and history['title'] == retained['title']
+    prior = ok('GetTemplate', {'template_id': local_id, 'version': repeated['version']},
+               actor='store-reader')['template']
+    assert prior['installed_from_store_id'] == identity
     new_id = copied['template']['template_id']
     ok('UpdateTemplate', {'template_id':new_id,'description':'personal'}, actor='store-reader')
     overwritten = ok('UpdateInstalledTemplate', {'store_id':identity,'target_template_id':new_id}, actor='store-reader')['template']

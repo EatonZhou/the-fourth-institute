@@ -11,7 +11,9 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
       window.PortalIdentity={username:()=>'sample_admin',peek:()=>({}),userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
       window.PortalAPI={get:url=>fetch(url).then(r=>r.json())};
       window.PortalNav={personalAssistantTarget:async()=>null,loadChatWorkspace:async()=>{}};
-      window.execute=async(instruction,args={},options={})=>{const data=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(data.error)throw Error(data.error.message);return data.result;};
+      window.execute=async(instruction,args={},options={})=>{
+        if (instruction==='ApplyTemplate' && !Number.isInteger(args.template_version)) throw Error('Missing placement recipe version');
+        const data=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(data.error)throw Error(data.error.message);return data.result;};
       window.PortalInstructionClient={execute};await PortalHatgLoader.load();
       window.sourceLineageId=lineageId;
       const a=(await execute('CreateResident',{lineage_id:lineageId,title:'Anchor A',provider:'codex',x:30,y:40})).resident_id;

@@ -4,7 +4,6 @@ from __future__ import annotations
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
-from management_common.canonical_json import canonical_json_digest
 from functools import lru_cache
 from psycopg.types.json import Jsonb
 from . import versions
@@ -78,7 +77,7 @@ def database():
 
 
 def content_hash(template):
-    return canonical_json_digest({key: template[key] for key in CONTENT})
+    return versions.recipe_hash(template, {})
 
 
 def upsert(c, table, key, fields, row, times):
@@ -92,20 +91,35 @@ def upsert(c, table, key, fields, row, times):
 
 def write_rows(connection, rows):
     # Resolve dependencies only after every child in this batch exists.
-    for row in sorted(rows, key=lambda r: r['kind']=='familize'):
+    for row in versions.dependency_order(rows):
         upsert(connection, 'templates', 'template_id', FIELDS, row, ('created_at','updated_at'))
         versions.record(connection, row)
 
 
+_STORE_QUERY = """
+    SELECT t.*, v.snapshot->'dependency_versions' AS dependency_versions
+      FROM template_store_items t JOIN template_store_versions v USING(store_id, version)
+"""
+
+
 def store_items(connection):
-    return [decode_times(row, STORE_TIMES) for row in connection.execute(
-        "SELECT t.*, v.snapshot->'dependency_versions' AS dependency_versions "
-        "FROM template_store_items t JOIN template_store_versions v USING(store_id,version)")]
+    return [decode_times(row, STORE_TIMES) for row in connection.execute(_STORE_QUERY)]
 
 
-def write_store_items(connection, rows):
-    for row in rows:
-        upsert(connection, 'template_store_items', 'store_id', STORE_FIELDS, row, STORE_TIMES)
+def active_item(connection, store_id):
+    row = connection.execute(_STORE_QUERY + " WHERE store_id=%s AND active", (store_id,)).fetchone()
+    return decode_times(row, STORE_TIMES) if row else None
+
+
+def save_release(connection, item, *, source_version=None, origin="published"):
+    """Append the same recipe to the public listing and the immutable archive."""
+    value = dict(item)
+    value["content_hash"] = versions.recipe_hash(value, value["dependency_versions"])
+    summary = {key: value[key] for key in ("version", "release_note", "content_hash", "published_at")}
+    value["versions"] = [*value.get("versions", []), summary]
+    upsert(connection, "template_store_items", "store_id", STORE_FIELDS, value, STORE_TIMES)
+    versions.record_release(connection, {**value, "source_version": source_version, "origin": origin})
+    return value
 
 
 def resolve_id(connection, identity):

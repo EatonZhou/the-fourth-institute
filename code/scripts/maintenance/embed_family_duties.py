@@ -110,6 +110,9 @@ def _installed_sources(connection, owners, retiring, society_schema):
 
 
 def migrate(connection, *, society_schema):
+    versioned = connection.execute(
+        "SELECT to_regclass(current_schema() || '.template_versions') AS t"
+    ).fetchone()["t"] is not None
     rows = {r["template_id"]: r for r in connection.execute("SELECT * FROM templates")}
     declarations = {
         r["template_id"]: r["declaration"]
@@ -172,6 +175,24 @@ def migrate(connection, *, society_schema):
         body = convert_body(row, rows)
         if body is None:
             continue
+        # A previously archived release keeps its original body and digest.
+        # Convert the current listing as a new revision, retaining its active flag.
+        if versioned and connection.execute(
+            "SELECT 1 FROM template_store_versions WHERE store_id=%s AND version=%s",
+            (row["store_id"], row["version"]),
+        ).fetchone():
+            from management_common.database.time import decode_times
+            from management_portal.society_service.templates import persistence, versions as history
+            from management_portal.society_service.templates.registry import now
+
+            item = decode_times(row, persistence.STORE_TIMES)
+            stamp = now()
+            item.update(body=body, version=item["version"] + 1, release_note="内嵌职责定义",
+                        published_at=stamp, updated_at=stamp)
+            item["dependency_versions"] = history.resolve(connection, item, legacy=True)
+            persistence.save_release(connection, item, origin="migration")
+            report["store_items"].append(row["store_id"])
+            continue
         digest = content_hash({**row, "body": body})
         versions = [
             {**v, "content_hash": digest} if v["version"] == row["version"] else v for v in row["versions"]
@@ -200,9 +221,7 @@ def migrate(connection, *, society_schema):
             updated = {**original, "body": body}
             connection.execute("UPDATE builtin_template_sources SET declaration=%s,content_hash=%s WHERE template_id=%s",
                                (Jsonb(updated), content_hash(updated), identity))
-    if report["templates"] and connection.execute(
-        "SELECT to_regclass(current_schema() || '.template_versions') AS t"
-    ).fetchone()["t"]:
+    if versioned and (report["templates"] or report["store_items"]):
         from management_portal.society_service.templates.versions import backfill
         backfill(connection)
     return report

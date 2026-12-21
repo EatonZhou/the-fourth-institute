@@ -1,6 +1,8 @@
 """Append-only recipe revisions and their resolved, versioned edges."""
 from __future__ import annotations
 
+from graphlib import CycleError, TopologicalSorter
+
 from psycopg.types.json import Jsonb
 
 from management_common.canonical_json import canonical_json_digest
@@ -40,6 +42,22 @@ def references(template):
         return {}
     references_for = getattr(kind, 'references', None)
     return references_for(template) if references_for else {}
+
+
+def dependency_order(rows):
+    """Write dependencies before their consumers, including during initial import."""
+    batch = {row["template_id"]: row for row in rows}
+    order = TopologicalSorter()
+    for identity, row in batch.items():
+        supplied = row.get("dependency_versions", {})
+        order.add(identity)
+        for slot, target in references(row).items():
+            if target in batch and (slot not in supplied or supplied[slot] == batch[target]["version"]):
+                order.add(identity, target)
+    try:
+        return [batch[key] for key in order.static_order()]
+    except CycleError as exc:
+        raise TemplateError("模板存在循环引用") from exc
 
 
 def pins(c, identity, version):
@@ -100,9 +118,11 @@ def record_release(c, item):
 def backfill(c):
     """Import only observable heads, never manufacture missing historical content."""
     from management_common.database.time import decode_times
-    for row in c.execute("SELECT t.* FROM templates t LEFT JOIN template_versions v USING(template_id,version) "
-                         "WHERE v.template_id IS NULL ORDER BY (t.kind='familize')"):
-        record(c, decode_times(row, ('created_at','updated_at')), legacy=True)
+    missing = c.execute("SELECT t.* FROM templates t LEFT JOIN template_versions v USING(template_id,version) "
+                        "WHERE v.template_id IS NULL")
+    recipes = (decode_times(row, ("created_at", "updated_at")) for row in missing)
+    for row in dependency_order(recipes):
+        record(c, row, legacy=True)
     for row in c.execute("SELECT t.* FROM template_store_items t LEFT JOIN template_store_versions v "
                          "USING(store_id,version) WHERE v.store_id IS NULL"):
         item = decode_times(row, ('published_at','updated_at','unpublished_at'))
