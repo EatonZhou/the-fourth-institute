@@ -8,6 +8,7 @@ from .read_cache import ProjectionCache
 from management_portal.society_service import get_society_service
 
 _ACTIVE_AGENTS_CACHE_TTL_SECONDS = 5.0
+_ACTIVE_AGENTS_COLD_WAIT_SECONDS = 1.0
 
 
 def _scheduled_snapshot_ready(actor):
@@ -87,6 +88,7 @@ def _cached_active_agents(actor: str) -> dict:
         str(actor or ''),
         lambda: context.run(get_society_service().projection.collect_active_agents, actor=str(actor or '')),
         cold_value={"status": "loading", "ready": False, "refreshing": True},
+        cold_wait_seconds=_ACTIVE_AGENTS_COLD_WAIT_SECONDS,
         stale_transform=lambda value: {**value, 'refreshing': True},
         stale_error_transform=lambda value, error: {**value, 'status': 'error', 'refreshing': False, 'error': str(error)},
     )

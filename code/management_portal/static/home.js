@@ -195,7 +195,7 @@ async function fetchActiveAgentStatus({ signal }) {
   });
   // Two quick retries are enough for a normal cold build. A busy service
   // must not keep the panel in its initial loading state indefinitely.
-  if (data?.status === "loading" && (activeAgentColdReads >= 2 || activeAgentStatusRetryAttempt)) {
+  if (data?.status === "loading" && (activeAgentColdReads >= 2 || activeAgentStatusRetryAttempt > 0)) {
     throw new Error(window.PortalI18n.t("读取失败，正在重试…"));
   }
   return data;
@@ -211,12 +211,11 @@ function activeAgentStatusNextDelay(data, error) {
     return delay;
   }
   activeAgentStatusRetryAttempt = 0;
-  activeAgentColdReads = data?.ready === false ? activeAgentColdReads + 1 : 0;
+  activeAgentColdReads = data?.status === "loading" || data?.ready === false ? activeAgentColdReads + 1 : 0;
   if (activeAgentColdReads === 1) return 150;
   // A pending read can leave the displayed snapshot intact. Retry based on
   // that read, independently of the snapshot currently on screen.
-  return data?.ready === false || data?.refreshing || data?.status === "loading"
-    ? ACTIVE_AGENT_STATUS_LOADING_RETRY_MS : null;
+  return activeAgentColdReads || data?.refreshing ? ACTIVE_AGENT_STATUS_LOADING_RETRY_MS : null;
 }
 
 function activeRunboardHtml(active) {

@@ -129,6 +129,43 @@ async function checkStoredWorkbench(page, errors) {
   await new Promise(r=>server.listen(0,'127.0.0.1',r)); const browser = await chromium.launch({headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1200,height:860},locale:"zh-CN"}); page.setDefaultTimeout(7000); const errors=[]; page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror', e.message);});
+    if (process.argv.includes('--status-recovery')) {
+      let reads = 0;
+      const run = { type:'resident', resident_id:'resident_000000000009', title:'Fixture',
+        lineage_id:'lineage_000000000009', account_id:'antigravity_one' };
+      await page.clock.install();
+      await page.addInitScript(() => {
+        window.EventSource = class extends EventTarget { close() {} };
+      });
+      await page.route('**/api/instructions/execute', async route => {
+        const {instruction} = route.request().postDataJSON();
+        const reply = result => route.fulfill({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
+        if (instruction === 'GetAgentStatusSummary') return reply({status:'ok', ready:true,
+          accounts:[{account_id:run.account_id, provider:'antigravity', rate_limits:[{window_minutes:300, remaining_percent:74}]}]});
+        if (instruction !== 'GetActiveAgentOverview') return route.continue();
+        reads++;
+        if (reads <= 3) return reply({status:'loading', ready:false, refreshing:true});
+        if (reads === 4) return; // No HTTP response. The activity reader must time out.
+        return reply({status:'ok', ready:true, running:1, running_runs:[run],
+          account_groups:[{account_id:run.account_id, running:1, running_runs:[run]}]});
+      });
+      await page.goto(`http://127.0.0.1:${server.address().port}/home`);
+      const quota = page.locator('[data-account-limit-account="antigravity_one"]');
+      const board = page.locator('[data-agent-status-runboard]');
+      await quota.waitFor({state:'visible'});
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:events-open')));
+      const stalled = page.waitForRequest(request => request.url().endsWith('/api/instructions/execute')
+        && request.postDataJSON().instruction === 'GetActiveAgentOverview' && reads === 3);
+      await board.locator('[role="status"]').waitFor({state:'visible'});
+      assert.equal(await board.locator('.agent-status-muted').count(), 0);
+      await stalled;
+      await page.clock.fastForward(10100);
+      await board.locator(`[data-agent-status-resident="${run.resident_id}"]`).waitFor({state:'visible'});
+      assert.equal(await board.locator('[role="status"]').count(), 0);
+      assert.ok(await quota.isVisible());
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--status-visibility')) {
       let loading = true;
       const calls = {accounts:0, activity:0, scheduled:0, states:0};

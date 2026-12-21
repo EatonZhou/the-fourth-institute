@@ -25,5 +25,9 @@ def test_status_panels_pause_when_hidden_and_resume_once():
     _check_home_panel('--status-visibility')
 
 
+def test_home_activity_recovers_from_cold_reads_and_stalled_request():
+    _check_home_panel('--status-recovery')
+
+
 def test_gpu_panel_uses_quota_events_without_periodic_sampling():
     _check_home_panel('--gpu-status')

@@ -4,6 +4,7 @@ from _thread import start_new_thread
 import time
 import weakref
 from dataclasses import dataclass, field
+from threading import Event
 from typing import NamedTuple
 
 from .http_errors import failure_frames
@@ -96,7 +97,7 @@ class ProjectionCache:
                 'retention_overdue': sum(self._retain_until(s) <= now for s in entries),
                 'expiry_timer': bool(self._timers), **json_footprint([s.snapshot.value for s in entries])}
 
-    def get(self, key, builder, *, cold_value=_NO_COLD_READ_VALUE, stale_transform=None,
+    def get(self, key, builder, *, cold_value=_NO_COLD_READ_VALUE, cold_wait_seconds=0., stale_transform=None,
             allow_stale=True, stale_error_transform=None, fresh=False, refresh=False):
         slots = self._slots
         # Each key owns a replaceable slot, so a detached builder can finish
@@ -134,6 +135,17 @@ class ProjectionCache:
                 slot.building.clear()
                 self._schedule()
 
+        # A reader without a snapshot can briefly join this build. Readers
+        # with stale data always return immediately, even during a rebuild.
+        wait_for_build = not has_stale and cold_wait_seconds > 0
+        token = Event() if wait_for_build else object()
+
+        def finish():
+            slot.building.clear()
+            if isinstance(token, Event):
+                token.set()
+            self._schedule()
+
         def rebuild():
             try:
                 result = builder()
@@ -149,17 +161,24 @@ class ProjectionCache:
                 if self._on_ready and self._slots.get(key) is entry and entry.current is slot:
                     self._on_ready(key)
             finally:
-                slot.building.clear()
-                self._schedule()
+                finish()
 
-        token = object()
-        if slot.building.setdefault(0, token) is token:
+        pending = slot.building.setdefault(0, token)
+        if pending is token:
             try:
                 start_new_thread(rebuild, ())
             except RuntimeError:
-                slot.building.clear()
-                self._schedule()
+                finish()
                 LOGGER.warning("Portal read cache refresh thread unavailable")
+        if wait_for_build and isinstance(pending, Event) and pending.wait(cold_wait_seconds):
+            # A permission or identity change may have detached this builder.
+            current = slot.snapshot
+            if (self._slots.get(key) is entry and entry.current is slot
+                    and current is not snapshot and current.value is not _NO_COLD_READ_VALUE
+                    and current.retain_until > now):
+                if current.fresh_until <= time.monotonic() and stale_transform:
+                    return stale_transform(current.value)
+                return current.value
         return stale_transform(value) if has_stale and stale_transform else previous
 
     def mark_all_changed(self):

@@ -82,9 +82,46 @@ def test_active_agent_refresh_bursts_share_a_short_cache_without_locking_project
     _await_activity("reader")
     second = web_read_caches._cached_active_agents("reader")
 
-    assert first["status"] == "loading"
-    assert second == {"status": "ok", "actor": "reader"}
+    assert first == second == {"status": "ok", "actor": "reader"}
     assert calls == ["reader"]
+
+
+def test_active_agent_first_read_survives_repeated_cold_starts(monkeypatch):
+    """Even if every poll would miss the cache, a completed build reaches Home."""
+    revisions = iter(range(1, 4))
+    monkeypatch.setattr(web_read_caches, "get_society_service", lambda: SimpleNamespace(
+        projection=SimpleNamespace(collect_active_agents=lambda **_: {
+            "ready": True, "revision": next(revisions),
+        }),
+    ))
+    for revision in range(1, 4):
+        web_read_caches._invalidate_active_agents_cache("reader", runtime_only=False)
+        assert web_read_caches._cached_active_agents("reader") == {"ready": True, "revision": revision}
+
+
+def test_active_agent_identity_change_detaches_pending_first_result(monkeypatch):
+    started, release = threading.Event(), threading.Event()
+
+    def collect(*, actor):
+        if not started.is_set():
+            started.set()
+            assert release.wait(3)
+            return {"ready": True, "revision": 1}
+        return {"ready": True, "revision": 2}
+
+    monkeypatch.setattr(web_read_caches, "get_society_service", lambda: SimpleNamespace(
+        projection=SimpleNamespace(collect_active_agents=collect),
+    ))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(web_read_caches._cached_active_agents, "reader")
+        assert started.wait(2)
+        web_read_caches._invalidate_active_agents_cache("reader", runtime_only=False)
+        try:
+            assert web_read_caches._cached_active_agents("reader")["revision"] == 2
+        finally:
+            release.set()
+        assert first.result(timeout=2)["status"] == "loading"
+    assert web_read_caches._cached_active_agents("reader")["revision"] == 2
 
 
 def test_strict_reader_builds_its_own_result_while_a_refresh_is_blocked():
@@ -381,7 +418,7 @@ def test_active_agent_cache_serves_expired_snapshot_while_one_refreshes(
     monkeypatch.setattr(web_read_caches, "get_society_service", lambda: service)
     monkeypatch.setattr(web_read_caches._ACTIVE_AGENTS_CACHE, "ttl_seconds", 0.0)
 
-    assert web_read_caches._cached_active_agents("reader")["status"] == "loading"
+    assert web_read_caches._cached_active_agents("reader")["revision"] == 1
     _await_activity("reader")
     assert web_read_caches._cached_active_agents("reader")["revision"] == 1
     assert started.wait(timeout=1)
@@ -415,6 +452,7 @@ def test_active_agent_changes_coalesce_while_building_then_refresh(
     )
     monkeypatch.setattr(web_read_caches, "get_society_service", lambda: service)
 
+    monkeypatch.setattr(web_read_caches, "_ACTIVE_AGENTS_COLD_WAIT_SECONDS", 0.05)
     with ThreadPoolExecutor(max_workers=1) as pool:
         stale_refresh = pool.submit(web_read_caches._cached_active_agents, "reader")
         assert first_started.wait(3)
@@ -445,8 +483,6 @@ def test_active_agent_changes_coalesce_while_building_then_refresh(
     assert stale["status"] == fresh["status"] == "loading"
     assert cached == {"status": "ok", "revision": 2}
     assert calls == [1, 2]
-    web_read_caches._invalidate_active_agents_cache("reader", runtime_only=False)
-    assert web_read_caches._cached_active_agents("reader")["status"] == "loading"
 
 
 def test_agent_workbench_get_and_post_share_error_conversion(monkeypatch, subtests, isolated_portal_case):
