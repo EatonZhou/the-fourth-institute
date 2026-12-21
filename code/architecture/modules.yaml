@@ -525,6 +525,7 @@ modules:
   - management_portal/static/portal_button_tooltips.js
   - management_portal/static/portal_code_editor.mjs
   - management_portal/static/portal_collection_board.css
+  - management_portal/static/portal_collection_board.js
   - management_portal/static/portal_component_recovery.js
   - management_portal/static/portal_demo_frame.js
   - management_portal/static/portal_design_live_chat.js
@@ -7493,6 +7494,7 @@ modules:
   - management_portal/permission_system/management.py
   - management_portal/permission_system/operation_elements.py
   - management_portal/permission_system/par.py
+  - management_portal/permission_system/record_access.py
   - management_portal/permission_system/requests.py
   - management_portal/permission_system/resource_scopes.py
   - management_portal/permission_system/runtime_ports.py
