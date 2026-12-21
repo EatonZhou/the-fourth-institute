@@ -3,10 +3,68 @@
 :module: platform.core
 """
 import pytest
+from types import SimpleNamespace
 
 from management_portal.society_service.resident import backend as resident_backend, restart_domain as resident_restart_domain
 from management_portal.society_service.domain_ports import execution_port
 from tests.support.session_restart_test_support import _restart_domain
+
+
+def test_automatic_catalog_and_restart_share_resident_subscription_scope(monkeypatch):
+    from management_portal.execution.accounts import backends, registrations, selection
+    from management_portal.execution.accounts.types import DefaultAccountUnavailable
+    from management_portal.society_service.resident import automatic_models
+    from tests.support.account_selection_test_support import account, api_account
+
+    rows = [account("five"), account("three"), account("other"), account("private"),
+            account("empty", remaining=0), account("expired"), account("disabled"), api_account()]
+    rows[1]["active_count"] = 1
+    rows[5]["login_state"] = "login_expired"
+    catalogs = {
+        "five": {"models": ["luna"], "default_model": "luna"},
+        "three": {"models": ["astra", "luna"], "default_model": "astra",
+                  "efforts_by_model": {"astra": ["high"]}, "service_tiers_by_model": {"astra": ["fast"]}},
+        "other": {"models": ["sol", "astra"], "default_model": "sol",
+                  "efforts_by_model": {"astra": ["low"]}},
+    }
+    for row in rows:
+        key = row["account_id"]
+        row["selection_catalog"] = {"fresh": True, **catalogs.get(key, {"models": ["secret"]})}
+    registered = [dict(r, route_id=r["backend_route_id"], enabled=r["account_id"] != "disabled") for r in rows]
+    monkeypatch.setattr(registrations, "registrations", lambda provider: registered)
+    monkeypatch.setattr(selection, "observations", lambda: rows)
+    denied = {"private"}
+    def usable(principal, samples):
+        assert principal == "resident_test"
+        return [a for a in samples if a["account_id"] not in denied]
+    monkeypatch.setattr(backends, "usable", usable)
+    def read(backend, account_id):
+        assert backend == "codex"
+        return dict(catalogs[account_id], account_id=account_id)
+    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(runtime_catalog=read))
+    catalog = automatic_models.catalog("resident_test", "codex")
+    assert sorted(catalog["models"]) == ["astra", "luna", "sol"]
+    assert set(catalog["efforts_by_model"]["astra"]) == {"high", "low"}
+    assert catalog["service_tiers_by_model"]["astra"] == ["fast"]
+    request = {"model": "astra", "reasoning_effort": "high", "account_selection": "auto"}
+    monkeypatch.setattr(resident_restart_domain, "resolve_account_configuration",
+                        lambda provider, route: {"backend_route_id": route})
+    target = resident_restart_domain._restart_target(request, {"account_id": "old"}, "antigravity", "codex",
+                                                     resident_id="resident_test")
+    assert target.route == "three"
+    denied.add("three")
+    with pytest.raises(DefaultAccountUnavailable):
+        automatic_models.route("resident_test", "codex", request)
+
+
+def test_automatic_catalog_without_monitor_models_uses_native_account(monkeypatch):
+    from management_portal.society_service.resident import automatic_models
+
+    monkeypatch.setattr(automatic_models, "_choices", lambda *a, **kw: [({}, {"route_id": "one"})])
+    monkeypatch.setattr(automatic_models, "_read", lambda *a: {
+        "models": ["helium"], "model_labels": {"helium": "Helium"}, "default_model": "helium"})
+    assert automatic_models.catalog("resident_test", "antigravity")["model_labels"] == {"helium": "Helium"}
+    assert automatic_models.route("resident_test", "antigravity", {"model": "helium"}) == "one"
 
 
 @pytest.mark.parametrize('strategy', ['compact', 'visible'])

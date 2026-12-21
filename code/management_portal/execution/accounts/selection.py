@@ -98,7 +98,8 @@ def observations() -> list[dict]:
     return list(get_execution_service().accounts().get("accounts") or [])
 
 
-def select(provider: str, *, anchor: str = "", model: str = "", effort: str = "", accounts=None, registered_accounts=None) -> dict:
+def registered_candidates(provider: str, *, anchor: str = "", model: str = "", effort: str = "",
+                          accounts=None, registered_accounts=None) -> list[tuple[dict, dict]]:
     """Anchor billing to a registered account ID, never another account's route alias."""
     from .registrations import registrations
     from .types import DefaultAccountUnavailable
@@ -117,7 +118,15 @@ def select(provider: str, *, anchor: str = "", model: str = "", effort: str = ""
                if (row := registered.get(sample.get("account_id"))) is not None
                and sample.get("backend_route_id", sample.get("route_id", "")) == row.get("route_id", "")
                and compatible(sample, row)]
-    selected = candidates(samples, source, model=model, effort=effort)
+    return [(sample, registered[sample["account_id"]])
+            for sample in candidates(samples, source, model=model, effort=effort)]
+
+
+def select(provider: str, *, anchor: str = "", model: str = "", effort: str = "", accounts=None, registered_accounts=None) -> dict:
+    from .types import DefaultAccountUnavailable
+
+    selected = registered_candidates(provider, anchor=anchor, model=model, effort=effort,
+                                     accounts=accounts, registered_accounts=registered_accounts)
     if not selected:
         raise DefaultAccountUnavailable("No compatible account is available")
-    return registered[selected[0]["account_id"]]
+    return selected[0][1]

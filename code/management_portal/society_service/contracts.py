@@ -79,7 +79,7 @@ DOMAIN_OPERATIONS = {
             resolve_resident_identity
         """),
         (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.restart_domain'), """
-            get_resident_restart_options get_resident_runtime_route
+            get_resident_restart_options get_resident_runtime_route get_resident_automatic_catalog
         """),
         (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.watchboard_domain'), """
             get_resident_watchboard

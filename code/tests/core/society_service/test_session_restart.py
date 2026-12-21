@@ -613,6 +613,11 @@ def test_cross_provider_restart_commits_account_policy(monkeypatch, isolated_por
             calls.append((provider, route, kwargs))
             return {"account_id": "one", "backend_route_id": "one", "capacity_key": "codex:one"}
         monkeypatch.setattr(resident_restart_domain, "resolve_account_configuration", resolve)
+        def auto_route(resident_id, provider, settings):
+            assert policy == "auto" and resident_id == record["resident_id"]
+            assert provider == "codex" and settings["model"] == "gpt-6-astra"
+            return "one"
+        monkeypatch.setattr(resident_restart_domain.automatic_models, "route", auto_route)
         body = {"target_provider": "codex", "account_selection": policy, "model": "gpt-6-astra", "reasoning_effort": "high"}
         if policy == "fixed":
             body["target_account"] = "one"
@@ -623,7 +628,7 @@ def test_cross_provider_restart_commits_account_policy(monkeypatch, isolated_por
         assert settings["account_selection"] == policy
         assert settings["model"] == "gpt-6-astra"
         assert settings["reasoning_effort"] == "high"
-        assert calls[0][1] == ("" if policy == "auto" else "one")
+        assert calls[0][1] == "one"
 
 
 def test_restart_isa_passes_explicit_auto_account_selection(monkeypatch):

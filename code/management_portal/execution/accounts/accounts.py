@@ -342,6 +342,7 @@ class ExecutionAccounts:
         capabilities = definition.runtime_capabilities()
         return {**result, "schema": "tfi.agent-runtime-catalog", "backend": definition.provider,
                 "provider": definition.provider, "account_id": account.account_id, "backend_route_id": account.route_id,
+                "account_kind": account.kind,
                 "runtime_settings": capabilities["settings"], "operations": capabilities["operations"],
                 "runtime_capabilities": capabilities, "account_selection": {"enabled": True, "modes": ["auto", "fixed"]}}
 

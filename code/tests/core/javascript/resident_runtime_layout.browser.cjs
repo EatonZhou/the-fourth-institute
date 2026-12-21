@@ -177,7 +177,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         catalogReads.push(options);
         if (catalogMode === 'error') return Promise.reject(new Error('catalog unavailable'));
         if (catalogMode === 'deferred') return new Promise(resolve => {catalogResolvers[options.backend] = resolve;});
-        return Promise.resolve(selectionCatalog(options.backend, options.accountId));
+        const result = selectionCatalog(options.backend, options.accountId);
+        if (options.backend === 'codex' && options.residentId === 'fixture' && !options.accountId)
+          result.models.push('gpt-6.3-astra');
+        return Promise.resolve(result);
       };
       window.toasts = []; PortalUI.toast = message => toasts.push(message);
       window.selectionConfig = (mode = 'fixed') => ({source: {provider: 'antigravity', account_id: 'antigravity_one'},
@@ -200,6 +203,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.selectOption('[data-session-policy]', 'auto');
     await page.waitForFunction(() => !document.querySelector('[data-session-restart-submit]').disabled);
     assert.equal(await page.locator('[data-session-target]').isVisible(), false, 'auto mode does not ask for an account');
+    assert.deepEqual(await page.evaluate(() => catalogReads.at(-1)), {backend: 'codex', residentId: 'fixture'});
+    await page.selectOption('[data-runtime-editor="target"] [data-runtime-setting="model"]', 'gpt-6.3-astra');
     assert.equal(await page.locator('[data-session-credits-consent]').isVisible(), false, 'automatic selection cannot grant credits to a preview');
     assert.equal(await page.locator('[data-runtime-editor="target"] [data-runtime-setting="account_selection"]').isVisible(), false, 'only one policy control');
     if (process.env.RUNTIME_SELECTION_SCREENSHOT) await surface.screenshot({path: process.env.RUNTIME_SELECTION_SCREENSHOT});
@@ -207,7 +212,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.waitForFunction(() => requests.length === 3);
     assert.deepEqual(await page.evaluate(() => ({provider: requests[2].target_provider, model: requests[2].model, policy: requests[2].account_selection,
       account: requests[2].target_account || null, resumesFailedInput: Object.hasOwn(requests[2], 'resume_failed_input')})),
-      {provider: 'codex', model: 'codex-model', policy: 'auto', account: null, resumesFailedInput: false});
+      {provider: 'codex', model: 'gpt-6.3-astra', policy: 'auto', account: null, resumesFailedInput: false});
     // Changing only the policy is a settings save; it never replaces the live Session.
     await page.evaluate(() => openSettings(selectionConfig()));
     await page.selectOption('[data-session-policy]', 'auto');
@@ -278,6 +283,28 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       assert.equal(await page.locator('[data-session-restart-cancel]').isVisible(), false, 'waiting for input is not an in-flight migration');
     }
     await page.keyboard.press('Escape');
+    // A resident already on the Luna-only subscription may explicitly switch for Astra.
+    await page.evaluate(() => {
+      catalogMode = 'normal';
+      openSettings({runtime_settings: {model: 'luna', account_selection: 'auto'},
+        runtime_catalog: {...selectionCatalog('codex', 'one'), account_kind: 'subscription_login',
+          models: ['luna'], default_model: 'luna'}});
+    });
+    const boundModel = page.locator('[data-runtime-editor="current"] [data-runtime-setting="model"]');
+    await page.waitForSelector('[data-runtime-editor="current"] option[value="gpt-6.3-astra"]', {state: 'attached'});
+    assert.equal(await boundModel.inputValue(), 'luna');
+    assert.equal(await page.locator('[data-session-restart-submit]').isDisabled(), true);
+    await page.selectOption('[data-session-policy]', 'fixed');
+    assert.doesNotMatch(await boundModel.innerText(), /astra/);
+    await page.selectOption('[data-session-policy]', 'auto');
+    await boundModel.selectOption('gpt-6.3-astra');
+    assert.match(await page.locator('[data-session-restart-submit]').innerText(), /切换账号/);
+    await page.click('[data-session-restart-submit]');
+    await page.waitForFunction(() => requests.at(-1)?.model === 'gpt-6.3-astra');
+    const handoff = await page.evaluate(() => requests.at(-1));
+    assert.equal(handoff.account_selection, 'auto');
+    assert.equal(handoff.target_provider, 'codex');
+    assert.equal(handoff.target_account, undefined);
     assert.deepEqual(errors, []);
     console.log('PASS runtime panel: one page in a dialog and in place, 1200/840/390px, X/Escape/backdrop/cancel, save, handoff, credits and initialization');
   } finally {await browser.close();}

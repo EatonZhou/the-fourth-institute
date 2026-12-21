@@ -9,6 +9,7 @@ from .restart_handoff import can_preserve as can_preserve_restart_input
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_domain as resident_execution_domain, execution_provider as resident_execution_provider, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain, state as resident_state
 from ..domain_ports import execution_port
 from .access import manage_refusal
+from . import automatic_models
 from .default_backend import require_account_route, selection_options
 from .intake_reason import should_switch_closed_account
 from .lifecycle import LifecycleStepPending
@@ -194,6 +195,14 @@ def get_resident_runtime_route(resident_id: str, actor: str = "") -> dict[str, A
         "backend": resident_backend.execution_backend(target.record),
         "account_id": str(account.get("account_id") or ""),
     }
+
+
+def get_resident_automatic_catalog(resident_id: str, actor: str, provider: str) -> dict[str, Any]:
+    from .access import can_manage
+    target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)
+    if not can_manage(target.record, canonical_actor_id(actor)):
+        raise manage_refusal(target.record)
+    return automatic_models.catalog(target.resident_id, provider)
 
 
 def get_resident_restart_options(
@@ -392,7 +401,7 @@ def restart_resident_session(
     active_execution_policy = str(body.get("active_execution_policy") or "wait").strip().lower()
     if active_execution_policy not in SESSION_RESTART_ACTIVE_EXECUTION_POLICIES:
         raise ValueError("active_execution_policy 必须是 wait 或 cancel")
-    restart_target = _restart_target(body, source, source_provider, target_provider)
+    restart_target = _restart_target(body, source, source_provider, target_provider, resident_id=resident_id)
     if operation == "switch_account" and not restart_target.same_route and not portal_reason:
         from management_portal.execution.accounts.backends import may_use
         allowed, _ = may_use(resident_id, restart_target.provider, restart_target.route)
@@ -497,6 +506,7 @@ def _restart_providers(body: Mapping[str, Any], source: Mapping[str, Any]) -> tu
 
 def _restart_target(
     body: Mapping[str, Any], source: Mapping[str, Any], source_provider: str, target_provider: str,
+    *, resident_id: str = "",
 ) -> _RestartTarget:
     source_route = source["account_id"]
     from management_portal.execution.accounts.selection_contract import mode
@@ -504,6 +514,8 @@ def _restart_target(
     if automatic and (body.get("target_account") or target_provider == "provider_api"):
         raise ValueError("按额度自动选择仅适用于原生后端，且不能同时指定固定账号")
     requested_route = str(body.get("target_account") or "").strip()
+    if automatic and resident_id:
+        requested_route = automatic_models.route(resident_id, target_provider, body)
     inherit = not automatic and not requested_route and source_provider == target_provider
     if inherit:
         requested_route = source_route

@@ -86,6 +86,9 @@ def test_society_page_catalog_and_file_download_keep_principal(entry, monkeypatc
     e.resident.get_resident_runtime_route.return_value = {'account_id': 'codex_fixture'}
     assert e.call('/api/agent-workbench/agent-backends?resident_id=' + RESIDENT)[0] == 200
     e.resident.get_resident_runtime_route.assert_called_once_with(RESIDENT, principal)
+    e.resident.get_resident_automatic_catalog.return_value = {"models": ["astra", "luna"]}
+    assert e.call('/api/agent-workbench/agent-runtime-catalog?resident_id=' + RESIDENT + '&backend=codex')[0] == 200
+    e.resident.get_resident_automatic_catalog.assert_called_once_with(RESIDENT, principal, 'codex')
     assert e.call('/api/agent-workbench/resident-discovery/recommend/latest', 'POST')[0] == 200
     e.recommendation.latest_recommendation.assert_called_once_with(actor=principal)
     assert e.call('/api/agent-workbench/resident-discovery/contexts', 'POST')[0] == 200

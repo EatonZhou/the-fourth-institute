@@ -123,17 +123,13 @@ class AgentWorkbenchHttp:
     def _runtime_catalog(self, request, parsed, actor, *, include_backends):
         try:
             query = parse_qs(parsed.query)
-            resident_id = str((query.get("resident_id") or [""])[0])
-            runtime_route = web_clients.resident_api.get_resident_runtime_route(
-                resident_id, actor
-            ) if resident_id else {}
-            catalog = web_clients.execution_api.runtime_catalog(
-                account_id=str(runtime_route.get("account_id") or (query.get("account_id") or [""])[0]),
-                backend=str(runtime_route.get("backend") or (query.get("backend") or [""])[0]),
+            catalog = web_clients.runtime_catalog(
+                actor, resident_id=str((query.get("resident_id") or [""])[0]),
+                account_id=str((query.get("account_id") or [""])[0]),
+                backend=str((query.get("backend") or [""])[0]),
                 include_backends=include_backends,
             )
-            from management_portal.execution.accounts.backends import offered
-            return http_responses._serve_json(request, 200, offered(resident_id or actor, catalog))
+            return http_responses._serve_json(request, 200, catalog)
         except Exception as exc:
             return http_responses._serve_agent_workbench_error(request, exc)
 
