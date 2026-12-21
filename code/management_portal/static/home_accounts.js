@@ -363,10 +363,10 @@
         return window.PortalI18n.html`<form data-account-threshold="${esc(row.account_id)}" data-threshold-metric="${esc(threshold?.metric)}" data-threshold-unit="${esc(threshold?.unit)}">
           <label><span>${account.details_scope === "model_api" ? window.PortalI18n.html`${esc(row.account_id)} · ` : ""}${esc(label)}${threshold?.unit ? window.PortalI18n.html` (${esc(threshold.unit)})` : ""}</span><input type="number" name="close_threshold" min="0" ${threshold?.metric === "percent" ? 'max="100"' : ""} step="any" required aria-label="${esc(window.PortalI18n.text`${row.account_id} Close 阈值 (${threshold?.unit || "—"})`)}" value="${esc(edit?.value ?? (known ? threshold.value : ""))}" ${disabled ? "disabled" : ""}></label>
           ${currentCanSetScheduler(row.account_id) ? window.PortalI18n.html`<button type="submit" class="portalButton is-compact" ${disabled || changedUnit ? "disabled" : ""}>${edit?.pending ? window.PortalI18n.t("保存中…") : window.PortalI18n.t("保存")}</button>` : ""}
-          ${route.provider === "codex" && route.kind === "subscription_login" && route.credits_supported === true ? window.PortalI18n.html`<label class="account-credits-toggle"><input type="checkbox" name="allow_credits" aria-label="允许使用 credits" ${(edit?.allowCredits ?? route.allow_credits ?? false) ? "checked" : ""} ${disabled ? "disabled" : ""}><span>允许使用 credits</span></label>` : ""}
+          ${route.credits_supported === true ? window.PortalI18n.html`<label class="account-credits-toggle"><input type="checkbox" name="allow_credits" aria-label="允许使用 credits" ${(edit?.allowCredits ?? route.allow_credits ?? false) ? "checked" : ""} ${disabled ? "disabled" : ""}><span>允许使用 credits</span></label>` : ""}
           ${state?.error ? window.PortalI18n.html`<p role="alert">${esc(state.error)}</p>` : !known && !state?.loading ? window.PortalI18n.markup('<p role="status">当前账号的阈值设置暂不可用，请刷新</p>') : changedUnit ? window.PortalI18n.markup('<p role="alert">阈值单位已变化，请重新输入</p>') : edit?.feedback ? window.PortalI18n.html`<p role="${edit.error ? "alert" : "status"}">${esc(edit.feedback)}</p>` : ""}
         </form>`;
-      }).join("")}<details class="account-details-help" ${accountDetails?.helpExpanded ? "open" : ""}><summary data-account-action="threshold-help">额度与 Credits 说明</summary><p class="account-details-note">正数阈值仍按剩余量自动暂停接单；阈值为 0 时，仅 Codex 订阅允许使用 credits 且 credits 有效可用，原生额度耗尽才不会自动 Close。允许使用 credits 不会打开手动 Closed 的 Resident；其他账号额度耗尽仍会暂停。</p></details></section>`;
+      }).join("")}<details class="account-details-help" ${accountDetails?.helpExpanded ? "open" : ""}><summary data-account-action="threshold-help">额度与 Credits 说明</summary><p class="account-details-note">正数阈值按剩余量自动暂停接单。阈值为 0 时，原生额度耗尽仍会暂停接单。支持 credits 的账号开启此选项且 credits 有效可用时，可在原生额度耗尽后继续接单。此选项不会打开手动关闭的 Resident。</p></details></section>`;
     }
 
     async function loadAccountThresholds(details, version) {
@@ -409,7 +409,7 @@
         const route = latest.accounts?.find(row => row.account_id === id);
         const threshold = route?.close_threshold;
         if (!threshold?.supported || !["percent", "balance"].includes(metric) || threshold.metric !== metric || threshold.unit !== unit) throw new Error("阈值单位不可用或已变化，请刷新后重新输入");
-        if (allowCredits !== undefined && (route.credits_supported !== true || route.provider !== "codex" || route.kind !== "subscription_login")) throw new Error("当前账号不支持 credits，请刷新后重试");
+        if (allowCredits !== undefined && route.credits_supported !== true) throw new Error("当前账号不支持 credits，请刷新后重试");
         if (![route.dispatch_interval_min_seconds, route.dispatch_interval_max_seconds].every(Number.isFinite)) throw new Error("执行账号设置不可用，请刷新后重试");
         const result = await window.PortalInstructionClient.execute("UpdateProviderAccount", {
           account_id: id,

@@ -18,18 +18,9 @@ from typing import Any
 from management_portal.execution.providers.claude_provider_catalog import login_environment
 from management_portal.execution.providers.claude_runtime import native_cli_path
 from management_portal.execution.providers.failures import is_authentication_failure
+from management_portal.execution.providers.claude.usage_windows import WINDOWS
 
 
-WINDOWS = {
-    "five_hour": "5 小时",
-    "seven_day": "每周",
-    "seven_day_opus": "Opus 每周",
-    "seven_day_sonnet": "Sonnet 每周",
-    # The subscription's weekly allowance for models otherwise billed to usage
-    # credits (Fable); when rejected the CLI says "You've reached your Fable limit".
-    "seven_day_overage_included": "Fable 每周",
-    "overage": "额外用量",
-}
 MAX_AGE_SECONDS = 300
 # The CLI's /usage alone takes 7-12 s and 12-20 s end to end on a loaded host;
 # the read runs in the background, so the bound only catches a hung process.

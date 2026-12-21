@@ -1,5 +1,6 @@
 """Project account observations for billing resources and Home."""
 from __future__ import annotations
+from ..providers.declarations import subscription_usage
 from .exchange_rates import comparison
 from .subscription_pricing import monthly_estimate
 from .usage_projection import quota_windows
@@ -28,6 +29,7 @@ def with_account_resources(accounts, exchange_rates):
 
 def home_subscription(account):
     provider = account.get("provider")
+    policy = subscription_usage(provider)
     subscription = account.get("subscription") or {}
     tier = subscription.get("tier") or {}
     name, key = tier.get("name"), tier.get("id")
@@ -36,9 +38,9 @@ def home_subscription(account):
         "quota_windows": quota_windows(account),
         "monthly_estimate": monthly_estimate(provider, subscription),
         "tier_label": name or key,
-        "tier_detail": key if name and name != key and provider != "kimi" else None,
+        "tier_detail": key if name and name != key and policy.show_tier_id else None,
         "region_label_key": {"REGION_CN": "中国区", "REGION_OVERSEA": "国际区"}.get(subscription.get("region")),
-        "show_refresh_cards": provider in {"codex", "claude", "antigravity"},
+        "show_refresh_cards": policy.show_refresh_cards,
     }
 
 

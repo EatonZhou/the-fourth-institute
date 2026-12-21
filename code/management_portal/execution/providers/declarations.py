@@ -8,7 +8,8 @@ from .codex.route_media import route_takes_images as codex_route_takes_images
 
 from .account_probes import AccountProbe, claude_verification_required, prepare_claude, prepare_codex, prepare_kimi
 from .account_runtime import AccountRuntime, AntigravityRuntime, CodexRuntime, KimiRuntime, NO_ACCOUNT_PROCESS
-from .account_declarations import AccountOperation, LoginProfile
+from .account_declarations import AccountOperation, LoginProfile, SubscriptionUsage
+from .subscription_usage import ANTIGRAVITY_USAGE, CLAUDE_USAGE, CODEX_USAGE, KIMI_USAGE
 
 from ..harness.capability_names import ACTIVE_TURN_INPUT, NATIVE_IMAGE_INPUT, AUTO_COMPACT_THRESHOLD, CONTEXT_USAGE_EVENTS, ERROR_CONTINUATION, INPUT_IMAGE_DETAIL, NATIVE_MCP, NATIVE_TOOL_EVENTS, PORTAL_TOOLS, SUBAGENT_EVENTS, SUBAGENT_STOP, SUBAGENTS, TURN_REASONING_EFFORT
 
@@ -144,6 +145,7 @@ class ProviderDeclaration:
     resident_tool_instructions: str = ""
     paid_session_credits: bool = False
 
+    subscription_usage: SubscriptionUsage = field(default_factory=SubscriptionUsage)
     account_runtime: AccountRuntime = NO_ACCOUNT_PROCESS
     account_kinds: tuple[str, ...] = ()
     account_config_fields: tuple[str, ...] = ()
@@ -240,6 +242,7 @@ DEFAULT_DECLARATIONS = {
     p.provider: p for p in (
         ProviderDeclaration("antigravity", "Google Antigravity", frozenset({"create", "turn", "compact", "release"}),
                       ("model", "permissions", "collaboration_mode"), 'management_portal.execution.providers.antigravity_accounts',
+                      subscription_usage=ANTIGRAVITY_USAGE,
                       account_runtime=AntigravityRuntime(),
                       account_kinds=('subscription_login',),
                       active_turn_input=True, media=True,
@@ -278,6 +281,7 @@ DEFAULT_DECLARATIONS = {
                       canonical_history_import="validated_codex_history",
                       display_only_segment_hook="management_portal.execution.providers.codex.history.is_display_only_reasoning",
                       display_only_segment_types=("model",),
+                      subscription_usage=CODEX_USAGE,
                       account_runtime=CodexRuntime(),
                       account_probe=AccountProbe(observed_subscription_catalog=True, prepare=prepare_codex),
                       account_kinds=('subscription_login', 'api_profile'),
@@ -312,6 +316,7 @@ DEFAULT_DECLARATIONS = {
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP})),
         ProviderDeclaration("claude", "Claude Code", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort", "permissions"), 'management_portal.execution.providers.claude_provider_catalog', adapter='management_portal.execution.providers.claude.backend.ClaudeBackend', account_adapter="ClaudeAccounts", options_adapter="ClaudeOptions", session_commands=("checkpoints", "rewind"), resume_without_session=True,
+                      subscription_usage=CLAUDE_USAGE,
                       account_runtime=NO_ACCOUNT_PROCESS,
                       account_probe=AccountProbe(prepare=prepare_claude, verification_required=claude_verification_required),
                       account_kinds=('subscription_login', 'api_profile'), account_config_fields=("models", "default_model"),
@@ -338,6 +343,7 @@ DEFAULT_DECLARATIONS = {
                       self_started_usage="management_portal.execution.unattributed_usage.record_self_started_claude_usage"),
         ProviderDeclaration("kimi", "Kimi Code", frozenset({"create", "turn", "fork", "compact", "release"}),
                       ("model", "permissions"), media=True, local_file_read=True, adapter='management_portal.execution.providers.kimi.backend.KimiBackend', native_questions=True, account_adapter="KimiAccounts", options_adapter="KimiOptions", previous_session_settings={"native_questions": False}, api_protocol="openai_chat",
+                      subscription_usage=KIMI_USAGE,
                       account_runtime=KimiRuntime(),
                       account_probe=AccountProbe(observed_subscription_catalog=True, prepare=prepare_kimi),
                       account_kinds=('subscription_login', 'service', 'api_profile'),
@@ -419,6 +425,11 @@ def account_probe(provider: str | None) -> AccountProbe:
         return DIRECT_API_PROBE
     definition = DECLARATIONS.get(provider)
     return definition.account_probe if definition else AccountProbe()
+
+
+def subscription_usage(provider: str | None) -> SubscriptionUsage:
+    definition = DECLARATIONS.get(provider)
+    return definition.subscription_usage if definition else SubscriptionUsage()
 
 
 def account_runtime(provider: str) -> AccountRuntime:

@@ -12,6 +12,8 @@
 
 执行账号在 Home 摘要中分别提供用量窗口和参考月价。两者只使用已有观察，不触发原生查询。展示结果不参与额度判定、接单、切换和计费。
 
+Provider 在声明中绑定订阅展示策略。窗口策略根据已有读数和档位给出顺序、标签、分组和占位规则，指定采集失败且已有耗尽记录时是否保留其他陈旧读数。价格策略指定地区价目、缺省地区和档位字段的匹配顺序。策略还声明是否展示档位编号和刷新卡。未声明策略时按原生顺序显示读数，月价未知，隐藏刷新卡。公共投影统一处理数值有效性和价目有效期。
+
 - `quota_windows` 按展示顺序给出窗口身份、标签键、可选分组标签键、是否适用、是否进入摘要、是否按周刷新、读数状态、剩余百分比、观察时间、重置时间和陈旧标记。百分比未知时为 null，零是有效读数。首页跳过不适用的窗口，适用但未知的窗口显示占位。摘要外的耗尽窗口仍提供提示，陌生窗口保留原标签或身份。原生 `rate_limits` 和调度阈值的判断保持独立。
 - `monthly_estimate` 按档位和价目适用地区匹配。通用价目标为 global，分地区价目必须匹配已知地区。估算给出金额、币种、参考来源、依据版本、生效时间和可选失效时间，时间以 UTC 秒表示，生效时刻包含在有效期内，失效时刻不包含。版本时间表示 Portal 采用该版参考价的时间。缺价、地区不明且无通用价、未生效或已失效时状态为 unknown，金额与币种为空。详情保留套餐名并提示月价未知。页面重新渲染缓存时同样遵守失效时间。
 
@@ -123,7 +125,7 @@ Antigravity 因执行时收到额度拒绝而自动关闭接单后，恢复任�
 
 #### 账号级允许使用 credits
 
-`UpdateProviderAccount` 接受可选布尔参数 `allow_credits`，默认未保存时为 false，省略时保留原值，显式 false 撤销账号级允许；非布尔值拒绝。仅 Provider 为 Codex 且 kind 为 `subscription_login` 的账号声明 `credits_supported=true`；其他账号不能开启。设置沿用原调度设置的权限、持久审计和容量键，不改变账号登记或权限方案。
+`UpdateProviderAccount` 接受可选布尔参数 `allow_credits`，默认未保存时为 false，省略时保留原值，显式 false 撤销账号级允许；非布尔值拒绝。服务端对声明付费 credits 能力的 Provider 的 `subscription_login` 账号返回 `credits_supported=true`。当前只有 Codex 订阅满足条件。Home 仅在该字段明确为 true 时显示开关，保存前按最新账号快照复核这一字段。服务端独立校验，其他账号不能开启。设置沿用原调度设置的权限、持久审计和容量键，不改变账号登记或权限方案。
 
 Home 勾选或取消立即按账号保存 allow_credits，刷新按持久值回显。ListProviderAccounts、UpdateProviderAccount.settings 和 Home 同时返回偏好与 credits_supported。支持的账号明确允许且原生额度确已耗尽时，新鲜、已认证、非陈旧的 credits 样本须满足 has_credits 且余额为正或 unlimited，观察才报告 credits_active。有效时可释放观察者的阈值关闭；原生剩余量、used_up、人工 Closed、计费身份及 Provider 实际结果保持真实。
 

@@ -233,9 +233,9 @@ def test_subscription_estimate_is_region_and_time_scoped_and_does_not_change_quo
         return _subscription("kimi", [{"id": "limit7d", "remaining_percent": 2.17}],
                              subscription={"region": region, "tier": {"name": "Moderato", "id": "20"}})
 
-    key = ("kimi", "REGION_CN")
-    edition = pricing._PRICES[key]
-    monkeypatch.setitem(pricing._PRICES, key, replace(edition, effective_at=100, expires_at=200))
+    prices = pricing.subscription_usage("kimi").prices
+    edition = prices["REGION_CN"]
+    monkeypatch.setitem(prices, "REGION_CN", replace(edition, effective_at=100, expires_at=200))
     monkeypatch.setattr(pricing, "time", Mock(time=lambda: 100))
     reference = row("REGION_CN")
     estimate = reference["monthly_estimate"]
@@ -271,3 +271,56 @@ def test_failed_summary_preserves_stale_readings_and_reserved_exhaustion():
     assert [(w["id"], w["remaining_percent"], w["stale"]) for w in failed["quota_windows"] if w["applicable"]] == [
         ("five_hour", 0, True), ("seven_day", 25, True)]
     assert account["rate_limits"] == [{"id": "seven_day", "remaining_percent": 25}]
+
+
+def test_provider_declaration_controls_usage_and_pricing_without_account_name_rules(monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.execution.accounts.quota import supports_credits
+    from management_portal.execution.providers.account_declarations import PriceList, SubscriptionUsage, UsageWindow
+    from management_portal.execution.providers.declarations import DECLARATIONS, ProviderDeclaration
+
+    def windows(readings, tier):
+        yield UsageWindow(readings[1], label=tier["name"], weekly=True)
+        yield UsageWindow(readings[0], summary=False)
+
+    policy = SubscriptionUsage(
+        windows=windows, show_refresh_cards=True, show_tier_id=False,
+        default_region="local", price_tier_fields=("code",),
+        prices={"local": PriceList("EUR", {"sample": 12}, "fixture", version="v1", effective_at=1)},
+    )
+    provider = ProviderDeclaration("example", "Example", frozenset(), (), subscription_usage=policy,
+                                   account_kinds=("subscription_login",), paid_session_credits=True)
+    monkeypatch.setitem(DECLARATIONS, provider.provider, provider)
+    readings = [{"id": "detail", "remaining_percent": 0}, {"id": "main", "remaining_percent": 101}]
+    subscription = {"tier": {"id": "internal", "name": "Public", "code": " SAMPLE "}}
+    row = _subscription("example", readings, subscription=subscription)
+    main, detail = row["quota_windows"]
+    assert main["id"] == "main" and main["label_key"] == "Public" and main["weekly"]
+    assert main["status"] == "unknown" and main["remaining_percent"] is None
+    assert not detail["summary"] and detail["remaining_percent"] == 0
+    assert row["show_refresh_cards"] and row["tier_detail"] is None
+    assert row["monthly_estimate"] == {
+        "status": "estimated", "region": "local", "currency": "EUR", "amount": 12,
+        "version": "v1", "source": "fixture", "effective_at": 1, "expires_at": None,
+    }
+    assert supports_credits(SimpleNamespace(provider="example", kind="subscription_login"))
+    assert not supports_credits(SimpleNamespace(provider="example", kind="api_profile"))
+    unknown = _subscription("unregistered", readings, subscription=subscription)
+    assert [w["id"] for w in unknown["quota_windows"]] == ["detail", "main"]
+    assert unknown["monthly_estimate"]["status"] == "unknown"
+    assert not unknown["show_refresh_cards"] and unknown["tier_detail"] == "internal"
+
+
+def test_summary_labels_and_partial_pools_are_provider_owned():
+    short = {"id": "primary", "window_duration_mins": 43200, "label": "Native"}
+    assert _subscription("codex", [short])["quota_windows"][0]["label_key"] == "每月"
+    assert _subscription("other", [short])["quota_windows"][0]["label_key"] == "Native"
+    extra = {"id": "unseen", "remaining_percent": 0}
+    partial = _subscription("antigravity", [extra])["quota_windows"]
+    assert [w["group_label_key"] for w in partial[:-1]] == [None, None, "其他", "其他"]
+    assert all(w["status"] == "unknown" for w in partial[:-1])
+    assert partial[-1]["id"] == "unseen" and not partial[-1]["summary"]
+    assert _subscription("antigravity", [])["quota_windows"] == []
+    kimi = _subscription("kimi", [extra, {"id": "limit7d"}], subscription={"tier": {"id": "20", "name": "Plus"}})
+    assert [(w["id"], w["summary"]) for w in kimi["quota_windows"]] == [("limit7d", True), ("unseen", False)]
+    assert kimi["tier_detail"] is None and not kimi["show_refresh_cards"]

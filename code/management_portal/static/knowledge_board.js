@@ -481,10 +481,7 @@ document.getElementById("fpImportance").addEventListener("change", (e) => {
 });
 
 function knowledgeReadingPane() {
-  for (let node = el.mText; node && node !== el.modal; node = node.parentElement) {
-    if (["auto", "scroll"].includes(getComputedStyle(node).overflowY)) return node;
-  }
-  return null;
+  return el.mText.closest(".detailContentPane");
 }
 
 function trackKnowledgeLocation() {
@@ -537,19 +534,24 @@ async function init() {
     openDetail(targetItemId, { updateHistory: false }).catch(alertError);
     return;
   }
-  detailHistory.restoreReturnPosition(saved.scroll);
-  if (saved.item) {
-    detailHistory.replace({ item: saved.item });
-    try {
-      await openDetail(saved.item, { updateHistory: false });
-      if (state.detailFileId === saved.item && saved.readingScroll) {
-        const pane = knowledgeReadingPane();
-        if (pane) pane.scrollTop = saved.readingScroll;
-      }
-    } catch (error) {
-      if (state.detailFileId === saved.item) await closeModal();
-      alertError(error);
+  if (!saved.item) {
+    detailHistory.restoreReturnPosition(saved.scroll);
+    return;
+  }
+  if (saved.scroll) window.scrollTo(0, saved.scroll);
+  detailHistory.replace({ item: saved.item });
+  try {
+    await openDetail(saved.item, { updateHistory: false });
+    if (state.detailFileId !== saved.item) return;
+    if (detailDocumentSession?.snapshot()?.status === "error") {
+      await closeModal();
+      return;
     }
+    const pane = knowledgeReadingPane();
+    if (pane && saved.readingScroll) pane.scrollTop = saved.readingScroll;
+  } catch (error) {
+    if (state.detailFileId === saved.item) await closeModal();
+    alertError(error);
   }
 }
 

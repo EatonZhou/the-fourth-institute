@@ -1,5 +1,7 @@
-"""Provider account operation and login declarations."""
-from dataclasses import dataclass
+"""Provider account operations, login and subscription display contracts."""
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from importlib import import_module
 from typing import Any
 
@@ -62,3 +64,43 @@ class LoginProfile:
         path = getattr(self, f"{name}_hook")
         module, _, function = path.rpartition(".")
         return getattr(import_module(module), function)
+
+
+@dataclass(frozen=True)
+class UsageWindow:
+    """A native observation or placeholder plus its display instructions."""
+
+    item: dict
+    label: str | None = None
+    group: str | None = None
+    weekly: bool = False
+    summary: bool = True
+    applicable: bool = True
+    full_label: str | None = None
+
+
+def native_windows(windows, tier):
+    return (UsageWindow(item) for item in windows)
+
+
+@dataclass(frozen=True)
+class PriceList:
+    currency: str
+    prices: dict[str, int]
+    source: str
+    version: str = "2026-11-14"
+    effective_at: int = int(datetime(2026, 11, 14, tzinfo=timezone.utc).timestamp())
+    expires_at: int | None = None
+
+
+@dataclass(frozen=True)
+class SubscriptionUsage:
+    """Display policy only. No provider calls, billing or scheduling decisions."""
+
+    windows: Callable[[list[dict], dict], Iterable[UsageWindow]] = native_windows
+    keep_unreserved_readings: bool = False
+    show_refresh_cards: bool = False
+    show_tier_id: bool = True
+    prices: dict[str, PriceList] = field(default_factory=dict)
+    default_region: str | None = "global"
+    price_tier_fields: tuple[str, ...] = ("id", "name")

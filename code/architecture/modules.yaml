@@ -1710,6 +1710,7 @@ modules:
   - management_portal/resources/creation.py
   - management_portal/resources/creation_git.py
   - management_portal/resources/deleted_identity_boundary.py
+  - management_portal/resources/directory/file_policy.py
   - management_portal/resources/directory/identity_lifecycle.py
   - management_portal/resources/directory/isa.py
   - management_portal/resources/directory/pagination.py
@@ -3073,10 +3074,12 @@ modules:
   - management_portal/execution/providers/codex/route_media.py
   - management_portal/execution/providers/codex/api_config.py
   - management_portal/execution/providers/claude/permissions.py
+  - management_portal/execution/providers/claude/usage_windows.py
   - management_portal/execution/providers/activation_state.py
   - management_portal/execution/providers/account_declarations.py
   - management_portal/execution/providers/account_runtime.py
   - management_portal/execution/providers/account_probes.py
+  - management_portal/execution/providers/subscription_usage.py
   - core_skills/create-skill/SKILL.md
   - core_skills/create-skill/portal-role-skill.md
   - core_skills/create-skill/project-local-skill.md
@@ -3506,6 +3509,7 @@ modules:
   - management_portal/features/paper/page_tools.py
   - management_portal/features/paper/reader_tools.py
   - management_portal/features/paper/tools.py
+  - management_portal/features/paper/translation_assembly.py
   - management_portal/features/paper/translation_binding.py
   - management_portal/features/paper/translation_cache.py
   - management_portal/features/paper/translation_engines.py

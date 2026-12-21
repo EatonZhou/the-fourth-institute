@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .types import ExecutionAccount
 from ..providers.codex.route_media import api_registration as codex_api_registration
+from ..providers.claude.usage_windows import WINDOWS as CLAUDE_WINDOWS
 from ..providers.declarations import DECLARATIONS
 from .subscription_tier import tier_sample
 
@@ -358,7 +359,6 @@ class ClaudeAccounts:
         if not error and snapshot.get("quota_status") == "available":
             login_observation = "logged_in"
             login_observed_at = min((w["observed_at"] for w in windows if w.get("observed_at")), default=None)
-        from management_portal.execution.providers.claude_account_usage import WINDOWS as CLAUDE_WINDOWS
         found = {window["id"] for window in windows}
         windows = [*windows, *({"id": key, "remaining_percent": None, "stale": False} for key in ("five_hour", "seven_day") if key not in found)]
         # Labels follow the window id here, so renaming one never waits for a
