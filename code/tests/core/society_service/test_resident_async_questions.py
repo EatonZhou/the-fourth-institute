@@ -544,3 +544,34 @@ def test_answer_joins_current_turn_once_ahead_of_waiting_input(resident_record, 
     assert not resident_execution_work.send_now_inputs(job)
     expected = [answer["message_id"]] if refused else []
     assert [item["user_message_id"] for item in job["queue"]] == [*expected, waiting["message_id"]]
+
+
+def test_later_auto_merge_keeps_queued_answer_and_revision_independent(resident_record):
+    """不能注入时，随后普通消息的自动合并仍保留两次回答的投递身份。"""
+    from management_portal.society_service.resident import runtime_domain
+
+    rid = resident_record["resident_id"]
+    runtime_domain.write_resident_runtime_settings(resident_record, {"auto_merge": True, "auto_inject": False})
+    source = persist_question(resident_record)
+    job = resident_execution_work.read(resident_record)
+    job["stop_requested_at"] = "2026-10-14T00:01:00Z"
+    resident_execution_work.write(resident_record, job)
+    original = reply(rid, source)
+    quote = {"message_id": source["message_id"]}
+
+    def message(char):
+        return {"message_id": "msg_" + char * 32, "role": "user", "quote": quote,
+                "content_parts": [{"type": "text", "text": "我重新回答了以下问题：" + char}]}
+
+    revision, first, second = map(message, "abc")
+    revision["content_parts"].append({
+        "type": "question_answer_revision", "source_message_id": source["message_id"],
+        "question_key": original["message_id"], "answers": [{"question_index": 0, "answer": "全部"}],
+    })
+    for item in (original, revision, first, second):
+        resident_protocol.deliver_resident_input({"resident_id": rid, "message": item}, "CASE-A")
+    queue = resident_execution_work.read(resident_record)["queue"]
+    assert [item["user_message_id"] for item in queue[:2]] == [original["message_id"], revision["message_id"]]
+    assert queue[1]["input_message"]["quote"]["message_id"] == source["message_id"]
+    assert len(queue) == 3
+    assert [m["user_message_id"] for m in queue[2]["mailbox_members"]] == [first["message_id"], second["message_id"]]

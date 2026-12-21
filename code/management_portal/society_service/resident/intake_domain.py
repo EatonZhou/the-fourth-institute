@@ -1269,17 +1269,13 @@ def _bootstrap_session(request: ResidentInput, record: dict[str, Any], prepared:
 
 def _automatic_queue_policy(request, prepared, settings) -> tuple[bool, bool]:
     """Choose injection and waiting-queue merge at the receiving Resident."""
-    from management_common.async_questions import answered_set
+    from management_common.async_questions import requires_independent_delivery
 
     if not prepared.deferred_delivery or not request.activation.starts_turn or request.isolated:
         return False, False
     # The active turn may be waiting for this answer. Keep its own delivery
     # identity even when the provider cannot append and it must start a turn.
-    if answered_set(request.protocol_input) or any(
-        part.get("type") == "question_answer_revision" and part.get("source_message_id")
-        and part["source_message_id"] == (request.quote or {}).get("message_id")
-        for part in (request.protocol_input or {}).get("content_parts") or []
-    ):
+    if requires_independent_delivery(request.protocol_input, quote=request.quote):
         return True, False
     return bool(settings.get("auto_inject")), bool(settings.get("auto_merge"))
 

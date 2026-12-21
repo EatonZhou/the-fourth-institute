@@ -188,13 +188,12 @@ def accept_group(resident_id, item, superseded):
 
 def merge_waiting(resident_id, queue, now):
     """Combine waiting requests across senders without borrowing a sender's authority."""
-    from management_common.async_questions import ANSWER_PART
+    from management_common.async_questions import requires_independent_delivery
     from . import input_scope
 
     def eligible(member):
-        parts = (member.get("input_message") or {}).get("content_parts") or []
         return not (member.get("execution_id") or resident_execution_work.is_compact(member)
-                    or any(part.get("type") == ANSWER_PART for part in parts))
+                    or requires_independent_delivery(member.get("input_message")))
 
     candidates = {
         index: item.get("mailbox_members") or [item]

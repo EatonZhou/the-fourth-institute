@@ -153,6 +153,20 @@ def answered_set(message: Mapping[str, Any] | None) -> str:
     return ""
 
 
+def requires_independent_delivery(message: Mapping[str, Any] | None, *, quote=None) -> bool:
+    """Keep answers and revisions quoting their question separate during automatic delivery."""
+    if answered_set(message):
+        return True
+    message = message or {}
+    reference = message.get("quote") if quote is None else quote
+    source = reference.get("message_id") if isinstance(reference, Mapping) else None
+    return bool(source) and any(
+        isinstance(part, Mapping) and part.get("type") == "question_answer_revision"
+        and part.get("source_message_id") == source
+        for part in message.get("content_parts") or ()
+    )
+
+
 def visible_message_input_ids(messages: list[dict[str, Any]]) -> list[str]:
     from management_common.resident_handoff_cards import projection
     identities = {message["message_id"] for message in messages}
