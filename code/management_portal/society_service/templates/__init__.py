@@ -10,11 +10,18 @@ from .registry import ApplyContext, TemplateError
 from ..lineage import aggregate as lineage_aggregate
 from ..graph.script_candidate import reconcile, template_items
 from .marketplace import describe as describe
+from . import familize, prompt, role, structure
+
+
+# Assemble the kinds here so snapshot storage can inspect registered slots
+# without loading implementations that themselves read persisted recipes.
+for _kind in (prompt.KIND, structure.KIND, familize.KIND, role.KIND):
+    kinds.register(_kind)
 
 
 def create_family(lineage_id, resident_ids, actor, *, template_id=None, **options):
     """Supply the saved recipe to Family assembly after its admission checks."""
-    from . import familize, store
+    from . import store
 
     if not template_id:
         template_id = familize.TEMPLATE_ID

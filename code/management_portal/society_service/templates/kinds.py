@@ -1,7 +1,4 @@
-"""The template kinds and the normalization every template goes through.
-
-Kinds load on first use; ``store`` installs builtins in their normalized form.
-"""
+"""Template kind registry and normalization, independent of concrete kinds."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -12,7 +9,6 @@ from .registry import TemplateError, TemplateKind
 
 
 _KINDS: dict[str, TemplateKind] = {}
-_loaded = False
 
 
 def register(kind: TemplateKind) -> None:
@@ -21,19 +17,7 @@ def register(kind: TemplateKind) -> None:
     _KINDS[kind.key] = kind
 
 
-def _load() -> None:
-    global _loaded
-    if _loaded:
-        return
-    from . import familize, prompt, role, structure
-
-    for module in (prompt, structure, familize, role):
-        register(module.KIND)
-    _loaded = True
-
-
 def get(key: str) -> TemplateKind:
-    _load()
     try:
         return _KINDS[key]
     except KeyError:
@@ -41,7 +25,6 @@ def get(key: str) -> TemplateKind:
 
 
 def available() -> list[dict]:
-    _load()
     return [
         {
             "key": kind.key,
