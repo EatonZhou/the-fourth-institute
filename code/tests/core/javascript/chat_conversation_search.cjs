@@ -78,7 +78,7 @@ async function localSearch() {
   const long = `${'filler '.repeat(40)}the needle sits here ${'tail '.repeat(40)}`;
   const messages = [
     human('m1', 'Please fix the login bug in the form', 1),
-    agent('m2', 'The login handler drops the token\n\uE200genui\uE202{"display_report":{"report_id":"report_1234"}}\uE201\n\uE200visualize\uE202{"path":"/private/demo.html"}\uE201', 2),
+    agent('m2', 'The login handler drops the token\n\uE200genui\uE202{\n"display_report":{"report_id":"report_1234"}}\uE201\n\uE200visualize\uE202{\n"path":"/private/demo.html"\n}\uE201', 2),
     human('m3', '   ', 3),
     human('m4', 'Add tests for LOGIN later', 4),
     human('m5', 'A message from another Resident', 5),
