@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from html import escape
+import json
 from pathlib import PurePosixPath
 import re
 from typing import Any
@@ -222,10 +223,91 @@ def content_text(content: Any) -> str:
     return str(content or "")
 
 
-def chat_text_matches(parts, needle: str) -> bool:
+_CARD_START = re.compile(r"[\ue000-\uf8ff]genui")
+_CARD_OR_CODE = re.compile(r"(`+).*?\1|[\ue000-\uf8ff]genui[\ue000-\uf8ff]([^\ue000-\uf8ff]*)[\ue000-\uf8ff]")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _readable_agent_text(text: str) -> str:
+    """Mirror Chat's display policy for derived excerpts, never modify the stored reply."""
+    if not _CARD_START.search(text):
+        return text
+    label = ""
+
+    def omit_card(match):
+        nonlocal label
+        if match[1]:
+            return match[0]
+        try:
+            data = json.loads(match[2])
+        except (ValueError, RecursionError):
+            return match[0]
+        if not isinstance(data, dict):
+            return match[0]
+        automation = data.get("display_automation")
+        if isinstance(automation, dict) and isinstance(automation.get("automation_id"), str) and automation["automation_id"]:
+            label = "此处无法显示自动化卡片。"
+            return ""
+        if len(data) != 1:
+            return match[0]
+        kind, fields = next(iter(data.items()))
+        if not kind.startswith("display_") or not isinstance(fields, dict) or len(fields) != 1:
+            return match[0]
+        key, value = next(iter(fields.items()))
+        if not key.endswith("_id") or not isinstance(value, str) or not value:
+            return match[0]
+        label = "此处无法显示这张卡片。"
+        return ""
+
+    lines = []
+    fence = ""
+    for line in text.split("\n"):
+        marker = _FENCE.match(line)
+        if fence or marker:
+            if not fence:
+                fence = marker[1]
+            elif marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            lines.append(line)
+            continue
+        cleaned = _CARD_OR_CODE.sub(omit_card, line)
+        if cleaned == line or cleaned.strip():
+            lines.append(cleaned)
+    result = "\n".join(lines)
+    return label if label and not result.strip() else result
+
+
+def readable_chat_parts(parts, role):
+    """Join adjacent fragments only where a provider widget needs removing."""
+    if role not in ("agent", "assistant") or not any(
+        isinstance(p, Mapping) and p.get("type") == "text" and re.search(r"[\ue000-\uf8ff]", str(p.get("text") or ""))
+        for p in parts
+    ):
+        return parts
+    result = []
+    index = 0
+    while index < len(parts):
+        part = parts[index]
+        if not isinstance(part, Mapping) or part.get("type") != "text":
+            result.append(part)
+            index += 1
+            continue
+        start = index
+        while index < len(parts) and isinstance(parts[index], Mapping) and parts[index].get("type") == "text":
+            index += 1
+        raw = "".join(str(p.get("text") or "") for p in parts[start:index])
+        visible = _readable_agent_text(raw)
+        if raw == visible:
+            result.extend(parts[start:index])
+        else:
+            result.append({**part, "text": visible})
+    return result
+
+
+def chat_text_matches(parts, needle: str, *, role: str) -> bool:
     """Case-fold only visible text, never quote metadata, file names or cards."""
     return needle in "\n".join(
-        str(part.get("text") or "") for part in parts
+        str(part.get("text") or "") for part in readable_chat_parts(parts, role)
         if isinstance(part, Mapping) and part.get("type") == "text"
     ).casefold()
 

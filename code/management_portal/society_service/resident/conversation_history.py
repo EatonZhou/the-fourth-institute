@@ -230,7 +230,7 @@ class ConversationHistory:
             for rid in batch:
                 messages = projections[rid](rid, histories[rid])
                 for index, message in enumerate(messages):
-                    if chat_text_matches(message["content_parts"], needle):
+                    if chat_text_matches(message["content_parts"], needle, role=message.get("role")):
                         matches.append({"resident_id": rid, "message": message, **chat_neighbors(messages, index)})
 
         # At most len(matches) projected hits can displace ordinary hits.

@@ -1,4 +1,5 @@
 import PortalChatWorkspaceMessages from "./chat_workspace_messages.mjs";
+import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
 import "./portal_ui_primitives.js";
 export default (() => {
   // Searching a conversation: the search owns only its query and results; the
@@ -98,7 +99,8 @@ export default (() => {
       if (!append) { nextPage = ""; rows = []; if (!preserveScroll) list.scrollTop = 0; }
       if (!query || !search) {
         const opts = rendering();
-        rows = messages().filter((item, index, items) => String(item.content || "").trim()
+        const source = query ? messages().map(PortalChatWorkspaceMessageContent.agentDisplayMessage) : messages();
+        rows = source.filter((item, index, items) => String(item.content || "").trim()
           && (query ? String(item.content).toLocaleLowerCase().includes(query.toLocaleLowerCase())
             : messageRole(item) === "human"
               && !String(opts.messageClass?.(item, index, items) || "").split(/\s+/).includes("messageIncoming"))).slice().reverse();
@@ -109,7 +111,8 @@ export default (() => {
         const result = await search(query, { pageToken: append ? nextPage : "", limit: 50 });
         if (disposed || request !== revision || currentScope !== scope()) return;
         const seen = new Set(rows.map(messageRenderKey));
-        rows = [...rows, ...(result.messages || []).filter(item => !seen.has(messageRenderKey(item)))];
+        rows = [...rows, ...(result.messages || []).filter(item => !seen.has(messageRenderKey(item)))
+          .map(PortalChatWorkspaceMessageContent.agentDisplayMessage)];
         nextPage = result.next_page_token || "";
       } catch (err) {
         if (disposed || request !== revision) return;

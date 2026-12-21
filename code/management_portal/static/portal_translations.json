@@ -43063,6 +43063,10 @@
     "en": "Request a new sign-in authorization.",
     "zh-CN": "请重新获取登录授权。"
   },
+  "此处无法显示这张卡片。": {
+    "en": "This card cannot be displayed here.",
+    "zh-CN": "此处无法显示这张卡片。"
+  },
   "此处无法显示自动化卡片。": {
     "en": "This automation card cannot be displayed here.",
     "zh-CN": "此处无法显示自动化卡片。"

@@ -644,7 +644,7 @@ class ChatReads:
                 ([h["segment_id"] for h, *_ in batch], [h["source_kind"] for h, *_ in batch]),
             ).fetchall()
             for (_, rid, history, index), message in zip(batch, self._bodies(connection, rows), strict=True):
-                if chat_text_matches(chat_display_parts(message), needle):
+                if chat_text_matches(chat_display_parts(message), needle, role=message.get("role")):
                     yield {"resident_id": rid, "message": message, **chat_neighbors(history, index)}
 
     def _chat_rows_many(self, requested, limit=0, interactive_only=False, *, headers_only=False):

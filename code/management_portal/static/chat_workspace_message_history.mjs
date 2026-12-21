@@ -1,3 +1,4 @@
+import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
 export default (() => {
   // One Workspace's way back through its conversation. The load-earlier button
   // asks the host for the page before; the Fork card reads the compaction the
@@ -167,7 +168,8 @@ export default (() => {
     const readPins = () => {
       try {
         const pins = JSON.parse(window.localStorage.getItem(pinKey()) || "[]");
-        return Array.isArray(pins) ? pins.filter(pin => pin && typeof pin.message_id === "string" && typeof pin.text === "string") : [];
+        return Array.isArray(pins) ? pins.filter(pin => pin && typeof pin.message_id === "string" && typeof pin.text === "string")
+          .map(PortalChatWorkspaceMessageContent.displayQuote) : [];
       } catch (_) { return []; }
     };
     let pinSignature = "";

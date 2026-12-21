@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from management_common.principal.principal_core import MAX_QUOTE_TEXT, message_quote
-from management_portal.execution.message_projection import quote_block
+from management_portal.execution.message_projection import quote_block, readable_chat_parts
 
 from .family import facade as family_facade; from .resident import access as resident_access, conversation_stream as resident_conversation_stream
 
@@ -28,7 +28,7 @@ def quote_text(message: Mapping[str, Any]) -> str:
     parts = [part for part in message.get("content_parts") or [] if isinstance(part, Mapping)]
     text = "\n".join(
         str(part.get("text") or "")
-        for part in parts if part.get("type") == "text"
+        for part in readable_chat_parts(parts, message.get("role")) if part.get("type") == "text"
     ).strip()
     if not text:
         # A question card can be the entire message. Family routing and

@@ -16,16 +16,23 @@ export default (() => {
   // Receipt/pending state covers the gap before the authoritative snapshot arrives.
   const handoffDeliveries = new Map();
 
-  // Provider UI envelopes are not Markdown. Only omit the automation widget,
+  // Provider UI envelopes are not Markdown. Only omit card handles,
   // never plain JSON, literal code examples, or text provided by a user.
   const WIDGET_OR_CODE = /(`+).*?\1|[\uE000-\uF8FF]genui[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/g;
-  function omitAutomationWidget(value, code, payload) {
-    if (code) return value;
+  function cardLabel(payload) {
     try {
-      const id = JSON.parse(payload)?.display_automation?.automation_id;
-      return typeof id === "string" && id ? "" : value;
+      const data = JSON.parse(payload);
+      const automationId = data?.display_automation?.automation_id;
+      if (typeof automationId === "string" && automationId) return window.PortalI18n.t("此处无法显示自动化卡片。");
+      const entries = Object.entries(data);
+      if (entries.length !== 1) return "";
+      const [kind, fields] = entries[0];
+      if (!kind.startsWith("display_")) return "";
+      const ids = Object.entries(fields);
+      if (ids.length !== 1 || !ids[0][0].endsWith("_id") || typeof ids[0][1] !== "string" || !ids[0][1]) return "";
+      return window.PortalI18n.t("此处无法显示这张卡片。");
     } catch {
-      return value;
+      return "";
     }
   }
 
@@ -33,6 +40,7 @@ export default (() => {
     if (typeof text !== "string" || !(streaming ? /[\uE000-\uF8FF]/ : /[\uE000-\uF8FF]genui/).test(text)) return text;
     const lines = text.split("\n");
     let fence = null;
+    let label = "";
     const visible = [];
     for (const [index, line] of lines.entries()) {
       const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
@@ -42,7 +50,12 @@ export default (() => {
         visible.push(line);
         continue;
       }
-      let cleaned = line.replace(WIDGET_OR_CODE, omitAutomationWidget);
+      let cleaned = line.replace(WIDGET_OR_CODE, (value, code, payload) => {
+        const card = !code && cardLabel(payload);
+        if (!card) return value;
+        label = card;
+        return "";
+      });
       // A preview can stop anywhere inside the final envelope.
       if (streaming && index === lines.length - 1) {
         cleaned = cleaned.replace(/[\uE000-\uF8FF]genui[\uE000-\uF8FF][^\uE000-\uF8FF]*$|\uE200(?:g|ge|gen|genu|genui)?$/, "");
@@ -50,8 +63,14 @@ export default (() => {
       if (cleaned === line || cleaned.trim()) visible.push(cleaned);
     }
     const result = visible.join("\n");
-    return !streaming && result !== text && !result.trim()
-      ? window.PortalI18n.t("此处无法显示自动化卡片。") : result;
+    return !streaming && label && !result.trim() ? label : result;
+  }
+
+  // Saved quotes and pins predate the current projection and carry an author ID, not a role.
+  function displayQuote(quote) {
+    if (!/^resident_[0-9a-f]{12}$/.test(quote?.author_id || "")) return quote;
+    const text = agentDisplayText(quote.text);
+    return text === quote.text ? quote : { ...quote, text };
   }
 
   function agentDisplayMessage(item) {
@@ -710,6 +729,7 @@ export default (() => {
     // Navigation previews use the same reference markup as the message body.
     // Build only for an opened preview; no hidden historical media DOM is kept.
     function messagePreviewText(item) {
+      item = agentDisplayMessage(item);
       const parts = orderedMessageParts(item);
       if (parts) return parts.filter(part => part?.type === "text").map(part => String(part.text || "")).join("").trim();
       return String(item.content || item.text || "")
@@ -784,6 +804,7 @@ export default (() => {
     }
 
     function messagePreviewContent(item, options = {}) {
+      item = agentDisplayMessage(item);
       if (orderedMessageParts(item)) {
         const body = document.createElement("div");
         body.innerHTML = renderMessageContent(item, { ...options, renderMarkdown: escapeHtml });
@@ -900,7 +921,7 @@ export default (() => {
   }
 
   return Object.freeze({
-    readableRuntimeText, agentDisplayText, agentDisplayMessage,
+    readableRuntimeText, agentDisplayText, agentDisplayMessage, displayQuote,
     handoffDeliveries,
     createMessageContent, dependencies: DEPENDENCIES, residentHandoffCards, residentHandoffParts,
     parseForwardReference, runtimeStatusLabel, runtimeActivityPhase, requestWorkspacePreview,

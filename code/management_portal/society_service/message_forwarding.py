@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from management_common import feature_contributions
+from management_portal.execution.message_projection import readable_chat_parts
 from management_portal.hatg.contracts import invalid, not_found
 
 
@@ -35,7 +36,7 @@ def _read_source(caller: str, reference: Any) -> dict[str, Any]:
         "title": str(message.get("title") or ""),
         "content": "\n\n".join(
             str(part["text"])
-            for part in message.get("content_parts") or []
+            for part in readable_chat_parts(message.get("content_parts") or [], message.get("role"))
             if isinstance(part, dict) and part.get("type") == "text" and part.get("text")
         ),
     }

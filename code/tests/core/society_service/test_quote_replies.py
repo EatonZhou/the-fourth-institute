@@ -34,6 +34,29 @@ script_module = pytest.importorskip('management_portal.society_service.lineage.e
 
 
 
+def test_provider_card_handles_do_not_enter_search_quotes_or_forwards(monkeypatch):
+    """搜索、引用、转发只读取可见正文，保留原消息、代码和用户提供的示例。"""
+    from management_portal.execution.message_projection import chat_text_matches
+    from management_portal.society_service import message_forwarding
+
+    widget = '\ue200genui\ue202{"display_automation":{"automation_id":"Automation_1234"}}\ue201'
+    card = '\ue200genui\ue202{"display_report":{"report_id":"report_1234"}}\ue201'
+    parts = [{"type": "text", "text": "Before\n" + widget[:10]},
+             {"type": "text", "text": widget[10:] + "\n" + card + "\nAfter"}]
+    source = {"role": "agent", "content_parts": parts}
+    monkeypatch.setattr(resident_protocol, "get_resident_message", lambda *args: source)
+    forwarded, = message_forwarding.read_sources("viewer", [{"resident_id": "resident_0123456789ab", "message_id": "a"}])
+    assert forwarded["content"] == message_quotes.quote_text(source) == "Before\nAfter"
+    assert chat_text_matches(parts, "after", role="agent")
+    assert not chat_text_matches(parts, "automation_1234", role="agent")
+    assert not chat_text_matches(parts, "report_1234", role="agent")
+    assert "".join(part["text"] for part in parts) == "Before\n" + widget + "\n" + card + "\nAfter"
+    for role, text in [("user", widget), ("agent", "~~~json\n" + widget + "\n~~~"),
+                       ("agent", "`" + card + "`"), ("agent", widget[7:-1]),
+                       ("agent", '\ue200genui\ue202{"display_report":{"title":"example"}}\ue201')]:
+        assert message_quotes.quote_text({"role": role, "content_parts": [{"type": "text", "text": text}]}) == text
+
+
 def test_a_user_message_quotes_a_message_of_its_conversation_and_the_platform_fills_it_in(delivery_resident):
     """用户消息引用同一对话中的一条消息，平台填写作者和摘录
 

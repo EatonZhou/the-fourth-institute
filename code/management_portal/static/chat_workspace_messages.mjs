@@ -1,3 +1,4 @@
+import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
 export default (() => {
   // One message in the list: its role and identity, the author header and avatar,
   // the references and attachments it carries, its action menu, the quote and copy
@@ -150,6 +151,7 @@ export default (() => {
   const MESSAGE_QUOTE_TEXT_LIMIT = 1000;
 
   function messageQuoteExcerpt(item) {
+    item = PortalChatWorkspaceMessageContent.agentDisplayMessage(item);
     const parts = Array.isArray(item?.content_parts) ? item.content_parts : null;
     const text = parts
       ? parts.filter(part => part?.type === "text").map(part => String(part.text || "")).join("\n")
@@ -339,7 +341,7 @@ export default (() => {
 
     // The quote block above a message's body; one naming its message goes to that message.
     function messageQuoteHtml(quote, options = {}) {
-      const text = String(quote?.text || "").trim();
+      const text = String(PortalChatWorkspaceMessageContent.displayQuote(quote)?.text || "").trim();
       if (!text) return "";
       const messageId = String(quote?.message_id || "").trim();
       const inner = window.PortalI18n.html`<span class="messageQuoteAuthor">${messageQuoteAuthorHtml(quote?.author_id)}</span><span class="messageQuoteText">${quoteTextHtml(text, options)}</span>`;
@@ -351,7 +353,7 @@ export default (() => {
     // The composer and sent message use the same single-line excerpt styling.
     // Keep the excerpt intact; visual clipping must not change the quoted content.
     function composerQuoteHtml(quote, options = {}) {
-      const text = String(quote?.text || "").trim();
+      const text = String(PortalChatWorkspaceMessageContent.displayQuote(quote)?.text || "").trim();
       return window.PortalI18n.html`<div class="composerQuote" data-composer-quote="${escapeHtml(quote.message_id)}" role="group" aria-label="引用的消息">
       <div class="composerQuoteBody"><span class="composerQuoteAuthor">${messageQuoteAuthorHtml(quote.author_id)}</span><span class="composerQuoteText">${quoteTextHtml(text, options)}</span></div>
       <button class="composerQuoteCancel" type="button" data-composer-quote-cancel aria-label="取消引用" title="取消引用" data-portal-icon="close"></button>
