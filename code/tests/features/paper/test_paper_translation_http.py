@@ -13,11 +13,11 @@ from tests.support.security_http_support import session_headers
 def translate(client, monkeypatch):
     from management_portal.features.paper import translation_service
     from management_portal.web.page_api_auth import authorize
-    from tests.support.paper_translation_service_test_support import FakeGoogle, request
+    from tests.support.paper_translation_service_test_support import FakeGoogle, fake_engines, request
 
     google = FakeGoogle()
     service = translation_service.ReaderTranslationService(
-        authenticate=authorize, configuration=lambda _: {}, execution=None, google=google,
+        authenticate=authorize, execution=None, engines=fake_engines(google),
         authorize_document=lambda context, doc: translation_service.authorize_translation_document(
             authorize(context), doc))
     monkeypatch.setattr(translation_service, "production_service", lambda: service)

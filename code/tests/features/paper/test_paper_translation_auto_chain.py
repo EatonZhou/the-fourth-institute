@@ -6,7 +6,7 @@ from tests.support.paper_translation_auto_chain_test_support import failure, set
 import time
 from copy import deepcopy
 import pytest
-from tests.support.paper_translation_service_test_support import owner, ask, request
+from tests.support.paper_translation_service_test_support import configure, owner, ask, request
 from management_portal.features.paper.translation_engines import SYSTEM
 from management_portal.features.paper.translation_recipes import AUTO_RECIPE, RECIPE
 
@@ -23,7 +23,7 @@ def test_chain_exact_order_private_cache_and_source(owner):
     sent=list(owner.execution.requests.values())
     assert [r.provider for r in sent]==['deepseek_primary','kimi_primary']
     assert sent[0].execution_id!=sent[1].execution_id and all(r.runtime_options['max_retries']==0 for r in sent)
-    assert owner.google.calls==1
+    assert owner.catalog.by_name['google'].transport.calls==1
     assert ask(owner,'new-operation')['cache']=='hit' and owner.execution.submits==2
     assert owner.cache.descriptor('a',result['task_id'])['prompt']['version']==AUTO_RECIPE
 
@@ -32,7 +32,7 @@ def test_chain_exact_order_private_cache_and_source(owner):
 def test_non_admissible_failure_no_fallback(owner,snapshot):
     setup(owner,snapshot)
     assert ask(owner)['status']=='failed'
-    assert owner.execution.submits==1 and owner.google.calls==1
+    assert owner.execution.submits==1 and owner.catalog.by_name['google'].transport.calls==1
 
 
 @pytest.mark.parametrize('code',[500,502,503,504])
@@ -57,7 +57,7 @@ def test_fallback_requires_wire_evidence_with_optional_format_label(label):
 def test_manual_deepseek_failure_never_falls_back(owner):
     setup(owner)
     assert ask(owner,mode='deepseek')['status']=='failed'
-    assert owner.execution.submits==1 and owner.google.calls==0
+    assert owner.execution.submits==1 and owner.catalog.by_name['google'].transport.calls==0
 
 
 def test_get_never_starts_next_source_then_post_resumes_same_ids(owner):
@@ -80,7 +80,8 @@ def test_actual_post_continuation_drives_delayed_failure_not_get(owner):
 
 
 def test_revoke_cancel_and_missing_fallback_are_not_bypassed(owner):
-    setup(owner);owner.kimi_configuration=None
+    setup(owner)
+    configure(owner, 'kimi', configuration=lambda _: None)
     result=ask(owner);assert result['error']['code']=='kimi_unavailable' and owner.execution.submits==1
     setup(owner);owner.execution.status=lambda *a,**kw:{'status':'running'}
     pending=ask(owner,'pending',refresh=True);count=owner.execution.submits
@@ -167,12 +168,12 @@ def test_direction_recipe_does_not_reuse_old_cached_prompt(owner):
 
 
 def test_fourth_engine_is_a_recipe_step_with_its_own_binding_and_cache(owner):
-    from management_portal.features.paper.translation_engines import ChatEngine
+    from management_portal.features.paper.translation_engines import ChatEngine, RequestBudget
     from management_portal.features.paper.translation_recipes import Recipe, Step
 
     setup(owner)
-    owner.engines['extra'] = ChatEngine('Extra', lambda _: {
-        'api_id': 'extra_api', 'model': 'extra_model', 'parameters': {'max_tokens': 800}})
+    owner.catalog.by_name['extra'] = ChatEngine('Extra', lambda _: {
+        'api_id': 'extra_api', 'model': 'extra_model', 'parameters': {'max_tokens': 800}}, RequestBudget('extra_timeout', 17.0))
     owner.recipes['extra'] = Recipe('extra', 'fixed-extra-v1', (Step('extra'),))
     owner.recipes['auto'] = Recipe('auto', 'four-step-v1', (
         *owner.recipes['auto'].steps, Step('extra', 'extra_fallback', ':extra-fallback')))
@@ -182,13 +183,14 @@ def test_fourth_engine_is_a_recipe_step_with_its_own_binding_and_cache(owner):
     result = ask(owner)
     sent = list(owner.execution.requests.values())
     assert [r.provider for r in sent] == ['deepseek_primary', 'kimi_primary', 'extra_api']
+    assert [r.runtime_options['timeout_seconds'] for r in sent] == [60.0, 60.0, 17.0]
     assert result['fallback'] == {'from': 'kimi', 'to': 'extra', 'reason': 'connection_refused',
                                   'previous_execution_id': sent[1].execution_id}
     assert result['provider'] == 'extra' and result['model'] == 'actual'
     assert result['requested_model'] == 'extra_model'
     assert ask(owner, 'cached')['cache'] == 'hit'
     assert ask(owner, 'fixed', mode='extra')['provider'] == 'extra'
-    assert owner.google.calls == 1 and owner.execution.submits == 4
+    assert owner.catalog.by_name['google'].transport.calls == 1 and owner.execution.submits == 4
 
 
 @pytest.mark.parametrize('version', ['v3', 'v4'])
@@ -227,12 +229,12 @@ def test_legacy_recipe_can_finish_a_previously_bound_last_step(owner, version):
         return {'status': 'completed', 'result': {'output': {'message': '已有译文'}}}
 
     owner.execution.status = status
-    owner.kimi_configuration = None
+    configure(owner, 'kimi', configuration=lambda _: None)
     result = owner._drive('a', task, allow_start=True)
     assert observed == [binding['execution_id']]
     assert result['provider'] == 'kimi' and result['text'] == '已有译文'
     assert result['fallback']['reason'] == 'http_429'
-    assert owner.google.calls == 1 and owner.execution.submits == 1
+    assert owner.catalog.by_name['google'].transport.calls == 1 and owner.execution.submits == 1
 
 
 def test_unknown_version_never_runs_current_recipe(owner):
@@ -246,4 +248,4 @@ def test_unknown_version_never_runs_current_recipe(owner):
 
     owner.cache.prepare = future
     assert ask(owner)['error']['code'] == 'unknown_recipe'
-    assert owner.execution.submits == owner.google.calls == 0
+    assert owner.execution.submits == owner.catalog.by_name['google'].transport.calls == 0

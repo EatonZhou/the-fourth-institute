@@ -8,7 +8,7 @@ from typing import Callable
 
 from .job_records import OwnershipLost
 from .reader_annotations import Conflict
-from .translation_google import GoogleTimeout
+from .translation_google import GoogleTimeout, GoogleTransport
 from .translation_recipes import TranslationConfigurationUnavailable
 
 MODEL = 'deepseek-v4-flash'
@@ -66,6 +66,36 @@ def flash_parameters():
 
 
 @dataclass(frozen=True)
+class RequestBudget:
+    key: str
+    seconds: float
+
+    def admitted(self, payload):
+        return payload['context'][self.key]
+
+
+@dataclass(frozen=True)
+class EngineSet:
+    """An assembled reader and the persisted fields shared by its recipes."""
+
+    by_name: dict
+    timing_fields: tuple[str, ...] = ()
+
+    @property
+    def budgets(self):
+        values = {}
+        for engine in self.by_name.values():
+            budget = engine.budget
+            if values.setdefault(budget.key, budget.seconds) != budget.seconds:
+                raise ValueError('conflicting translation request budgets')
+        return values
+
+    def timings(self, record):
+        # Only public timings may cross from task progress to the Reader.
+        return {name: record.get(name) for name in self.timing_fields}
+
+
+@dataclass(frozen=True)
 class Result:
     text: str | None = None
     outcome: dict = field(default_factory=dict)
@@ -78,8 +108,9 @@ class Result:
 
 @dataclass(frozen=True)
 class GoogleEngine:
-    transport: Callable
-    before: Callable
+    transport: GoogleTransport
+    budget: RequestBudget
+    before: Callable = lambda: None
     label: str = 'Google'
     direct: bool = True
 
@@ -88,8 +119,8 @@ class GoogleEngine:
 
     def run(self, payload, cancelled):
         try:
-            result = self.transport().translate(
-                payload, timeout=payload['context']['google_timeout'], cancelled=cancelled
+            result = self.transport.translate(
+                payload, timeout=self.budget.admitted(payload), cancelled=cancelled
             )
         except (OwnershipLost, PermissionError, Conflict, InterruptedError):
             raise
@@ -155,6 +186,7 @@ def chat_rejection(snapshot):
 class ChatEngine:
     label: str
     configuration: Callable
+    budget: RequestBudget
     direct: bool = False
 
     def prepare(self, context, instruction):
@@ -196,7 +228,7 @@ class ChatEngine:
                 runtime_options=dict(
                     model=model,
                     **legacy_prompt,
-                    timeout_seconds=payload['context']['deepseek_timeout'],
+                    timeout_seconds=self.budget.admitted(payload),
                     max_retries=0,
                     parameters=parameters,
                 ),
@@ -249,13 +281,3 @@ class FlashEngine(ChatEngine):
     def options(self, config):
         # Old descriptors may omit both values. This route has always pinned Flash.
         return MODEL, flash_parameters()
-
-
-def reader_engines(owner):
-    return {
-        'google': GoogleEngine(lambda: owner.google, lambda: owner.before_google and owner.before_google()),
-        'deepseek': FlashEngine('DeepSeek', lambda context: owner.configuration(context)),
-        'kimi': ChatEngine(
-            'Kimi', lambda context: owner.kimi_configuration(context) if owner.kimi_configuration else None
-        ),
-    }

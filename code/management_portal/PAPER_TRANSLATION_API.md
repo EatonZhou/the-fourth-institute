@@ -30,15 +30,11 @@ cancelled. Error is null or `{code,message}`; failed results are never cached.
 `cache` is miss/inflight/hit/operation. The instruction kernel reports authorization, validation and owner errors. No upstream body or credentials are returned.
 
 `google_request_ms` measures the original real Google transport interval. The
-absolute 3-second budget starts immediately before HTTP open, after preflight,
-auth, cache and concurrency admission. A watchdog bounds DNS/connect/read waits;
-trickling reads do not reset the budget. Timed-out I/O can finish in a bounded
-daemon slot, but never writes the cache. Auto fallback occurs only on the
-transport's GoogleTimeout, exactly once to DeepSeek. HTTP failures, malformed
-responses, capacity and authorization errors do not trigger fallback. Manual
-modes only call their selected source. `PORTAL_PAPER_GOOGLE_TIMEOUT_SECONDS`
-configures the server budget (default 3, allowed .01–30); changing it changes keys.
-DeepSeek gets its own independent 60-second provider request timeout, zero retries.
+absolute budget starts immediately before HTTP open, after preflight, auth,
+cache and concurrency admission. A watchdog bounds DNS/connect/read waits.
+Trickling reads do not reset the budget. Late HTTP responses cannot write the
+cache. `PORTAL_PAPER_GOOGLE_TIMEOUT_SECONDS` defaults to 3 and accepts .01–30.
+DeepSeek and Kimi each use a 60-second budget and zero retries.
 
 `total_ms` is the current HTTP-handler interval including auth/cache/concurrent
 processing but excluding pre-handler Web queue/network time. `task_total_ms` is
@@ -67,10 +63,14 @@ after its material configuration changes returns conflict, never a new charge.
 Concurrent identical keys merge. Refresh failure preserves the previous success.
 Requests without confirmed completion retain their binding, not a new Execution.
 
-Execution belongs to ReaderTranslationService, which uses the cache's
-request/get/descriptor/claim/finish protocol. The former internal `run` wrapper and
-`execute` constructor callback are removed; there is no second execution path in
-the cache. Production DeepSeek uses ExecutionService's existing chat_completion
+The assembly binds each engine to its transport or configuration lookup and
+request budget. The service freezes both budget fields for every built-in mode,
+including manual modes. Existing descriptor keys remain stable. The historical
+`deepseek_timeout` field also supplies Kimi's budget. Resumed tasks read the
+admitted values. Public timing fields follow the assembly declaration, so
+`google_request_ms` survives fallback, recovery and cache hits.
+
+Production DeepSeek uses ExecutionService's existing chat_completion
 service. In the selected instance's `site.json`, set
 `deployment.deepseek.provider_profile` to the enabled DeepSeek Model API registration
 that offers `deepseek-v4-flash`. The registry owns credentials. The admitted
@@ -114,35 +114,20 @@ Official model instructions: https://huggingface.co/moonshotai/Kimi-K2.6
 This is unbilled Dev validation, not proof of successful live API translation.
 
 
-## Auto chain v4
+## Auto chain v5
 
-New auto admissions freeze both DeepSeek and Kimi registration/recipe material
-in the private cache key. Google starts DeepSeek only on a proven real network
-timeout, as before. DeepSeek starts Kimi only after a terminal `failed` Execution
-with recorded `tfi.provider-transport` evidence: timeout/read_timeout/connection_error
-with no HTTP response, or HTTP500/502/503/504. A running/queued task is not a
-proven timeout. Cancellation, resource/auth permission errors, HTTP401/402/403/429,
-quota/credentials, unknown error codes, TLS/JSON errors, empty/truncated/refused
-content never admit another paid source. Manual modes stay single-source.
-Old admitted v2 tasks keep their original two-source policy; they are never
-retroactively charged for Kimi. Each model has its own60s request budget and zero
-model retries; the Kimi fallback receives a different, durable immutable Execution
-ID. The DeepSeek request/ID and fallback reason remain in delivery storage; final
-provider/model and fallback provenance are cached with the actual result.
+Automatic requests freeze DeepSeek and Kimi configurations at admission. Google
+can advance to DeepSeek after a measured network timeout, a refused connection
+or an explicit HTTP rejection. DeepSeek can advance to Kimi after a failed
+Execution with recorded transport evidence of a qualifying HTTP error, a
+refused connection or a failure confirmed before sending. The service stops on
+missing configuration, cancellation, lost access, partial output, read timeout
+or uncertain acceptance. Manual modes stay on the selected engine.
 
-RequestPaperReaderTranslation admits one bounded local continuation per task/owner (maximum16 concurrent,
-180s observation window). Existing database leases and Execution idempotence
-remain authoritative across observers; models are never raced. This continuation
-only observes and advances a terminal predecessor, retaining original context and
-rechecking current principal/document authorization at each step. It holds no DB
-transaction during RPC/network waits. GetPaperReaderTranslation does not prepare or submit a new stage.
-Cancellation is rechecked before each stage and submission. A process restart,
-authorization loss or an exhausted observation window cannot invent a failure or
-advance an unproven predecessor; a new explicit request can resume the same task and
-saved Execution IDs. No task is automatically reposted by the browser. Kimi is
-attempted at most once and has no further fallback. Missing frozen Kimi configuration
-ends the failed chain explicitly without choosing an alternative API.
-
+The service stores each transition with its reason and gives each model step
+a stable Execution ID. Observation never submits a new step. Recovery follows
+the admitted recipe. Two-step tasks retain their two-step limit. Versions 3
+and 4 can resume an existing third binding but cannot initiate a third request.
 
 ## Explicit translation direction (new admissions)
 
@@ -157,7 +142,7 @@ of auto receive the same frozen directional instruction.
 
 Manual DeepSeek uses reader-translation-flash-direction-v3, Kimi uses
 reader-translation-moonshot-direction-v2, and auto uses
-reader-translation-google-deepseek-kimi-v4. These new versions and the actual
+reader-translation-google-deepseek-kimi-v5. These versions and the actual
 system instructions participate in private cache material; old admitted tasks
 keep their frozen instructions and policy. Manual Google keeps its original
 recipe and request behavior. Prompt changes have only isolated fake-transport

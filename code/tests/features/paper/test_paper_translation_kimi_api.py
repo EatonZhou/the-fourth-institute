@@ -5,7 +5,7 @@
 from tests.support.paper_translation_kimi_api_test_support import Registry
 from types import SimpleNamespace
 import pytest
-from tests.support.paper_translation_service_test_support import owner, ask, request, FakeExecution
+from tests.support.paper_translation_service_test_support import configure, owner, ask, request, FakeExecution
 from management_portal.features.paper.translation_kimi_api import configuration
 from management_portal.features.paper.translation_recipes import TranslationConfigurationUnavailable
 
@@ -14,7 +14,7 @@ from management_portal.features.paper.translation_recipes import TranslationConf
 
 def setup(owner):
     registry=Registry()
-    owner.kimi_configuration=lambda context:configuration(registry)
+    configure(owner, 'kimi', configuration=lambda context: configuration(registry))
     owner.execution.status=lambda *a,**k: {'status':'completed','result':{'output':{'message':'译文','response':{'model':'wire-kimi','choices':[{'finish_reason':'stop'}]}}}}
     return registry
 
@@ -26,7 +26,7 @@ def test_explicit_kimi_private_cache_and_final_official_wire(owner):
     result=ask(owner,mode='kimi')
     assert result['provider']=='kimi' and result['model']=='wire-kimi'
     assert result['model_source']=='wire.response.model' and result['requested_model']=='kimi-k2.6'
-    assert owner.google.calls==0 and owner.execution.submits==1
+    assert owner.catalog.by_name['google'].transport.calls==0 and owner.execution.submits==1
     assert ask(owner,'same-text-new-operation',mode='kimi')['cache']=='hit'
     planned=next(iter(owner.execution.requests.values()))
     assert planned.provider=='kimi_primary' and planned.operation=='generate' and planned.session.mode=='stateless'
@@ -51,12 +51,12 @@ def test_explicit_kimi_private_cache_and_final_official_wire(owner):
 def test_incompatible_registration_rejected_before_submit(owner,change):
     registry=setup(owner);registry.entry.update(change)
     with pytest.raises(TranslationConfigurationUnavailable):ask(owner,mode='kimi')
-    assert owner.execution.submits==0 and owner.google.calls==0
+    assert owner.execution.submits==0 and owner.catalog.by_name['google'].transport.calls==0
 
 
 def test_no_configuration_never_borrows_deepseek_or_subscription(owner):
     with pytest.raises(TranslationConfigurationUnavailable):ask(owner,mode='kimi')
-    assert owner.execution.submits==0 and owner.google.calls==0
+    assert owner.execution.submits==0 and owner.catalog.by_name['google'].transport.calls==0
 
 
 def test_config_revision_miss_wire_missing_model_and_cancel_recovery(owner):
@@ -71,7 +71,7 @@ def test_config_revision_miss_wire_missing_model_and_cancel_recovery(owner):
     assert result['status']=='cancelled' and owner.execution.cancels
     owner.execution.status=lambda *a,**k:{'status':'completed','result':{'output':{'message':'译文','response':{}}}}
     assert ask(owner,'unknown-wire',mode='kimi',refresh=True)['model'] is None
-    assert owner.google.calls==0
+    assert owner.catalog.by_name['google'].transport.calls==0
 
 
 def test_failed_or_truncated_kimi_never_changes_source_or_caches_success(owner):
@@ -79,7 +79,7 @@ def test_failed_or_truncated_kimi_never_changes_source_or_caches_success(owner):
     owner.execution.status=lambda *a,**k:{'status':'completed','result':{'output':{'message':'截断','response':{'choices':[{'finish_reason':'length'}]}}}}
     result=ask(owner,mode='kimi')
     assert result['status']=='failed' and result['error']['code']=='kimi_incomplete_response'
-    ask(owner,'retry-new-id',mode='kimi');assert owner.execution.submits==2 and owner.google.calls==0
+    ask(owner,'retry-new-id',mode='kimi');assert owner.execution.submits==2 and owner.catalog.by_name['google'].transport.calls==0
 
 
 def test_registry_revision_owner_does_not_read_secrets(monkeypatch):

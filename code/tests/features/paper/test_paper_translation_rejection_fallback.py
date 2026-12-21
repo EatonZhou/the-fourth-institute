@@ -9,10 +9,10 @@ from tests.support.paper_translation_auto_chain_test_support import failure
 
 @pytest.mark.parametrize('status',[402,429])
 def test_google_known_rejection_uses_deepseek(owner,status):
-    owner.google.fail=urllib.error.HTTPError('https://example.invalid',status,'rejected',{},None)
+    owner.catalog.by_name['google'].transport.fail=urllib.error.HTTPError('https://example.invalid',status,'rejected',{},None)
     result=ask(owner)
     assert result['status']=='succeeded' and result['provider']=='deepseek'
-    assert owner.google.calls==1 and owner.execution.submits==1
+    assert owner.catalog.by_name['google'].transport.calls==1 and owner.execution.submits==1
 
 @pytest.mark.parametrize('status',[402,403,429])
 @pytest.mark.parametrize('code',['','insufficient_quota','quota_exceeded','rate_limit_exceeded'])
@@ -24,13 +24,13 @@ def test_unknown_response_timeout_does_not_charge_next_source():
 
 
 def test_google_connection_refused_falls_back(owner):
-    owner.google.fail=urllib.error.URLError(ConnectionRefusedError('refused'))
+    owner.catalog.by_name['google'].transport.fail=urllib.error.URLError(ConnectionRefusedError('refused'))
     assert ask(owner)['provider']=='deepseek'
 
 def test_all_stages_rejected_explains_each_in_chinese(owner):
     from tests.support.paper_translation_auto_chain_test_support import setup
     setup(owner, failure('http_error',429))
-    owner.google.fail=urllib.error.HTTPError('https://example.invalid',429,'rejected',{},None)
+    owner.catalog.by_name['google'].transport.fail=urllib.error.HTTPError('https://example.invalid',429,'rejected',{},None)
     owner.execution.status=lambda *a,**kw:failure('http_error',429)
     result=ask(owner)
     assert result['status']=='failed' and owner.execution.submits==2

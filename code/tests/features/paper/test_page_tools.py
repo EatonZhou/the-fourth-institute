@@ -76,13 +76,13 @@ def test_reader_domain_rechecks_on_replay(client, monkeypatch, tmp_path):
 def test_translation_binding_budget_and_operation_replay(client, monkeypatch):
     from management_portal.features.paper import translation_service
     from management_portal.web.page_api_auth import authorize
-    from tests.support.paper_translation_service_test_support import FakeExecution, FakeGoogle, request
+    from tests.support.paper_translation_service_test_support import FakeExecution, FakeGoogle, fake_engines, request
     google = FakeGoogle()
     def document_access(context, document):
         assert authorize(context) == "alice"
         assert document == request()["document"]
     svc = translation_service.ReaderTranslationService(authenticate=authorize, authorize_document=document_access,
-        configuration=lambda _: {}, execution=FakeExecution(), google=google)
+        execution=FakeExecution(), engines=fake_engines(google))
     monkeypatch.setattr(translation_service, "production_service", lambda: svc)
     data = {"expected_principal": "alice", "request": {**request("google"), "operation_id": "test-op"}}
     first = call(client, "RequestPaperReaderTranslation", data)

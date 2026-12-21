@@ -2,7 +2,7 @@
 
 :module: workflow.paper
 """
-from tests.support.paper_translation_service_test_support import ask, owner, request
+from tests.support.paper_translation_service_test_support import configure, ask, owner, request
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import asdict
@@ -14,7 +14,7 @@ from management_portal.features.paper.job_records import tasks
 from management_portal.execution.contracts import SystemInstructions
 from management_portal.features.paper.reader_annotations import Conflict
 from management_portal.features.paper.translation_google import GoogleTimeout, GoogleTransport
-from management_portal.features.paper.translation_engines import MODEL, SYSTEM
+from management_portal.features.paper.translation_engines import MODEL, SYSTEM, RequestBudget
 
 
 
@@ -33,9 +33,9 @@ def test_google_success_and_actual_source_private_cache(owner):
     assert first['google_request_ms'] == 12 and first['total_ms'] >= 0
     assert ask(owner, 'second')['cache'] == 'hit'
     assert ask(owner)['cache'] == 'hit'
-    assert owner.google.calls == 1 and owner.execution.submits == 0
+    assert owner.catalog.by_name['google'].transport.calls == 1 and owner.execution.submits == 0
     ask(owner, 'other', actor='b')
-    assert owner.google.calls == 2
+    assert owner.catalog.by_name['google'].transport.calls == 2
     assert owner.get("b", first["task_id"])["task_id"] == first["task_id"]
     owner.revoked.add("b")
     with pytest.raises(PermissionError): owner.get('b', first['task_id'])
@@ -43,7 +43,7 @@ def test_google_success_and_actual_source_private_cache(owner):
 
 
 def test_resume_after_saved_timeout_before_first_model_plan(owner, monkeypatch):
-    owner.google.fail = GoogleTimeout(3000)
+    owner.catalog.by_name['google'].transport.fail = GoogleTimeout(3000)
     admitted = owner.cache.request("a", operation_id="recover", request=request())
     task = admitted["task_id"]
     def crash(*args):
@@ -52,30 +52,36 @@ def test_resume_after_saved_timeout_before_first_model_plan(owner, monkeypatch):
         patch.setattr(owner, "_plan", crash)
         with pytest.raises(SystemExit, match="before planning"):
             owner._drive("a", task, allow_start=True)
-    assert owner.google.calls == 1 and owner.execution.submits == 0
+    assert owner.catalog.by_name['google'].transport.calls == 1 and owner.execution.submits == 0
+    original = owner.cache.descriptor('a', task)
+    assert original['context'] == dict(document=request()['document'], google_timeout=3.0, deepseek_timeout=60.0)
+    for name in ('deepseek', 'kimi'):
+        configure(owner, name, budget=RequestBudget('deepseek_timeout', 22.0))
     result = owner._drive("a", task, allow_start=True)
+    assert next(iter(owner.execution.requests.values())).runtime_options['timeout_seconds'] == 60
+    assert owner.get('a', task)['google_request_ms'] == 3000
     assert result["provider"] == "deepseek" and result["google_request_ms"] == 3000
-    assert owner.google.calls == owner.execution.submits == 1
+    assert owner.catalog.by_name['google'].transport.calls == owner.execution.submits == 1
 
 
 def test_revoke_before_google_prevents_network_and_cache_hit_rechecks(owner):
     first = ask(owner)
     assert "text" not in owner.cache.get("a", first["task_id"])["outcome"]
-    owner.before_google = lambda: owner.revoked.add("a")
+    configure(owner, 'google', before=lambda: owner.revoked.add("a"))
     with pytest.raises(PermissionError):
         ask(owner, "replacement", refresh=True)
     with pytest.raises(PermissionError):
         ask(owner, "cached")
-    assert owner.google.calls == 1 and owner.execution.submits == 0
+    assert owner.catalog.by_name['google'].transport.calls == 1 and owner.execution.submits == 0
 
 
 def test_only_real_google_timeout_falls_back_and_preserves_source(owner):
-    owner.google.fail = GoogleTimeout(3000)
+    owner.catalog.by_name['google'].transport.fail = GoogleTimeout(3000)
     result = ask(owner)
     assert result['status'] == 'succeeded' and result['provider'] == 'deepseek'
     assert result['google_request_ms'] == 3000 and result['model'] == MODEL
     assert ask(owner, 'second')['cache'] == 'hit'
-    assert owner.google.calls == 1 and owner.execution.submits == 1
+    assert owner.catalog.by_name['google'].transport.calls == 1 and owner.execution.submits == 1
     sent = next(iter(owner.execution.requests.values()))
     assert sent.provider == 'deepseek_primary' and sent.service_type == 'chat_completion'
     assert sent.runtime_options['parameters']['thinking'] == {'type':'disabled'}
@@ -86,7 +92,7 @@ def test_only_real_google_timeout_falls_back_and_preserves_source(owner):
 @pytest.mark.parametrize('mode,error,expected', [('auto', RuntimeError('HTTP 500'), 'google_failed'),
                                                ('google', GoogleTimeout(3000), 'google_timeout')])
 def test_non_timeout_error_and_manual_timeout_never_fallback(owner, mode, error, expected):
-    owner.google.fail = error
+    owner.catalog.by_name['google'].transport.fail = error
     value = ask(owner, mode=mode)
     assert value['status'] == 'failed' and value['error']['code'] == expected
     assert owner.execution.submits == 0
@@ -96,7 +102,7 @@ def test_non_timeout_error_and_manual_timeout_never_fallback(owner, mode, error,
 def test_manual_deepseek_has_no_google_request(owner):
     owner._plan('a', 'fixture-task', owner.prepare('a', request('deepseek')))
     value = ask(owner, mode='deepseek')
-    assert value['provider'] == 'deepseek' and owner.google.calls == 0
+    assert value['provider'] == 'deepseek' and owner.catalog.by_name['google'].transport.calls == 0
     assert value['google_request_ms'] is None
 
 
@@ -107,10 +113,11 @@ def test_translation_final_protocol_payload_is_only_instruction_and_material(own
     from management_portal.execution.contracts import ExecutionRequest
     from management_portal.execution.chat.completion_service import ChatCompletionService
 
-    original_configuration = owner.configuration
-    owner.configuration = lambda actor: {**original_configuration(actor), 'api_id': 'registered-translation-account'}
+    original_configuration = owner.catalog.by_name['deepseek'].configuration
+    configure(owner, 'deepseek', configuration=lambda actor: {
+        **original_configuration(actor), 'api_id': 'registered-translation-account'})
     payload = owner.prepare('a', request('deepseek'))
-    owner.configuration = original_configuration
+    configure(owner, 'deepseek', configuration=original_configuration)
     planned = ExecutionRequest.from_payload(owner._plan('a', 'wire-fixture', payload))
     calls = []
     class Registry:
@@ -148,21 +155,21 @@ def test_admitted_old_translation_recipe_retains_business_instruction(owner):
 
 
 def test_preprocessing_exceeding_three_seconds_does_not_spend_network_budget(owner):
-    owner.before_google = lambda: time.sleep(3.05)
+    configure(owner, 'google', before=lambda: time.sleep(3.05))
     result = ask(owner)
     assert result['provider'] == 'google' and result['total_ms'] >= 3000
     assert result['google_request_ms'] == 12 and owner.execution.submits == 0
 
 
 def test_concurrent_same_key_merges_and_cancel_discards_late_result(owner):
-    owner.google.entered, owner.google.release = threading.Event(), threading.Event()
+    owner.catalog.by_name['google'].transport.entered, owner.catalog.by_name['google'].transport.release = threading.Event(), threading.Event()
     with ThreadPoolExecutor(2) as pool:
         active = pool.submit(ask, owner)
-        assert owner.google.entered.wait(5)
+        assert owner.catalog.by_name['google'].transport.entered.wait(5)
         shared = ask(owner, 'second')
-        assert shared['cache'] == 'inflight' and owner.google.calls == 1
+        assert shared['cache'] == 'inflight' and owner.catalog.by_name['google'].transport.calls == 1
         owner.cancel('a', shared['task_id'])
-        owner.google.release.set()
+        owner.catalog.by_name['google'].transport.release.set()
         result = active.result(5)
     assert result['status'] == 'cancelled' and result['text'] is None
     assert owner.execution.submits == 0
@@ -170,7 +177,7 @@ def test_concurrent_same_key_merges_and_cancel_discards_late_result(owner):
 
 def test_refresh_failure_keeps_good_result_and_configuration_document_miss(owner):
     first = ask(owner)
-    owner.google.fail = RuntimeError('denied')
+    owner.catalog.by_name['google'].transport.fail = RuntimeError('denied')
     assert ask(owner, 'refresh', refresh=True)['status'] == 'failed'
     assert ask(owner, 'cached')['task_id'] == first['task_id']
     changed = request(); changed['document']['attachment_version'] = 'v2'
@@ -223,8 +230,8 @@ def test_missing_wire_model_is_unknown_not_configured_identity(owner):
 
 def test_configuration_and_recipe_version_are_cache_material(owner):
     first=ask(owner)
-    old=owner.configuration
-    owner.configuration=lambda context:{**old(context),'revision':2}
+    old=owner.catalog.by_name['deepseek'].configuration
+    configure(owner, 'deepseek', configuration=lambda context: {**old(context), 'revision': 2})
     assert ask(owner,'config-change')['task_id']!=first['task_id']
 
 
@@ -235,7 +242,7 @@ def test_terminal_empty_api_result_fails_instead_of_polling_forever(owner):
 
 def test_manual_google_http_rejection_is_explicit_without_fallback(owner):
     from urllib.error import HTTPError
-    owner.google.fail=HTTPError('https://translate.google.com',429,'rate limited',{},None)
+    owner.catalog.by_name['google'].transport.fail=HTTPError('https://translate.google.com',429,'rate limited',{},None)
     result=ask(owner,mode='google')
     assert '429' in result['error']['message'] and owner.execution.submits==0
 
@@ -317,7 +324,8 @@ def test_native_google_late_success_cannot_overwrite_fallback(owner):
             if self.consumed: return b''
             self.consumed=True; time.sleep(.1)
             return b'[[["late translation"]]]'
-    owner.google = GoogleTransport(opener=lambda *a, **kw:Response()); owner.google_timeout=.03
+    configure(owner, 'google', transport=GoogleTransport(opener=lambda *a, **kw: Response()),
+              budget=RequestBudget('google_timeout', .03))
     result = ask(owner)
     assert result['provider'] == 'deepseek'
     assert done.wait(1)
@@ -372,9 +380,9 @@ def test_reclaimed_attempt_cannot_start_google_or_publish(owner):
             successor = claim_one(db, original['lease_owner'], original['kind'], task_id,
                                   owner_service='Web', lease_seconds=30)
             assert successor['attempts'] == original['attempts'] + 1
-    owner.before_google = reclaim
+    configure(owner, 'google', before=reclaim)
     with attempt_scope(original), pytest.raises(OwnershipLost):
         owner._drive('a', task_id, allow_start=True)
     assert current_attempt() is None
-    assert owner.google.calls == owner.execution.submits == 0
+    assert owner.catalog.by_name['google'].transport.calls == owner.execution.submits == 0
     assert owner.view('a', task_id)['text'] is None

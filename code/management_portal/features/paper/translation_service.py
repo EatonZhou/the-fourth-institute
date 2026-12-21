@@ -2,7 +2,6 @@
 from management_common.tasks import store as task_store
 from management_common.feature_contributions import contribution
 
-from management_common.runtime_configuration import configuration as process_configuration
 import json
 import re
 
@@ -14,26 +13,17 @@ from .state_schema import database as state_database
 from .reader_annotations import Conflict
 from . import job_records
 from .translation_cache import TranslationCache
-from .translation_google import GoogleTransport
-from .translation_kimi_api import configuration as kimi_api_configuration
-from .translation_engines import Result, SYSTEM, deepseek_configuration, direction_instruction, reader_engines
+from .translation_assembly import production_engines
+from .translation_engines import EngineSet, Result, SYSTEM, direction_instruction
 from .translation_recipes import CURRENT, TranslationConfigurationUnavailable, admitted_recipe, failure_chain
 
 
 class ReaderTranslationService:
-    def __init__(self, *, authenticate, authorize_document, configuration, execution,
-                 google=None, google_timeout=3.0, deepseek_timeout=60.0, before_google=None, kimi_configuration=None,
-                 recipes=None, engines=None):
+    def __init__(self, *, authenticate, authorize_document, execution, engines: EngineSet, recipes=None):
         self.authenticate, self.authorize_document = authenticate, authorize_document
-        self.configuration, self.execution = configuration, execution
-        self.kimi_configuration = kimi_configuration
-        self.google = google or GoogleTransport()
-        if not .01 <= google_timeout <= 30 or not 1 <= deepseek_timeout <= 300:
-            raise ValueError('invalid translation request budget')
-        self.google_timeout, self.deepseek_timeout = google_timeout, deepseek_timeout
-        self.before_google = before_google
+        self.execution = execution
         self.recipes = dict(CURRENT if recipes is None else recipes)
-        self.engines = reader_engines(self) if engines is None else engines
+        self.catalog = engines
         self.cache = TranslationCache(authenticate=authenticate, prepare=self.prepare,
                                       authorize_access=self.authorize)
         self.database = self.cache.database
@@ -63,7 +53,7 @@ class ReaderTranslationService:
         config = {}
         for step in recipe.steps:
             try:
-                settings = self.engines[step.engine].prepare(context, instruction)
+                settings = self.catalog.by_name[step.engine].prepare(context, instruction)
             except TranslationConfigurationUnavailable:
                 if not step.slot:
                     raise
@@ -78,8 +68,7 @@ class ReaderTranslationService:
                        revision=recipe.version),
             prompt=dict(version=recipe.version, system=instruction),
             terminology=dict(version='none-v1', terms={}),
-            context=dict(document=document, google_timeout=self.google_timeout,
-                         deepseek_timeout=self.deepseek_timeout),
+            context=dict(document=document, **self.catalog.budgets),
             access=dict(kind='private', actor=actor))
 
     def authorize(self, context, payload):
@@ -105,7 +94,7 @@ class ReaderTranslationService:
         progress, facts, cancel = row
         return {"ready": progress.get("ready", False), "phase": progress.get("phase", "new"),
                 "submitted": progress.get("submitted", False),
-                "cancel": bool(cancel), "google_request_ms": progress.get("google_request_ms"),
+                "cancel": bool(cancel), "timings": self.catalog.timings(progress),
                 "request": facts.get("request"), "previous_request": facts.get("previous_request"),
                 "fallback_reason": facts.get("fallback_reason")}
 
@@ -130,7 +119,7 @@ class ReaderTranslationService:
                 previous = failure_chain(state["fallback_reason"])[-1]
                 outcome['fallback'] = {'from': previous['source'], 'to': state['phase'],
                     'reason': previous['reason'], 'previous_execution_id': state["previous_request"]['execution_id']}
-            outcome.update(google_request_ms=state["google_request_ms"], total_ms=float(elapsed))
+            outcome.update(state["timings"], total_ms=float(elapsed))
             if state["cancel"]: error = {'code': 'cancelled', 'message': 'Translation cancelled'}
             outcome['error'] = error
             value = self.cache.finish(context, task, token, result=text, error=True if error else None, outcome=outcome)
@@ -176,7 +165,7 @@ class ReaderTranslationService:
                 return self._complete(context, task, token, error={
                     'code': 'request_interrupted', 'message': '历史翻译任务缺少原执行记录，请重新提交。'})
             while True:
-                engine = self.engines[step.engine]
+                engine = self.catalog.by_name[step.engine]
                 if self.cache.stopped(context, task):
                     raise InterruptedError('cancelled')
                 if engine.direct:
@@ -223,7 +212,7 @@ class ReaderTranslationService:
                 # is replaced atomically; an unbound step can plan after recovery.
                 if state['request']:
                     facts.update(previous_request=state['request'], request=None)
-                    if not self.engines[following.engine].direct:
+                    if not self.catalog.by_name[following.engine].direct:
                         facts['request'] = self._plan(context, task, payload, following)
                 self._save(task, token, progress={**result.progress, 'phase': following.engine,
                                                   'submitted': False, 'ready': True}, facts=facts)
@@ -235,8 +224,8 @@ class ReaderTranslationService:
     def _plan(self, context, task, payload, step=None):
         recipe = admitted_recipe(payload, self.recipes)
         if step is None:
-            step = next(s for s in recipe.steps if not self.engines[s.engine].direct)
-        return self.engines[step.engine].plan(self.authenticate(context), task, payload, step, recipe)
+            step = next(s for s in recipe.steps if not self.catalog.by_name[s.engine].direct)
+        return self.catalog.by_name[step.engine].plan(self.authenticate(context), task, payload, step, recipe)
 
     def _execute(self, context, task, token, payload, step, state, allow_start):
         from management_portal.execution.contracts import ExecutionRequest
@@ -247,7 +236,7 @@ class ReaderTranslationService:
                 raise
             except (KeyError, TypeError, ValueError):
                 return Result(error={'code': step.engine + '_failed',
-                                     'message': self.engines[step.engine].label + '翻译尚未准备好，请稍后重试。'})
+                                     'message': self.catalog.by_name[step.engine].label + '翻译尚未准备好，请稍后重试。'})
             self._save(task, token, progress={'phase': step.engine}, facts={'request': state['request']})
         request = ExecutionRequest.from_payload(state['request'])
         try:
@@ -263,11 +252,11 @@ class ReaderTranslationService:
         except Exception:
             # Unknown acceptance: never infer rejection or change execution_id.
             return None
-        return self.engines[step.engine].interpret(step.engine, request, snapshot)
+        return self.catalog.by_name[step.engine].interpret(step.engine, request, snapshot)
 
     def _failure_message(self, task, source, reason):
         chain = failure_chain(self._state(task)["fallback_reason"]) + [{'source':source,'reason':reason}]
-        labels = {key: engine.label for key, engine in self.engines.items()}
+        labels = {key: engine.label for key, engine in self.catalog.by_name.items()}
         reasons = {'timeout':'请求超时','read_timeout':'响应等待超时，是否已生成尚不明确',
                    'connection_refused':'连接被拒绝，未开始生成','configuration_unavailable':'翻译配置不可用',
                    'unknown':'未能确认生成结果，已停止自动降级'}
@@ -284,14 +273,13 @@ class ReaderTranslationService:
     def view(self, context, task, *, cache='operation'):
         return self._present(self.cache.get(context, task), cache=cache)
 
-    @staticmethod
-    def _present(value, *, cache='operation'):
+    def _present(self, value, *, cache='operation'):
         outcome = value.pop('outcome', {})
         error = outcome.get('error')
         if value['status'] == 'failed' and not error:
             error = {'code':'translation_failed', 'message':'翻译未完成，请稍后重试。'}
         value.update(error=error, cache=cache, provider=outcome.get('provider'), model=outcome.get('model'),
-            google_request_ms=outcome.get('google_request_ms'), total_ms=outcome.get('total_ms'))
+            total_ms=outcome.get('total_ms'), **self.catalog.timings(outcome))
         if error and error['code'] == 'cancelled': value['status'] = 'cancelled'
         for field in ('model_source', 'requested_model', 'execution_id', 'fallback'):
             if field in outcome: value[field] = outcome[field]
@@ -361,19 +349,17 @@ def production_service():
     if _production is None:
         from management_portal.web.page_api_auth import authorize
         from management_portal.execution.service import ExecutionService
-        from management_portal.execution.providers.ai_provider_registry import shared_ai_provider_registry
         def authenticate(context):
             from management_common.principal.principal_core import actor_principal
             from management_portal.web.web_accounts import _portal_user_allowed
             actor = authorize(context)
             if actor_principal(actor).kind == 'user' and not _portal_user_allowed(actor): raise PermissionError('account disabled')
             return actor
-        def configuration(context):
-            authenticate(context)
-            return deepseek_configuration(shared_ai_provider_registry)
-        _production = ReaderTranslationService(authenticate=authenticate,
+
+        _production = ReaderTranslationService(
+            authenticate=authenticate,
             authorize_document=lambda context, doc: authorize_translation_document(authenticate(context), doc),
-            configuration=configuration, execution=ExecutionService(),
-            kimi_configuration=lambda context: kimi_api_configuration(shared_ai_provider_registry),
-            google_timeout=float(process_configuration().option('PORTAL_PAPER_GOOGLE_TIMEOUT_SECONDS')))
+            engines=production_engines(authenticate),
+            execution=ExecutionService(),
+        )
     return _production

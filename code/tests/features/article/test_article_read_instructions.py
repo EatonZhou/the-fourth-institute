@@ -103,22 +103,23 @@ def test_versioned_pdf_range_reads_original_open_file(article, tmp_path, monkeyp
 def test_compiled_translation_cache_rechecks_article_pdf_and_access(article, tmp_path, monkeypatch):
     from management_portal.features.paper.reader_annotations import Conflict
     from management_portal.features.paper.translation_service import ReaderTranslationService, authorize_translation_document
-    from tests.support.paper_translation_service_test_support import FakeGoogle, request
+    from tests.support.paper_translation_service_test_support import FakeGoogle, fake_engines, request
 
     article_id, _, permissions = article
     monkeypatch.setattr(build_results, 'DEFAULT_BUILD_ROOT', tmp_path)
     pdf = tmp_path / (article_id + '.pdf')
     pdf.write_bytes(b'first PDF')
     version = build_results.load_article_build_report(article_id)['pdf_version']
+    google = FakeGoogle()
     service = ReaderTranslationService(authenticate=lambda user: user, authorize_document=authorize_translation_document,
-                                       configuration=lambda _: {}, execution=None, google=FakeGoogle())
+                                       execution=None, engines=fake_engines(google))
     selection = request('google')
     selection['document'] = {'article_id': article_id, 'pdf_version': version}
     def translate(op):
         return service.request('alice', operation_id=op, request=selection)
     first = translate('first')
     assert first['status'] == 'succeeded' and translate('repeat')['cache'] == 'hit'
-    assert service.google.calls == 1
+    assert google.calls == 1
     replacement = tmp_path / 'new.pdf'
     replacement.write_bytes(b'other PDF')
     replacement.replace(pdf)
@@ -131,7 +132,7 @@ def test_compiled_translation_cache_rechecks_article_pdf_and_access(article, tmp
     assert http_reader().pdf_read(None, urlsplit('/?artifact_version=' + version), '', {'article_id': article_id})[0] == 409
     selection['document']['pdf_version'] = build_results.pdf_version(pdf.stat())
     second = translate('new-build')
-    assert second['task_id'] != first['task_id'] and service.google.calls == 2
+    assert second['task_id'] != first['task_id'] and google.calls == 2
     permissions.deny('alice', article_id)
     with pytest.raises((KeyError, PermissionError)):
         service.get('alice', second['task_id'])

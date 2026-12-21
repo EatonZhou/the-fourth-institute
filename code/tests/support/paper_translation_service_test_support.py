@@ -1,10 +1,10 @@
 """Shared test fixtures for paper translation service."""
 
-from dataclasses import asdict
+from dataclasses import replace
 import pytest
-from management_portal.execution.prompt.agent_prompt_context import material_task_instructions
+from management_portal.features.paper.translation_assembly import reader_engines
 from management_portal.features.paper.translation_service import ReaderTranslationService
-from management_portal.features.paper.translation_engines import MODEL, SYSTEM
+from management_portal.features.paper.translation_engines import MODEL
 
 
 def request(mode='auto'):
@@ -34,6 +34,19 @@ class FakeGoogle:
                     model_source='service_algorithm', google_request_ms=12)
 
 
+def fake_engines(google, **budgets):
+    return reader_engines(
+        google=google,
+        deepseek=lambda _: dict(api_id="deepseek_primary", revision=1),
+        kimi=lambda _: None,
+        **budgets,
+    )
+
+
+def configure(owner, name, **changes):
+    owner.catalog.by_name[name] = replace(owner.catalog.by_name[name], **changes)
+
+
 @pytest.fixture
 def owner():
     revoked = set()
@@ -44,8 +57,7 @@ def owner():
         authenticate(context)
         if document['attachment_version'] not in ('v1', 'v2'): raise PermissionError()
     svc = ReaderTranslationService(authenticate=authenticate, authorize_document=authorize,
-        configuration=lambda _: dict(api_id="deepseek_primary", revision=1, system_instructions=asdict(material_task_instructions(SYSTEM))),
-        execution=FakeExecution(), google=FakeGoogle())
+        execution=FakeExecution(), engines=fake_engines(FakeGoogle()))
     svc.revoked = revoked
     return svc
 

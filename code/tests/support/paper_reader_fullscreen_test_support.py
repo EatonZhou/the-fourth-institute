@@ -33,14 +33,15 @@ def run_host(tmp_path, monkeypatch, browser, script, *, translation=False):
         owner = paper_translation_service.production_service()
         # The initial selection uses automatic mode. Supply deterministic cache
         # material without requiring this isolated fixture to have model accounts.
-        monkeypatch.setattr(owner, 'configuration', lambda context: {'revision': 'synthetic-reader'})
-        monkeypatch.setattr(owner, 'kimi_configuration', None)
+        from tests.support.paper_translation_service_test_support import configure
+        configure(owner, 'deepseek', configuration=lambda context: {'revision': 'synthetic-reader'})
+        configure(owner, 'kimi', configuration=lambda _: None)
         class Response(io.BytesIO):
             status = 200
         def opener(request, **kwargs):
             google_calls.append(request.full_url)
             return Response(json.dumps([[['正式隔离译文', 'synthetic']]]).encode())
-        owner.google = GoogleTransport(opener=opener)
+        configure(owner, 'google', transport=GoogleTransport(opener=opener))
         # Real route/owner/cache/transport; only the external Google HTTP I/O is synthetic.
         monkeypatch.setattr(owner.execution, 'submit', lambda *a, **k: pytest.fail('unexpected model request'))
     from starlette.applications import Starlette
