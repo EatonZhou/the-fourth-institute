@@ -23,14 +23,10 @@ def active_users(monkeypatch):
     from management_portal.permission_system import resource_scopes
     from management_common.principal.principal_core import actor_principal
 
-    from management_portal.resources.providers.mailbox_todo import permission_users
-
     def allowed(actor, name, args):
-        identifier = resource_scopes.resource_id(name, args)
-        owners = permission_users([identifier]) if identifier else {}
         try:
-            requests = resource_scopes.requests(name, args, actor, owners, [],
-                                                 actions=policy["mailbox_todo_actions"], scope=policy["mailbox_todo_scope"])
+            build = resource_scopes.bind(name, [args], actor, policy, lambda _args: [])
+            requests = build(args)
         except (LookupError, PermissionError):
             return False
         return all(req.action == "@free" or personal_space(actor_principal(actor).id) == req.resource or

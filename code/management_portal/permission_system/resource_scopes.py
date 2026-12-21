@@ -5,69 +5,61 @@ The original instruction's explicit denies still veto the request. No caller
 field can override the saved User, and nothing is cached across requests.
 """
 from dataclasses import replace
-import re
-from collections.abc import Mapping
-from management_common.principal.principal_core import actor_principal, validate_user_id
-from .runtime_ports import resource_facts
+
+from management_common.principal.principal_core import actor_principal
+
+from .fact_projection import personal_space
 from .requests import Request, RecordNotFound
+from .runtime_ports import resource_facts
 from .scheme.compiler import Slot
-from .scheme.vocabulary import TODO_OPERATIONS, TODO_RESOURCE_ARGUMENTS
-
-_ID = re.compile(r"mailbox_todo_[0-9a-f]{12}\Z")
-
-
-def resource_id(instruction, arguments):
-    value = arguments.get(TODO_RESOURCE_ARGUMENTS.get(instruction, ""))
-    if not isinstance(value, str):
-        return ""
-    root = value.split("/", 1)[0]
-    return root if _ID.fullmatch(root) else ""
+from .scheme.vocabulary import PERSONAL_SPACE, TODO_OPERATIONS
 
 
 def applies(instruction, arguments):
+    return instruction in TODO_OPERATIONS and resource_facts().todo_subject(instruction, arguments) is not None
+
+
+def applies_to_items(instruction, parameter, items):
     if instruction not in TODO_OPERATIONS:
         return False
-    return bool(resource_id(instruction, arguments)) or (
-        instruction in {"RegisterResource", "SearchResources"}
-        and arguments.get("resource_type") == "mailbox_todo")
+    identify = resource_facts().todo_subject
+    return any((subject := identify(instruction, {parameter: item})) and subject.resource_id for item in items)
 
 
-def targets(instruction, argument_sets):
-    """One bounded owner query for all affected IDs in this permission batch."""
-    identifiers = list(dict.fromkeys(filter(None, (resource_id(instruction, args) for args in argument_sets))))
-    if not identifiers:
-        return {}
-    return resource_facts().todo_owners(identifiers)
+def bind(instruction, argument_sets, caller, policy, make_requests):
+    """Batch saved owners once. Bind the policy anew on each scheme reload."""
+    if instruction not in TODO_OPERATIONS:
+        return make_requests
+    facts = resource_facts()
+    subjects = (facts.todo_subject(instruction, args) for args in argument_sets)
+    identifiers = list(dict.fromkeys(s.resource_id for s in subjects if s and s.resource_id))
+    users = facts.todo_owners(identifiers) if identifiers else {}
 
-
-def requests(instruction, arguments, caller, users, original, *, actions=None, scope="user"):
-    creating = instruction == "RegisterResource" and arguments.get("resource_type") == "mailbox_todo"
-    searching = instruction == "SearchResources" and arguments.get("resource_type") == "mailbox_todo"
-    identifier = resource_id(instruction, arguments)
-    if not creating and not searching and not identifier:
-        return original
-    principal = actor_principal(caller)
-    if creating:
-        fields = arguments.get("fields")
-        if not isinstance(fields, Mapping):
-            raise ValueError("Todo fields must be an object")
-        user = resource_facts().todo_creation_user(caller, fields)
-    elif searching:
-        user = validate_user_id(arguments.get("user_id"))
-    else:
-        user = users.get(identifier)
+    def build(args):
+        original = make_requests(args)
+        subject = facts.todo_subject(instruction, args)
+        if subject is None:
+            return original
+        identifier = subject.resource_id
+        user = subject.recipient(caller) if subject.recipient else users.get(identifier)
         if user is None:
             raise RecordNotFound(identifier)
+        return _requirements(instruction, caller, policy, original, identifier, user)
+
+    return build
+
+
+def _requirements(instruction, caller, policy, original, identifier, user):
+    principal = actor_principal(caller)
     if principal.kind == "user" and principal.id != user:
-        if instruction in {"UpdateResource", "UnregisterResource"} or creating:
+        if instruction in {"UpdateResource", "UnregisterResource", "RegisterResource"}:
             raise PermissionError("只能管理本人待办")
         raise RecordNotFound(identifier or user)
+    actions = policy.get("mailbox_todo_actions")
     if actions is None:
         raise PermissionError("权限方案未声明待办操作")
     role = actions[instruction]
-    # Account administration and personal resources can be separate R subtrees.
-    from .fact_projection import personal_space
-    target = personal_space(user) if scope == "personal_space" else user
+    target = personal_space(user) if policy.get("mailbox_todo_scope", "user") == PERSONAL_SPACE else user
     result = [Request(role, target, Slot(element=role, a=role), display_resource=identifier or user)]
     # Positive policy comes from the private domain. Keep explicit denies on
     # the original target, the selected scope and the saved User.

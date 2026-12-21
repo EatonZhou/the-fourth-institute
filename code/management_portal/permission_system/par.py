@@ -136,17 +136,7 @@ class PARPermissions:
         from . import resource_scopes
 
         make_requests = self._request_builder(scheme, instruction, caller=caller)
-        if instruction not in resource_scopes.TODO_OPERATIONS:
-            return make_requests
-        users = resource_scopes.targets(instruction, arguments)
-
-        def build(args):
-            return resource_scopes.requests(
-                instruction, args, caller, users, make_requests(args),
-                actions=scheme.source.get("mailbox_todo_actions"),
-                scope=scheme.source.get("mailbox_todo_scope", "user"))
-
-        return build
+        return resource_scopes.bind(instruction, arguments, caller, scheme.source, make_requests)
 
     def _requests(self, scheme: CompiledScheme, name: str, arguments: Mapping[str, Any], *, caller: str = "") -> list[Request]:
         return self._request_builder(scheme, name, caller=caller)(arguments)
@@ -372,9 +362,8 @@ class PARPermissions:
         if batch <= 0:
             raise ValueError("batch must be positive")
         iterator = iter(resource_ids)
-        scoped = resource_scopes.TODO_RESOURCE_ARGUMENTS.get(instruction) == parameter
         while chunk := list(islice(iterator, batch)):
-            if scoped and any(resource_scopes.resource_id(instruction, {parameter: item}) for item in chunk):
+            if resource_scopes.applies_to_items(instruction, parameter, chunk):
                 # The scoped path binds and checks the declaration in _check.
                 allowed = self.allows_calls(principal.id, instruction, [{parameter: item} for item in chunk])
                 yield from zip(chunk, allowed, strict=True)

@@ -125,7 +125,8 @@ def test_non_todo_resource_requirements_unchanged(scoped, permissions):
                 ("UpdateResource", {"resource_id": "thinking_0123456789ab", "changes": {"body": "content"}})]
     for name, args in examples:
         old = requests(permissions.scheme, name, args, caller=R)
-        assert resource_scopes.requests(name, args, R, {}, old) is old
+        build = resource_scopes.bind(name, [args], R, permissions.scheme.source, lambda _: old)
+        assert build(args) is old
         assert not permission_system.allows(R, name, args)
     permissions.grant(R, "CASE-P", "@write")
     for name, args in examples:
@@ -240,3 +241,73 @@ def test_personal_todo_authorization_is_separate_from_account_admin(scoped, perm
     assert permission_system.allows(R, "ReadResource", args)
     assert call(R, "ReadResource", args).status == "committed"
     assert not permission_system.allows("CASE-B", "ReadResource", args)
+
+
+@pytest.mark.parametrize("policy,target", [
+    ("legacy", "CASE-A"),
+    ("current", "personal_space:CASE-A"),
+    ("unmapped", None),
+])
+def test_todo_owner_policy_across_decision_paths(scoped, permissions, policy, target):
+    _, call = scoped
+    rid = todos.create("CASE-A", "private", user_id="CASE-A")["resource_id"]
+    other = todos.create("CASE-B", "other", user_id="CASE-B")["resource_id"]
+    args = {"address": rid}
+    # A grant on the item alone never replaces the owner's policy.
+    permissions.grant(R, rid, "@full")
+    permissions.grant(R, "CASE-A", "@full")
+    if policy != "current":
+        scheme = permissions.scheme
+        rules = dict(scheme.source)
+        rules.pop("mailbox_todo_scope")
+        if policy == "unmapped":
+            rules.pop("mailbox_todo_actions")
+        permissions.implementation.schemes.update(scheme.scheme_id, rules, expected_version=1, actor="portal")
+
+    def inspect():
+        return permission_system.manage("CheckInstructionPermission", {
+            "principal_id": R, "instruction": "ReadResource", "arguments": args,
+        }, actor="CASE-A")
+
+    def verify(expected):
+        assert permission_system.allows(R, "ReadResource", args) is expected
+        batch = [args, {"address": other}, {"address": "mailbox_todo_000000000000"}, args]
+        # Legacy User scopes inherit directory reads on the other account.
+        assert permission_system.allows_calls(R, "ReadResource", batch) == [expected, policy == "legacy", False, expected]
+        assert permission_system.button_decisions(R, [("ReadResource", args)]) == (True, [expected])
+        result = call(R, "ReadResource", args)
+        assert (result.status == "committed") is expected
+        if target is None:
+            with pytest.raises(PermissionError, match="未声明待办操作"):
+                inspect()
+        else:
+            check = inspect()
+            assert check["allowed"] is expected
+            assert check["requests"][0]["resource"] == target
+
+    verify(policy == "legacy")
+    permissions.grant(R, "personal_space:CASE-A", "@full")
+    verify(target is not None)
+    if target:
+        permissions.deny(R, "CASE-A", "ReadResource")
+        verify(False)
+
+
+def test_saved_owner_only_and_per_call_errors(scoped, permissions):
+    _, call = scoped
+    rid = todos.create("CASE-A", "private", user_id="CASE-A")["resource_id"]
+    permissions.grant(R, "personal_space:CASE-B", "@full")
+    permissions.grant(R, rid, "@full")
+    # A caller-provided recipient cannot replace the persisted owner, even on
+    # internal permission paths that do not run the public schema validator.
+    assert not permission_system.allows(R, "UpdateResource", {
+        "resource_id": rid, "changes": {"user_id": "CASE-B"}, "user_id": "CASE-B",
+    })
+    assert not permission_system.allows(R, "ReadResource", {"address": rid + "/nested"})
+    permissions.grant("CASE-B", "personal_space:CASE-A", "@full")
+    assert call("CASE-B", "ReadResource", {"address": rid}).error["code"] == "instruction.not_found"
+    assert call("CASE-B", "UnregisterResource", {"resource_id": rid}).error["code"] == "instruction.forbidden"
+    assert permission_system.allows_calls("CASE-B", "RegisterResource", [
+        {"resource_type": "mailbox_todo", "fields": fields}
+        for fields in (None, {"user_id": "CASE-A"}, {"user_id": "CASE-B"})
+    ]) == [False, False, True]

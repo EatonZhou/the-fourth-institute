@@ -34,13 +34,20 @@ class ResidentDescriptors(Protocol):
 
 
 @dataclass(frozen=True)
+class TodoSubject:
+    """An existing item for bulk lookup, or a new/list recipient validated per call."""
+    resource_id: str = ""
+    recipient: Callable[[str], str] | None = None
+
+
+@dataclass(frozen=True)
 class ResourceFacts:
     descriptors: Callable[[], ResidentDescriptors]
     readonly_residents: Callable[[], Iterable[Record]]
     projects: Callable[[], Iterable[Record]]
     registered_paths: Callable[..., Iterable[str]]
     todo_owners: Callable[[Iterable[str]], Mapping[str, str]]
-    todo_creation_user: Callable[[str, Record], str]
+    todo_subject: Callable[[str, Record], TodoSubject | None]
     live_records: Callable[[Any], PermissionRecords]
     readonly_records: Callable[..., PermissionRecords]
 
