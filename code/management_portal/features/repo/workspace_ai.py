@@ -7,6 +7,7 @@ import json
 import re
 from typing import Any, Iterable
 
+from management_common.canonical_json import canonical_json
 from management_common.text_values import stripped_text
 from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry
 
@@ -82,6 +83,7 @@ def _commit_llm_config(provider_id: str) -> dict[str, Any]:
         )
     return {
         "api_id": clean_provider,
+        "context_window": AIProviderRegistry.model_entry(api, model).get("context_window"),
         "model": model,
         "timeout_s": max(10, int(api.get("timeout_s") or 360)),
         "max_retries": max(0, min(3, int(api.get("max_retries") or 0))),
@@ -345,6 +347,52 @@ def _parse_repo_descriptions(
     return output
 
 
+def _description_bytes(text: str) -> int:
+    return len(canonical_json(text).encode()) - 2  # Exclude JSON string quotes.
+
+
+def _evidence_excerpt(text: str, budget: int) -> str:
+    if _description_bytes(text) <= budget:
+        return text
+    # Keep the beginning of the README and the repository structure at the end.
+    low, high = 0, min(len(text), budget)
+    result = ""
+    while low <= high:
+        keep = (low + high) // 2
+        tail = min(keep // 4, 800)
+        excerpt = text[:keep - tail] + "\n…\n" + text[len(text) - tail:]
+        if _description_bytes(excerpt) <= budget:
+            result = excerpt
+            low = keep + 1
+        else:
+            high = keep - 1
+    return result
+
+
+def _description_prompt(contexts: list[dict[str, Any]], window: int) -> str:
+    # The Resident also supplies its own system context, presets and output
+    # allowance. Keep the business input within half the normal chat window
+    # (3 serialized bytes/token), even for a larger configured provider.
+    budget = min(window, 32768) // 2 * 3
+    intro = f"请为以下 {len(contexts)} 个仓库逐一生成简介，不得遗漏或新增 ID："
+    headers = [
+        f"\n\n## {item['id']}\nName: {item['name']}\nProjects: {', '.join(item['project_ids']) or '(unassigned)'}\n"
+        for item in contexts
+    ]
+    remaining = budget - len(canonical_json(intro + "".join(headers)).encode())
+    if remaining < 0:
+        raise RepoDescriptionGenerationError("仓库名称与项目列表已超过简介输入预算。")
+    evidence = [str(item["evidence"]) for item in contexts]
+
+    # Short checkouts leave their unused space to longer ones.
+    order = sorted(range(len(evidence)), key=lambda i: _description_bytes(evidence[i]))
+    for count, index in enumerate(order):
+        share = remaining // (len(evidence) - count)
+        evidence[index] = _evidence_excerpt(evidence[index], share)
+        remaining -= _description_bytes(evidence[index])
+    return intro + "".join(header + text for header, text in zip(headers, evidence))
+
+
 def _generate_repo_description_batch(
     contexts: list[dict[str, Any]],
     *,
@@ -363,36 +411,9 @@ def _generate_repo_description_batch(
         "仅返回 JSON 对象，格式为 "
         '{"descriptions":[{"id":"repo_...","description":"一句话简介。"}]}。'
     )
-    context_sections = []
-    for context in contexts:
-        context_sections.append(
-            "\n".join(
-                [
-                    f"## {context['id']}",
-                    f"Name: {context['name']}",
-                    f"Projects: {', '.join(context['project_ids']) or '(unassigned)'}",
-                    str(context["evidence"]),
-                ]
-            )
-        )
+    user_prompt = _description_prompt(contexts, int(cfg.get("context_window") or 32768))
     payload = dict(cfg.get("default_parameters") or {})
-    payload.update(
-        {
-            "model": cfg["model"],
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": (
-                        f"请为以下 {len(contexts)} 个仓库逐一生成简介，"
-                        "不得遗漏或新增 ID：\n\n"
-                        + "\n\n".join(context_sections)
-                    ),
-                },
-            ],
-            "max_tokens": max(500, len(contexts) * 140),
-        }
-    )
+    payload["max_tokens"] = max(500, len(contexts) * 140)
     if re.fullmatch(r"kimi-k2\.(?:5|6)", cfg["model"], flags=re.IGNORECASE):
         payload["thinking"] = {"type": "disabled"}
         payload.pop("temperature", None)
@@ -408,7 +429,6 @@ def _generate_repo_description_batch(
         for key, value in payload.items()
         if key not in {"model", "messages"}
     }
-    user_prompt = str(payload["messages"][1]["content"])
     try:
         result = run_resident_completion(
             actor=str(actor or "portal"),

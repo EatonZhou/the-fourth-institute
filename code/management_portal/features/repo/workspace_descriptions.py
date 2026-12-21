@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
+from concurrent.futures import Future
+from copy import deepcopy
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
 
@@ -35,6 +37,8 @@ _DESCRIPTION_CONTEXT_FILENAMES = (
 )
 
 _DESCRIPTION_GENERATION_LOCK = threading.RLock()
+_PENDING_LOCK = threading.Lock()
+_PENDING: dict[tuple[str, str, tuple[str, ...]], Future] = {}
 
 
 def _description_context_files(
@@ -220,6 +224,36 @@ def generate_repo_descriptions(
             f"at most {MAX_DESCRIPTION_REQUEST_REPOS} repos can be described at once"
         )
 
+    if force or description_generator is not None:
+        return _generate_requested(requested, force, actor, provider_id, description_generator)
+
+    # Board reloads can overlap while the original request is still running.
+    # Join before the generation lock, including when some checkouts fail.
+    key = (actor, provider_id, tuple(requested))
+    future = Future()
+    with _PENDING_LOCK:
+        pending = _PENDING.setdefault(key, future)
+    if pending is not future:
+        return deepcopy(pending.result())
+    try:
+        result = _generate_requested(requested, force, actor, provider_id, None)
+        future.set_result(result)
+        return result
+    except BaseException as exc:
+        future.set_exception(exc)
+        raise
+    finally:
+        with _PENDING_LOCK:
+            del _PENDING[key]
+
+
+def _generate_requested(
+    requested: list[str],
+    force: bool,
+    actor: str,
+    provider_id: str,
+    description_generator: Callable[[list[dict[str, Any]]], dict[str, Any]] | None,
+) -> dict[str, Any]:
     generated_records: list[dict[str, Any]] = []
     skipped: list[str] = []
     errors: list[dict[str, str]] = []
@@ -233,7 +267,10 @@ def generate_repo_descriptions(
         for repo_id in requested:
             try:
                 record = resource_identity_backend.get_repo_record(repo_id)
-                if stripped_text(record.get("description")) and not force:
+                if not force and (
+                    stripped_text(record.get("description"))
+                    or resource_identity_backend.repo_source_kind(record) != "git_checkout"
+                ):
                     skipped.append(repo_id)
                     continue
                 # A summary generated before the first commit outlives the empty state.
