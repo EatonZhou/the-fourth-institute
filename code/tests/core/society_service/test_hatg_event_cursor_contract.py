@@ -167,7 +167,7 @@ def test_state_events_share_action_checks_only_within_one_batch(monkeypatch):
             raise KeyError("resident not found")
         return SimpleNamespace(resident_id=RESIDENT, record=record)
 
-    def can_manage(record, actor, *, operation="manage"):
+    def can_manage(record, actor, operation="manage"):
         checked.append(operation)
         return may_stop if operation == "CancelInput" else True
 
@@ -181,6 +181,7 @@ def test_state_events_share_action_checks_only_within_one_batch(monkeypatch):
     monkeypatch.setattr(resident_record_domain, "resolve_resident_admission_target", visible)
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda rid: record if rid == RESIDENT else None)
     monkeypatch.setattr(resident_protocol.resident_access, "can_manage_resident", can_manage)
+    monkeypatch.setattr(resident_protocol.resident_access, "personal_access_reaches", can_manage)
     monkeypatch.setattr(resident_protocol.family_facade, "is_facade", lambda _: False)
     monkeypatch.setattr(resident_protocol.resident_execution_gate, "project_state_sequence",
                         lambda _rid, states, **kwargs: list(states))

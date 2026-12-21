@@ -99,8 +99,6 @@ def test_review_lifecycle_preserves_shared_structure_and_never_resurrects(lineag
 
 
 def test_saved_review_template_rebinds_to_another_family(lineage, charters, monkeypatch):
-    from management_portal.society_service.templates import marketplace
-    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     families = [ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, name)]}) for name in ('First', 'Second')]
     for f in families:
         remove_builtin_review(lineage, f['steward_resident_id'])
@@ -139,8 +137,6 @@ def test_owned_review_effect_retains_scoped_facade_identity(team):
 
 @pytest.mark.parametrize("standalone", [False, True])
 def test_review_capture_preserves_effective_source_and_authority(lineage, charters, standalone, monkeypatch):
-    from management_portal.society_service.templates import marketplace
-    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     first, second = [ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, name)]})
                      for name in ('Capture source', 'Capture destination')]
     ok('UpdateFamily', {'lineage_id': lineage, 'family_id': first['family_id'],
@@ -161,7 +157,12 @@ def test_review_capture_preserves_effective_source_and_authority(lineage, charte
     assert saved['body']['duty']['memory'] == duty['duty']['memory']
     assert all(identity not in str(saved['body']) for identity in
                [lineage, first['family_id'], first['steward_resident_id'], duty['id'], *[e['id'] for e in duty['elements']]])
-    assert run('PublishTemplate', {'template_id': saved['template_id']}, actor='other-user').error
+    from tests.support.permission_test_support import enable
+    with monkeypatch.context() as context:
+        denied = enable(context)
+        denied.users("other-user")
+        denied.deny("other-user", "@portal", "PublishTemplate")
+        assert run('PublishTemplate', {'template_id': saved['template_id']}, actor='other-user').error
     item = ok('PublishTemplate', {'template_id': saved['template_id']})['item']
     installed = ok('InstallStoreTemplate', {'store_id': item['store_id']})['template']
     remove_builtin_review(lineage, second['steward_resident_id'])
@@ -179,7 +180,10 @@ def test_review_capture_preserves_effective_source_and_authority(lineage, charte
                            (family['id'],)).fetchone()
     assert 'review' in policy['enabled'] and policy['review_seconds'] == expected_interval
     ok('UpdateTemplate', {'template_id': installed['template_id'], 'title': 'Source changed'})
-    assert run('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [child['id']]}}).error
+    captured = ok('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [child['id']]}})['template']
+    # Editing the library copy must not invalidate the installed version.
+    assert captured['body']['components'] == saved['body']['components']
+    assert captured['body']['wires'] == saved['body']['wires']
 
 
 def test_review_capture_refuses_manual_timer_edit(lineage, charters):

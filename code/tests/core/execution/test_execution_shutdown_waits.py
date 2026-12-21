@@ -87,10 +87,12 @@ def test_shutdown_drains_real_rpc_long_polls_without_changing_snapshots(tmp_path
         control = ExecutionInputControl.new(execution_id=request.execution_id, actor=request.actor,
             input=[{"type": "text", "text": "pending input"}])
         scheduler.submit_input_control(control)
+        available = service_rpc.wait_for_worker_control(server, calls["control"][1])
+        assert available["turn_controls"][0]["control_id"] == control.control_id
         scheduler.cancel(request.execution_id, actor=request.actor)
         pending = service_rpc.wait_for_worker_control(server, calls["control"][1])
         assert pending["cancel_requested"] is True and pending["handover_requested"] is False
-        assert pending["turn_controls"][0]["control_id"] == control.control_id
+        assert not pending.get("turn_controls")
     finally:
         _close(server, serving)
 

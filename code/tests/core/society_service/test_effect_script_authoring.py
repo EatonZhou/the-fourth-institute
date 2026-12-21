@@ -1,4 +1,4 @@
-"""Effect candidates are inert, reviewed by identity and bound to exact content.
+"""Effect candidates are inert, reviewed under PAR and bound to exact content.
 
 :module: platform.core
 """
@@ -25,7 +25,7 @@ def edit_component(lineage_id, component_id, changes, *, invoke=run, **options):
     ]}, **options)
 
 
-def test_candidate_review_cancellation_and_runtime_boundary(lineage):
+def test_candidate_review_cancellation_and_runtime_boundary(lineage, monkeypatch):
     from management_portal.society_service.lineage.program_compilation import compile_program
     from management_portal.society_service.lineage.program_effect_rules import effect_definition
     reviewer = resident(lineage, 'Reviewer')
@@ -38,7 +38,12 @@ def test_candidate_review_cancellation_and_runtime_boundary(lineage):
         effect_definition(plan,eid)
     args={'lineage_id':lineage,'effect_id':eid,'draft_hash':record['config']['script_draft']['hash']}
     before=graph(lineage)
-    assert run('ConfirmComponentScript',args,version=before['revision']).error['code']=='instruction.forbidden'
+    from tests.support.permission_test_support import enable
+    with monkeypatch.context() as context:
+        denied = enable(context)
+        denied.users("sample_admin")
+        denied.deny("sample_admin", "@portal", "ConfirmComponentScript")
+        assert run('ConfirmComponentScript',args,version=before['revision']).error['code']=='instruction.forbidden'
     assert graph(lineage)==before
     assert edit_component(lineage, eid, {'config':{'script':'output result="bypass"'}}).error
     ok('ConfirmComponentScript',args,version=before['revision'],actor=reviewer)
@@ -58,8 +63,6 @@ def test_candidate_review_cancellation_and_runtime_boundary(lineage):
 
 
 def test_template_confirm_publish_install_and_apply(lineage, monkeypatch):
-    from management_portal.society_service.templates import marketplace
-    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     spec={'kind':'structure','title':'Reviewed duty','parameters':[],'body':{
         'roles':[{'key':'target','from':'target'}],
         'components':[{'key':'work','kind':'effect','config':{'script_draft':{
@@ -70,7 +73,12 @@ def test_template_confirm_publish_install_and_apply(lineage, monkeypatch):
     assert template['body']['components'][0]['config']['script']==''
     assert run('PublishTemplate',{'template_id':tid}).error
     args={'template_id':tid,'effect_id':'work','draft_hash':draft['hash']}
-    assert run('ConfirmTemplateScript',args,version=template['version'],actor='another_user').error
+    from tests.support.permission_test_support import enable
+    with monkeypatch.context() as context:
+        denied = enable(context)
+        denied.users("another_user")
+        denied.deny("another_user", "@portal", "ConfirmTemplateScript")
+        assert run('ConfirmTemplateScript',args,version=template['version'],actor='another_user').error
     edited=deepcopy(template['body']);edited['components'][0]['config']['script_draft']['script']='output result="updated"'
     template=ok('UpdateTemplate',{'template_id':tid,'body':edited})['template']
     assert run('ConfirmTemplateScript',args,version=template['version']).error['code']=='instruction.conflict'
@@ -123,4 +131,8 @@ def test_duty_preview_keeps_candidate_inert_and_requester_stable(lineage):
     effect=next(c for c in graph(lineage)['program']['components'] if c['id'] != basis)
     assert effect['config']==candidate
     config=deepcopy(effect['config']);config['script_draft']['confirm_by']='another_user'
-    assert edit_component(lineage, effect['id'], {'config':config}, actor=resident(lineage,'Assistant')).error
+    edit_component(lineage, effect['id'], {'config':config}, actor=resident(lineage,'Assistant'), invoke=ok)
+    updated = component(lineage, effect['id'])['config']
+    assert updated['script'] == ''
+    assert updated['script_draft']['requested_by'] == candidate['script_draft']['requested_by']
+    assert updated['script_draft']['confirm_by'] == 'another_user'
