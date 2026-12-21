@@ -86,7 +86,7 @@ def test_member_permission_approval_cannot_be_silently_delivered_without_credent
         args['message']['content_parts'][0]['text'] = CREDENTIAL_DECLINE
         args['message']['content_parts'][1]['answers'][0]['answer'] = CREDENTIAL_DECLINE
         assert run('DeliverMessage', args, actor=user).raise_for_error()['accepted']
-        assert not permissions.holds(worker_id, '@admin', '@shared')
+        assert not permissions.holds(worker_id, '@full', '@operations')
     else:
         assert run('DeliverMessage', args, actor=user, key='unprepared').status == 'failed'
         assert repo.message(facade_id, mid) is None and repo.message(worker_id, mid) is None
@@ -97,10 +97,10 @@ def test_member_permission_approval_cannot_be_silently_delivered_without_credent
         assert repo.message(facade_id, mid) is None and repo.message(worker_id, mid) is None
         assert run('CreateTemporaryCredential', {**credential, 'principal_id': facade_id}, actor=user).status == 'failed'
         assert run('CreateTemporaryCredential', credential, actor=user).raise_for_error()['state'] == 'pending'
-        assert not permissions.holds(worker_id, '@admin', '@shared')
+        assert not permissions.holds(worker_id, '@full', '@operations')
         assert run('DeliverMessage', args, actor=user, key='approved').raise_for_error()['accepted']
-        assert permissions.holds(worker_id, '@admin', '@shared')
-        assert not permissions.holds(facade_id, '@admin', '@shared')
+        assert permissions.holds(worker_id, '@full', '@operations')
+        assert not permissions.holds(facade_id, '@full', '@operations')
     accepted = repo.message(facade_id if answer_kind == 'decline' else worker_id, mid)
     assert accepted['author_id'] == user
     assert accepted['content_parts'][1]['answers'] == args['message']['content_parts'][1]['answers']

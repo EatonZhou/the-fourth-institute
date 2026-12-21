@@ -42,9 +42,10 @@ def approval(delivery_resident, monkeypatch, request):
     permissions.users(user)
     permissions.place(Fact("resident", facade_id))
     permissions.place(Fact("resident", worker_id))
-    permissions.grant(user, facade_id, "@message")
-    permissions.deny(user, worker_id, "@message")
-    issuer_grant = permissions.grant(user, "@shared", "@admin")
+    permissions.grant(user, facade_id, "@communicate")
+    permissions.grant(user, facade_id, "CancelInput")
+    permissions.deny(user, worker_id, "@communicate")
+    issuer_grant = permissions.grant(user, "@operations", "@full")
 
     def dispatch(_client, method, params=None, **kwargs):
         assert method == "domain.call"
@@ -57,7 +58,7 @@ def approval(delivery_resident, monkeypatch, request):
     monkeypatch.setattr(society_service, "get_society_service", lambda: client)
     monkeypatch.setattr(ExecutionService, "accounts", lambda _service: {"accounts": []})
 
-    permission = {"a": "@admin", "resource_id": "@shared"}
+    permission = {"a": "@full", "resource_id": "@operations"}
     outer = resident_input_queue_domain.build_message("user", "Check this", user)
     inner = resident_input_queue_domain.build_message("user", "Check this", user)
     middle = None

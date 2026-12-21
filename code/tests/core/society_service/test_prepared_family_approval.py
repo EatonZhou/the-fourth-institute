@@ -39,7 +39,7 @@ def test_facade_approval_uses_real_user_and_persisted_worker(approval, outward):
         message_id = question["content_parts"][0]["answer_message_id"]
         credential["message_id"] = args["message"]["message_id"] = message_id
         args["message"]["content_parts"][1]["source_message_id"] = question["message_id"]
-    assert not permissions.holds(user, "@message", worker_id)
+    assert not permissions.holds(user, "@communicate", worker_id)
     receipt = run("PrepareResidentInput", args, actor=user, key="facade-prepare").raise_for_error()
     assert receipt["resident_id"] == facade_id
     assert receipt["credential_recipient_id"] == worker_id
@@ -50,19 +50,19 @@ def test_facade_approval_uses_real_user_and_persisted_worker(approval, outward):
     assert run("CreateTemporaryCredential", {**credential, "principal_id": facade_id},
                actor=user, key="stage-at-facade").status != "committed"
     assert run("CreateTemporaryCredential", credential, actor=user, key="stage-at-worker").raise_for_error()["state"] == "pending"
-    assert not permissions.holds(worker_id, "@admin", "@shared")
+    assert not permissions.holds(worker_id, "@full", "@operations")
     assert run("DeliverMessage", args, actor=user, key="send-facade-approval").raise_for_error()["accepted"]
     for target in filter(None, (facade_id, nested_id, worker_id)):
         message = repo.message(target, message_id)
         assert message["author_id"] == user
         assert message["origin"]["sender"] == {"kind": "user", "id": user}
-        assert permissions.holds(target, "@admin", "@shared") == (target == worker_id)
+        assert permissions.holds(target, "@full", "@operations") == (target == worker_id)
     assert family_facade.relay_links(resident_record_domain.find_resident(facade_id))[message_id]["resident_id"] == (nested_id or worker_id)
     if nested_id:
         assert family_facade.relay_links(resident_record_domain.find_resident(nested_id))[message_id]["resident_id"] == worker_id
     assert run("DeliverMessage", args, actor=user, key="resend-facade-approval").raise_for_error()["accepted"]
     repo.set_input_state(worker_id, message_id, "completed")
-    assert not permissions.holds(worker_id, "@admin", "@shared")
+    assert not permissions.holds(worker_id, "@full", "@operations")
 
 
 @pytest.mark.parametrize("invalid", ["unprepared", "missing", "extra", "revoked", "issuer-revoked", "target-changed", "closed"])
@@ -74,7 +74,7 @@ def test_invalid_facade_approval_does_not_admit_or_wake(approval, monkeypatch, i
     if invalid not in {"unprepared", "missing"}:
         staged = run("CreateTemporaryCredential", credential, actor=user, key="stage-worker").raise_for_error()
     if invalid == "extra":
-        result = run("CreateTemporaryCredential", {**credential, "a": "@viewer"}, actor=user, key="stage-extra")
+        result = run("CreateTemporaryCredential", {**credential, "a": "@read"}, actor=user, key="stage-extra")
         if result.status != "committed":
             assert "批准" in result.error["message"]
             return  # This request was stopped at staging, before delivery was attempted.
@@ -97,7 +97,7 @@ def test_invalid_facade_approval_does_not_admit_or_wake(approval, monkeypatch, i
     assert repo.message(facade_id, message_id) is None
     assert repo.message(worker_id, message_id) is None
     assert message_id not in family_facade.relay_links(resident_record_domain.find_resident(facade_id))
-    assert not permissions.holds(worker_id, "@admin", "@shared")
+    assert not permissions.holds(worker_id, "@full", "@operations")
     wake.assert_not_called()
 
 
@@ -111,5 +111,5 @@ def test_cancelling_at_facade_ends_unreleased_worker_credentials(approval):
     assert cancellation["input_state"] == {"state": "cancelled", "message_id": message_id}
     assert run("CreateTemporaryCredential", credential, actor=user, key="worker-restage").status != "committed"
     assert run("DeliverMessage", args, actor=user, key="send-cancelled-approval").status != "committed"
-    assert not permissions.holds(worker_id, "@admin", "@shared")
+    assert not permissions.holds(worker_id, "@full", "@operations")
     assert repo.message(facade_id, message_id) is None and repo.message(worker_id, message_id) is None

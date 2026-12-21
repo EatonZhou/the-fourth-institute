@@ -39,8 +39,8 @@ def test_direct_question_uses_task_credentials_under_the_human_sender(delivery_r
     permissions = enable(monkeypatch)
     permissions.users(actor)
     permissions.place(Fact("resident", resident_id))
-    permissions.grant(actor, resident_id, "@message")
-    permissions.grant(actor, "@shared", "@admin")
+    permissions.grant(actor, resident_id, "@communicate")
+    permissions.grant(actor, "@operations", "@full")
 
     def dispatch(_client, method, params=None, **_options):
         assert method == "domain.call"
@@ -52,7 +52,7 @@ def test_direct_question_uses_task_credentials_under_the_human_sender(delivery_r
     monkeypatch.setattr(society_service, "get_society_service", lambda: SocietyServiceClient())
     repository = resident_conversation_stream.get_repository()
     message = resident_input_queue_domain.build_message("agent", "", resident_id)
-    credential = {"a": "@admin", "resource_id": "@shared"}
+    credential = {"a": "@full", "resource_id": "@operations"}
     message["content_parts"] = question_message_parts("", [{
         "question_index": 0, "title": "Approve?", "credentials": [credential],
         "options": [CREDENTIAL_APPROVE, CREDENTIAL_DECLINE],
@@ -69,9 +69,9 @@ def test_direct_question_uses_task_credentials_under_the_human_sender(delivery_r
     loan = {"principal_id": resident_id, "message_id": answer_id, **credential}
     assert run("CreateTemporaryCredential", loan, actor=actor).raise_for_error()["state"] == "pending"
     assert repository.message(resident_id, answer_id) is None
-    assert not permissions.holds(resident_id, "@admin", "@shared")
+    assert not permissions.holds(resident_id, "@full", "@operations")
     assert run("DeliverMessage", args, actor=actor).raise_for_error()["message_id"] == answer_id
     accepted = repository.message(resident_id, answer_id)
     assert accepted["author_id"] == actor
     assert accepted["content_parts"][1]["answers"] == answers
-    assert permissions.holds(resident_id, "@admin", "@shared")
+    assert permissions.holds(resident_id, "@full", "@operations")

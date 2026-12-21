@@ -33,7 +33,7 @@ from tests.support.permission_test_support import permissions, Fact  # noqa: F40
 TEXT = "请把附图中的参数整理到项目文档里。"
 MESSAGE = "msg_" + "a" * 32
 EXECUTION = "execution-" + "a" * 24
-REQUEST = {"a": "@contributor", "resource_id": "decision_123456789abc"}
+REQUEST = {"a": "@write", "resource_id": "decision_123456789abc"}
 
 
 def set_request_permission_switch(record, enabled: bool) -> None:
@@ -591,8 +591,8 @@ def test_real_family_relay_resolves_original_sender_without_message_id(active, m
         sender_id = "lender"
 
     active.permissions.place(Fact("resident", facade_id), Fact("resident", router_id), Fact("resident", member_id))
-    active.permissions.grant(router_id, facade_id, "@contributor")
-    active.permissions.grant(router_id, member_id, "@message")
+    active.permissions.grant(router_id, facade_id, "@write")
+    active.permissions.grant(router_id, member_id, "@communicate")
     # Router itself does NOT hold REQUEST["resource_id"] — only the original sender does.
     assert not active.permissions.holds(router_id, REQUEST["a"], REQUEST["resource_id"])
     assert not active.permissions.holds(member_id, REQUEST["a"], REQUEST["resource_id"])
