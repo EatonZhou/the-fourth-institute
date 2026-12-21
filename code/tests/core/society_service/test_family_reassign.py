@@ -400,10 +400,10 @@ def test_facade_only_author_can_reassign_to_private_member_without_direct_visibi
     permissions = enable(monkeypatch)
     permissions.users("sample_admin", category="intern")
     permissions.place(*(Fact("resident", rid) for rid in (family["facade"], family["wrong"], family["right"], family["steward"], outsider)))
-    permissions.grant("sample_admin", family["facade"], "@contributor")
+    permissions.grant("sample_admin", family["facade"], "@write")
     permissions.deny("sample_admin", family["facade"], "RelayRequest")
     for rid in (family["wrong"], family["right"], family["steward"], outsider):
-        permissions.deny("sample_admin", rid, "@viewer")
+        permissions.deny("sample_admin", rid, "@read")
     monkeypatch.setattr(family_facade, "validate_relay", _REAL_VALIDATE_RELAY)
     assert resident_access.resident_visible_to_actor(_find_resident(family["facade"]), "sample_admin")
     assert not resident_access.resident_visible_to_actor(_find_resident(family["right"]), "sample_admin")

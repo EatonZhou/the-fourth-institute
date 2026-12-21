@@ -163,7 +163,7 @@ def test_formal_project_discussions_uses_current_actor_and_reader(monkeypatch, p
     monkeypatch.setattr(resources, "get_resource_service", lambda: service)
     permissions.users("alice")
     permissions.place(Fact("project", "A"))
-    permissions.grant("alice", "A", "@viewer")
+    permissions.grant("alice", "A", "@read")
     name = "GetProjectDiscussions"
     assert instruction_catalog()[name].target == "project_id"
     kernel = web_isa.build_kernel()
@@ -190,8 +190,8 @@ def test_real_resource_authorization_retains_revocation_and_uses_live_provider_l
     data = Resources(monkeypatch)
     permissions.users("alice")
     permissions.place(Fact("project", "A"), Fact("project", "B"), Fact("article", RID))
-    permissions.grant("alice", RID, "@viewer")
-    permissions.grant("alice", "A", "@viewer")
+    permissions.grant("alice", RID, "@read")
+    permissions.grant("alice", "A", "@read")
     original = feature_contributions.contributions
     monkeypatch.setattr(feature_contributions, "contributions", lambda hook:
         (("projects", {"project": lambda identity: data.records.get(identity)}),)
@@ -214,7 +214,7 @@ def test_real_resource_authorization_retains_revocation_and_uses_live_provider_l
     with pytest.raises(PermissionError, match="解除关联"):
         discussions.context(service, "alice", data.records[RID], selected="A")
     live["projects"] = ["A"]
-    permissions.deny("alice", "A", "@viewer")
+    permissions.deny("alice", "A", "@read")
     assert service.get(RID, actor="alice")["resource_id"] == RID
     denied = discussions.context(service, "alice", live)
     assert denied["projects"] == [] and denied["context_text"] == ""

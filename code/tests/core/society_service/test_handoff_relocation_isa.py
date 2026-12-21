@@ -58,7 +58,7 @@ def test_both_contributor_grants_required_by_actual_permission_scheme(lineage_st
     wid = snapshot['workspace_id']
     world.place(Fact('lineage', lid), Fact('workspace', wid))
     for kind in grants:
-        world.grant('borrower', lid if kind == 'lineage' else wid, '@contributor')
+        world.grant('borrower', lid if kind == 'lineage' else wid, '@write')
     result = run('MoveWorkspaceHandoff', arguments(lid, h, item, snapshot), actor='borrower', key='authorized-move')
     if len(grants) == 2:
         row = result.raise_for_error()['workspace']
