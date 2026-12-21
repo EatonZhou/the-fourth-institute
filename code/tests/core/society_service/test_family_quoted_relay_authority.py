@@ -26,8 +26,8 @@ EFFECT = "effect_123456789abc"
 def reply(relay_family, permissions):
     f = relay_family
     permissions.place(Fact("resident", f.facade), Fact("resident", f.member))
-    permissions.deny(EXTERNAL, f.facade, "@contributor")
-    permissions.grant(f.facade, f.facade, "@contributor")
+    permissions.deny(EXTERNAL, f.facade, "@write")
+    permissions.grant(f.facade, f.facade, "@write")
     f.accounts[0]["quota_reserve"]["windows"][0]["remaining_percent"] = 80
     repo = resident_conversation_stream.get_repository()
     outbound = _message("agent", "Who owns this change?", f.facade)
@@ -70,7 +70,7 @@ def test_external_reply_isa_denial_then_scoped_original_delivery_once(reply):
     assert message["content_parts"] == r.original["content_parts"]
     assert r.repo.message(r.f.facade, r.original["message_id"]) == r.original
     assert run("RelayRequest", r.args, actor=c.caller, entry=c.entry).raise_for_error() == delivered
-    # The sender never gained contributor, including after a successful automatic relay.
+    # The sender never gained write access, including after a successful automatic relay.
     assert run("RelayRequest", r.args, actor=EXTERNAL).error["code"] == "instruction.forbidden"
 
 
