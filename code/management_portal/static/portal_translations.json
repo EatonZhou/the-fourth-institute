@@ -40615,9 +40615,17 @@
     "en": "Delete this entry of {p0}.",
     "zh-CN": "删除 {p0} 的这条表项。"
   },
-  "删除所选 {p0} 项上 A 节点为 {p1} 的表项（P、A、R 与本次批量完全一致的行）。": {
-    "en": "Delete the entries with A node {p1} on the {p0} selected items (rows whose P, A and R match this batch exactly).",
-    "zh-CN": "删除所选 {p0} 项上 A 节点为 {p1} 的表项（P、A、R 与本次批量完全一致的行）。"
+  "批量授予？": {
+    "en": "Grant permissions in bulk?",
+    "zh-CN": "批量授予？"
+  },
+  "没有可操作的可见成员。": {
+    "en": "No visible members to update.",
+    "zh-CN": "没有可操作的可见成员。"
+  },
+  "共 {p0} 项，A 节点 {p1}。主体 → 资源：{p2}": {
+    "en": "{p0} items, A node {p1}. Principal → resource: {p2}",
+    "zh-CN": "共 {p0} 项，A 节点 {p1}。主体 → 资源：{p2}"
   },
   "已授予 {p0} {p1}": {
     "en": "Granted {p1} to {p0}",
