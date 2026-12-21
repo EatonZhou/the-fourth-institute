@@ -36,6 +36,9 @@ STRUCTURE_COLUMNS = {
     **{name: tuple(dict.fromkeys(("resident_id", *resident_storage.columns(resident_storage.DOMAIN_TABLES[name]))))
        for name in ("residents",)},
     "resident_workspace_bindings": ("resident_id", "workspace_id", "purpose"),
+    "template_instances": ("instance_id", "lineage_id", "root_function_block_id", "template_id",
+                           "template_version", "arguments", "created_at", "created_by", "origin"),
+    "template_instance_elements": ("instance_id", "element_key", "actual_element_id", "actual_element_type"),
 }
 
 
