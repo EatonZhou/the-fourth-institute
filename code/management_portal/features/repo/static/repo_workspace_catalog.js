@@ -80,6 +80,13 @@
           loadRepos();
         },
         onActiveChange: searchId => {
+          // Refreshing the saved search must not replace a linked or resumed workspace.
+          const current = queryState();
+          if (current.item && current.semantic && (!searchId || current.semantic === searchId)) {
+            if (!searchId) writeQuery({ semantic: "" });
+            applyVisibleRecords({ render: false });
+            return;
+          }
           state.mode = "board";
           if (searchId) {
             elements.query.value = "";

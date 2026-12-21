@@ -28,17 +28,18 @@
     const storage = board && !embedded && window.PortalPageState?.create("article-library", {
       getUser: () => window.PortalIdentity?.username?.(),
     });
-    const t = text => window.PortalI18n.t(text);
+    const t = window.PortalI18n.t;
     const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
       year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
     });
     let projectFilter = "";
+    let activeSearch = "";
     let scrollTop = 0;
     let boardQuery = "";
     let initialized = false;
 
     function remember() {
-      if (!initialized || !storage || !window.PortalIdentity?.username?.()) return;
+      if (!initialized || !storage || !window.PortalIdentity?.username?.() || state.loadingArticles) return;
       if (state.articleMode === "board") {
         boardQuery = input.value;
         scrollTop = board.scrollTop;
@@ -54,14 +55,16 @@
       const params = queryState();
       if (!board || embedded) return;
       const saved = storage && window.PortalIdentity?.username?.() ? storage.read() : {};
-      const explicit = params.has("item") || params.has("semantic") || params.has("q") || params.has("project");
-      if (!explicit && saved.item) state.lastSelectedId = saved.item;
+      const explicit = params.has("semantic") || params.has("q") || params.has("project");
+      const direct = params.has("item") || params.has("view");
+      if (!explicit && !direct && saved.item) state.lastSelectedId = saved.item;
       projectFilter = params.get("project") ?? (explicit ? "" : saved.project || "");
       order.value = saved.order === "project" ? "project" : "recent";
       boardQuery = params.get("q") ?? (explicit ? "" : saved.query || "");
       scrollTop = explicit ? 0 : Math.max(0, Number(saved.scrollTop) || 0);
-      if (!explicit && saved.semantic) detailHistory.replace({ semantic: saved.semantic });
-      const workspace = embedded || params.get("item") || (!explicit && params.get("view") !== "board"
+      activeSearch = params.get("semantic") || (!explicit && !direct && saved.semantic) || "";
+      if (activeSearch && !params.has("semantic")) detailHistory.replace({ semantic: activeSearch });
+      const workspace = params.get("item") || (!explicit && !direct
         && saved.mode !== "board" && state.lastSelectedId);
       initialized = true;
       show(workspace ? "workspace" : "board");
@@ -70,6 +73,7 @@
     function show(mode) {
       if (!board || embedded) return;
       const library = mode === "board";
+      $("articleMenuSearch").value = "";
       const changing = mode !== state.articleMode;
       if (changing && state.articleMode === "board") remember();
       if (changing && state.articleMode === "workspace") readingPosition.persist();
@@ -84,7 +88,12 @@
         setProjectMenu(false);
         setArticleResourceSearchOpen(false);
       }
-      if (library) render();
+      if (library) {
+        render();
+        window.PortalSite.setTitle(() => t("文稿库"));
+      } else if (changing) {
+        window.dispatchEvent(new Event("resize"));
+      }
     }
 
     function recentFirst(articles, positions) {
@@ -155,6 +164,7 @@
 
     function filterChanged() {
       scrollTop = 0;
+      activeSearch = state.semanticSearch?.activeId() || "";
       detailHistory.replace({ q: "", project: "" });
       projectFilter = project.value;
       render();
@@ -163,7 +173,7 @@
 
     function openBoard({ history = true } = {}) {
       if (embedded || state.articleMode === "board") return;
-      if (history) detailHistory.push({ item: "", view: "board" });
+      if (history) detailHistory.push({ item: "", view: "board", chat: "" });
       show("board");
       remember();
     }
@@ -182,7 +192,11 @@
       window.addEventListener("pagehide", remember);
       document.addEventListener("visibilitychange", () => { if (document.hidden) remember(); });
     }
-    return { render, restore, show, openBoard, recentFirst, filterChanged, remember };
+    function semanticChanged(searchId) {
+      if (activeSearch === searchId) render();
+      else filterChanged();
+    }
+    return { render, restore, show, openBoard, recentFirst, filterChanged, semanticChanged, remember };
   }
 
   function createCatalog(dependencies) {
@@ -311,14 +325,14 @@
           updateSemanticUrl(searchId || "");
           if (state.articleMode === "board") {
             setArticleResourceSearchOpen(false);
-            board.filterChanged();
+            board.semanticChanged(searchId);
           } else {
             renderArticleResourceSearch();
             if (searchId) setArticleResourceSearchOpen(true);
           }
         },
         onJobsChange: () => {
-          if (state.resourceSearchOpen || state.articleMode === "board") renderArticleResourceSearch();
+          if (state.resourceSearchOpen) renderArticleResourceSearch();
         },
         onError: (_error, message) => showToast(message, "error"),
       });
@@ -335,8 +349,10 @@
 
     function renderArticleSelectors() {
       const searching = Boolean($("articleMenuSearch").value.trim());
-      const matches = board.recentFirst(filteredArticles($("articleMenuSearch")), readingPosition.recent?.() || {});
+      const positions = readingPosition.recent?.() || {};
+      const matches = board.recentFirst(filteredArticles($("articleMenuSearch")), positions);
       const menuArticles = searching ? matches : matches
+        .filter(a => a.id === state.selectedId || positions[a.id] || !state.selectedId)
         .sort((a, b) => Number(b.id === state.selectedId) - Number(a.id === state.selectedId))
         .slice(0, 8);
       if ($("articleSwitchTitle")) $("articleSwitchTitle").textContent = window.PortalI18n.t(searching ? "搜索结果" : "最近文稿");
@@ -387,7 +403,7 @@
       pdfIdentity.title = article ? window.PortalI18n.text`当前 Article Resource ID：${article.id}` : window.PortalI18n.t("当前未选择 Article");
       $("articleCompile").disabled = !article || state.compilingArticles.has(state.selectedId);
       $("articleSaveFile").disabled = !state.openFile || !documentIsDirty(activeDocument());
-      window.PortalSite.setTitle(() => article
+      window.PortalSite.setTitle(() => state.articleMode === "board" ? window.PortalI18n.t("文稿库") : article
         ? `${article.title} — ${window.PortalI18n.t("Article")}`
         : window.PortalI18n.t("Article Workspace"));
       renderArticleSelectors();
@@ -438,6 +454,7 @@
         if (state.articleMode === "board") {
           if (updateHistory) detailHistory.open(id, { view: "" });
           board.show("workspace");
+          renderProjectIdentity();
           board.remember();
         }
         setProjectMenu(false);

@@ -105,10 +105,11 @@
       global.history.replaceState(state, "", relativeUrl(currentUrl()));
     };
     let cancelReturnRestore = () => {};
-    const restoreReturnPosition = () => {
+    const restoreReturnPosition = (fallbackY = 0) => {
       cancelReturnRestore();
       if (currentValue()) return false;
-      const position = returnPosition(global.history.state);
+      const position = returnPosition(global.history.state)
+        || (Number.isFinite(fallbackY) && fallbackY > 0 ? { x: 0, y: fallbackY } : null);
       if (!position) return false;
       const schedule = typeof global.requestAnimationFrame === "function"
         ? callback => global.requestAnimationFrame(callback)

@@ -1,5 +1,6 @@
 import "./portal_resource_registration_service.js";
 import "./portal_signed_in_shell.mjs";
+import "./portal_page_state.js";
 import "./portal_editor_open_service.js";
 import "./portal_command_registry.js";
 import "./portal_workbench_context.js";

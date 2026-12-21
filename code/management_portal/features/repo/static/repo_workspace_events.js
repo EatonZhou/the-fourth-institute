@@ -10,7 +10,7 @@
   const DEPENDENCIES = Object.freeze([
     "applyBranchFilter", "applyChangeFilters", "applyCommitListFilter", "bindProjectFilter",
     "cancelRepoQuery", "closeBranchDialog", "closeCredentialDialog", "closeEditor", "closeRegisterModal",
-    "copyRepoText", "createBranch", "deleteFile", "deleteGitCredential", "dialogs", "discardRepoChanges",
+    "copyRepoText", "createBranch", "deleteFile", "deleteGitCredential", "detailHistory", "dialogs", "discardRepoChanges",
     "elements", "filterCommitCode", "filterCommitFiles", "hideAutomationOverlay", "invalidateRevisionViews",
     "jumpToFileLine", "loadChangeDiff", "loadCommitList", "loadRepos", "loadWorkspace",
     "moveFileFinderSelection", "openBranchDialog", "openCommit", "openDirectory", "openEditor", "openFile",
@@ -28,7 +28,7 @@
     const {
       applyBranchFilter, applyChangeFilters, applyCommitListFilter, bindProjectFilter, cancelRepoQuery,
       closeBranchDialog, closeCredentialDialog, closeEditor, closeRegisterModal, copyRepoText, createBranch,
-      deleteFile, deleteGitCredential, dialogs, discardRepoChanges, elements, filterCommitCode,
+      deleteFile, deleteGitCredential, detailHistory, dialogs, discardRepoChanges, elements, filterCommitCode,
       filterCommitFiles, hideAutomationOverlay, invalidateRevisionViews, jumpToFileLine, loadChangeDiff,
       loadCommitList, loadRepos, loadWorkspace, moveFileFinderSelection, openBranchDialog, openCommit,
       openDirectory, openEditor, openFile, openFileBlame, openFileHistory, openRegisterModal,
@@ -475,6 +475,7 @@
       if (!current.item) {
         state.mode = "board";
         renderRepoBoard();
+        detailHistory.restoreReturnPosition(state.boardScroll);
         return;
       }
       state.mode = "workspace";

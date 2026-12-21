@@ -407,6 +407,36 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
       return route.fulfill({json: {status: 'committed', result: {task_id: 'task-' + requests.length,
         status: 'succeeded', provider: 'google', text: '译文 ' + req.text}}});
     });
+    // Use the complete page and a new profile. A bare entry is a library until
+    // the reader chooses an article. A direct link overrides saved filters.
+    await full.goto(origin + '/full');
+    const library = full.locator('#articleBoard');
+    const card = library.locator('.articleBoardOpen');
+    await card.waitFor({timeout: 7000});
+    assert.equal(await full.locator('#articleWorkbench').isVisible(), false);
+    assert.equal(await full.locator('#articleWorkspaceMode').isDisabled(), true);
+    await full.fill('#articleResourceQuery', 'nonmatching');
+    assert.equal(await card.count(), 0);
+    await full.fill('#articleResourceQuery', 'Recompile');
+    await full.selectOption('#articleBoardOrder', 'project');
+    await library.locator('.portalProjectGroup').waitFor();
+    await full.goto(origin + '/away');
+    await full.goto(origin + '/full');
+    await card.waitFor();
+    assert.equal(await full.inputValue('#articleResourceQuery'), 'Recompile');
+    assert.equal(await full.inputValue('#articleBoardOrder'), 'project');
+    await card.click();
+    await full.waitForFunction(() => window.ArticleWorkspaceTest?.activeFile() === 'main.tex');
+    await full.click('#articleBoardMode');
+    assert.equal(await full.inputValue('#articleResourceQuery'), 'Recompile');
+    assert.equal(await library.locator('.articleBoardResume').count(), 1);
+    await full.click('#articleWorkspaceMode');
+    assert.equal(await full.evaluate(() => ArticleWorkspaceTest.activeFile()), 'main.tex');
+    await full.goto(origin + '/away');
+    await full.goto(origin + '/full');
+    await full.waitForFunction(() => window.ArticleWorkspaceTest?.activeFile() === 'main.tex');
+    assert.equal(new URL(full.url()).searchParams.get('item'), 'article_000000000001');
+    await full.click('#articleBoardMode');
     await full.goto(origin + '/full?item=article_000000000001');
     await full.waitForFunction(() => document.querySelectorAll('#articlePdfDocument [data-pdf-page]').length === 5, null, { timeout: 10000 }).catch(async error => {
       throw new Error(JSON.stringify({ error: error.message, fullErrors, fullRequests, state: await full.evaluate(() => ({

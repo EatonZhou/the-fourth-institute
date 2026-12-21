@@ -98,6 +98,8 @@
           state.selectedChange = String(overview.status?.changes?.[0]?.path || "");
         }
         renderWorkspace();
+        state.restoringRepo = "";
+        state.lastWorkspace = queryState();
         detailResourceGuest.setResource({ resourceId: state.selectedId });
         detailResourceGuest.ready();
         if (state.activeTab === "changes" && state.selectedChange) {
@@ -105,6 +107,20 @@
         }
       } catch (error) {
         if (sequence !== state.workspaceSequence) return;
+        if (state.restoringRepo === repoId) {
+          state.restoringRepo = "";
+          showToast(error.message || error, "warning");
+          if (state.overview?.id === repoId && (current.file || current.path || state.activeTab !== "code")) {
+            writeQuery({ tab: "", path: "", file: "" });
+            return loadWorkspace();
+          }
+          state.selectedId = "";
+          state.lastWorkspace = null;
+          state.mode = "board";
+          writeQuery({ item: "", tab: "", path: "", file: "" });
+          renderRepoBoard();
+          return;
+        }
         detailResourceGuest.failed({ resourceId: state.selectedId, error: error.message || String(error) });
         elements.workspace.innerHTML = repoStateHtml(error.message || error, {
           state: "error",

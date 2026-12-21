@@ -8,7 +8,7 @@
   // compile and PDF controls, Portal change events, leaving the page and
   // browser history navigation.
   const DEPENDENCIES = Object.freeze([
-    "$", "articleContentRefresh", "scheduleArticleContentRefresh", "articleEntryDialog", "articleGitRefresh", "articleRegisterDialog",
+    "$", "board", "articleContentRefresh", "scheduleArticleContentRefresh", "articleEntryDialog", "articleGitRefresh", "articleRegisterDialog",
     "askBuildDiagnostic", "captureActiveDocument",
     "closeArticleGitDiff", "commitArticleGit", "createEntry",
     "currentArticleProjectPopover", "detailHistory", "flushArticleNavigationPreference", "goToLine", "hasDirtyDocuments", "initializeArticleGit", "initializeArticlePopovers", "inspectRegistration",

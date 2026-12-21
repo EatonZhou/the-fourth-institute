@@ -172,14 +172,49 @@ body.articleWorkbenchShell {
 .articleWorkbench[hidden], .articleBoard[hidden],
 body[data-article-mode="board"] .articleProjectSwitcher,
 body[data-article-embedded="1"] .articleModeSwitch { display: none; }
-.articleModeSwitch { flex: none; white-space: nowrap; }
+.articleWorkbenchShell .articleModeSwitch.portalSegmented {
+  flex: none;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  min-width: max-content;
+}
+.articleWorkbenchShell .portalBoardCommand:not(:has(> [data-portal-board-meta])) {
+  grid-template-columns: minmax(180px, 1fr) minmax(0, clamp(415px, 34vw, 650px));
+}
+.articleWorkbenchShell[data-article-mode="board"] .portalBoardCommand:not(:has(> [data-portal-board-meta])) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.articleWorkbenchShell .portalBoardActions.portalToolbar[data-portal-board-actions-layout] { width: 100%; }
+.articleWorkbenchShell .portalBoardActions .articleRegisterPrimary { flex-shrink: 0; }
+@media (max-width: 1480px) {
+  .articleWorkbenchShell .portalBoardActions .articleRegisterPrimary span { display: none; }
+  .articleWorkbenchShell .articleRegisterPrimary { aspect-ratio: 1; padding-inline: 0; }
+}
+@media (max-width: 1320px) {
+  .articleWorkbenchShell .portalBoardHeader { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .articleWorkbenchShell:not([data-article-mode="board"]) .portalBoardCommand:not(:has(> [data-portal-board-meta])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .articleWorkbenchShell .portalBoardCommand .portalBoardSearch { min-width: 0; }
+}
+@media (max-width: 460px) {
+  .articleWorkbenchShell[data-article-mode="board"] .portalBoardCommand:not(:has(> [data-portal-board-meta])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .articleWorkbenchShell .portalBoardActions .articleRegisterPrimary { margin-inline-start: auto; }
+}
+body.articleWorkbenchShell[data-article-mode="board"] { min-height: 0; }
 .articleBoard {
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding-block: 12px 28px;
+  padding: 12px clamp(12px, 1.4vw, 24px) 28px;
+  color: var(--text);
+  font-family: var(--portal-font);
 }
 .articleBoardTools, .articleBoardFilters {
   display: flex;
@@ -197,11 +232,13 @@ body[data-article-embedded="1"] .articleModeSwitch { display: none; }
 .articleBoard .portalItemCard { display: grid; grid-template-rows: auto 1fr auto; gap: 8px; padding: 14px 16px; }
 .articleBoard .portalItemTitle { display: block; overflow: visible; margin: 0; font-size: 16px; line-height: 1.45; word-break: normal; }
 .articleBoardOpen {
-  display: block; border: 0; background: transparent; padding: 0; text-align: start;
+  width: 100%; display: block; border: 0; background: transparent; padding: 0; text-align: start;
   font: inherit; color: inherit; cursor: pointer; overflow-wrap: anywhere; white-space: normal;
 }
 .articleBoardOpen::after { content: ""; position: absolute; inset: 0; }
 .articleBoard .portalItemCard:focus-within { border-color: var(--accent); }
+.articleBoardOpen:is(:hover, :focus-visible) { color: var(--accent); }
+.articleBoardMeta:empty { display: none; }
 .articleBoardProject, .articleBoardMeta { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
 .articleBoardProject > span:first-child { flex: 1; min-width: 0; }
 .articleBoardProject > [data-resource-favorite] { position: relative; z-index: 1; }
@@ -394,8 +431,16 @@ body[data-article-embedded="1"] .articleModeSwitch { display: none; }
   white-space: nowrap;
 }
 
-.articleMenuItem strong { font-size: 11.5px; }
-.articleMenuItem small { color: var(--muted); font-size: 9.5px; }
+.articleMenuItem strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.articleMenuItem small { color: var(--muted); font-size: 11px; }
 
 .articleMenuItem .articleMenuProjects {
   min-width: 0;
@@ -403,7 +448,7 @@ body[data-article-embedded="1"] .articleModeSwitch { display: none; }
   align-self: center;
   overflow: hidden;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
   text-align: right;

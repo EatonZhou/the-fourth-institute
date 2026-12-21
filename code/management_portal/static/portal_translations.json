@@ -1,4 +1,52 @@
 {
+  "文稿库": {
+    "en": "Library",
+    "zh-CN": "文稿库"
+  },
+  "Article 视图": {
+    "en": "Article view",
+    "zh-CN": "Article 视图"
+  },
+  "最近文稿": {
+    "en": "Recent manuscripts",
+    "zh-CN": "最近文稿"
+  },
+  "全部文稿": {
+    "en": "All manuscripts",
+    "zh-CN": "全部文稿"
+  },
+  "排列方式": {
+    "en": "Arrange by",
+    "zh-CN": "排列方式"
+  },
+  "最近打开优先": {
+    "en": "Recently opened",
+    "zh-CN": "最近打开优先"
+  },
+  "按项目分组": {
+    "en": "Group by project",
+    "zh-CN": "按项目分组"
+  },
+  "继续阅读": {
+    "en": "Continue reading",
+    "zh-CN": "继续阅读"
+  },
+  "搜索结果": {
+    "en": "Search results",
+    "zh-CN": "搜索结果"
+  },
+  "读到第 {p0} 页": {
+    "en": "Page {p0}",
+    "zh-CN": "读到第 {p0} 页"
+  },
+  "语义结果": {
+    "en": "Semantic results",
+    "zh-CN": "语义结果"
+  },
+  "没有匹配的 Article。": {
+    "en": "No matching manuscripts.",
+    "zh-CN": "没有匹配的 Article。"
+  },
   "拖动调整列宽，双击适应本页内容": {
     "en": "Drag to resize. Double-click to fit this page.",
     "zh-CN": "拖动调整列宽，双击适应本页内容"

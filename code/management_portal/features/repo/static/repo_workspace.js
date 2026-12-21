@@ -304,9 +304,14 @@
       Object.hasOwn(normalized, "tab")
       && String(normalized.tab || "").trim() === "code"
     ) normalized.tab = "";
-    return historyMode === "push"
+    const previous = queryState();
+    if (previous.item && normalized.item === "") state.lastWorkspace = previous;
+    const url = historyMode === "push"
       ? detailHistory.push(normalized)
       : detailHistory.replace(normalized);
+    const current = queryState();
+    if (current.item) state.lastWorkspace = current;
+    return url;
   }
 
   const runInstruction = (name, args, options) => resourceServiceRecovery.guard(
@@ -502,7 +507,7 @@
   repoModule("PortalRepoWorkspaceEvents").createEvents({
     applyBranchFilter, applyChangeFilters, applyCommitListFilter, bindProjectFilter, cancelRepoQuery,
     closeBranchDialog, closeCredentialDialog, closeEditor, closeRegisterModal, copyRepoText, createBranch,
-    deleteFile, deleteGitCredential, dialogs, discardRepoChanges, elements, filterCommitCode,
+    deleteFile, deleteGitCredential, detailHistory, dialogs, discardRepoChanges, elements, filterCommitCode,
     filterCommitFiles, hideAutomationOverlay, invalidateRevisionViews, jumpToFileLine, loadChangeDiff,
     loadCommitList, loadRepos, loadWorkspace, moveFileFinderSelection, openBranchDialog, openCommit,
     openDirectory, openEditor, openFile, openFileBlame, openFileHistory, openRegisterModal, openRepoWorkspace,
@@ -515,12 +520,51 @@
 
   elements.tabs.dataset.resourceCategory = "repo";
   window.PortalResourceTabs?.render(elements.tabs);
-  elements.query.value = queryState().q;
-  state.selectedId = queryState().item;
-  updateModeControls();
-  initializeSemanticSearch();
-  state.semanticSearch?.load().catch(error => {
-    showToast(window.PortalUI.errorMessage(window.PortalI18n.t("加载 Repo 语义搜索"), error), "error");
-  });
-  void resourceServiceRecovery.run();
+  async function startRepo() {
+    if (!detailResourceGuest.embedded?.() && window.PortalPageState && window.PortalIdentity) {
+      const identity = await window.PortalIdentity.load().catch(() => null);
+      const user = identity?.username;
+      if (user) {
+        const navigation = window.PortalPageState.create("repo-navigation", { user });
+        if (!location.search && !location.hash) {
+          const saved = navigation.read();
+          const last = saved.workspace;
+          if (last?.item) {
+            state.lastWorkspace = { item: last.item, tab: last.tab, path: last.path, file: last.file };
+          }
+          if (saved.mode) {
+            state.boardScroll = Number(saved.scroll) || 0;
+            const resume = saved.mode === "workspace" && state.lastWorkspace;
+            writeQuery({ q: saved.q, project: saved.project, semantic: saved.semantic, ...resume });
+            state.restoringRepo = resume?.item;
+          }
+        }
+        const remember = () => {
+          if (window.PortalIdentity.username() !== user || state.restoringRepo) return;
+          const { item, tab, path, file, project, semantic } = queryState();
+          const reading = state.mode === "workspace" && item;
+          if (reading && state.overview?.id !== item) return;
+          navigation.write({
+            mode: state.mode, q: elements.query.value, project, semantic,
+            workspace: reading ? { item, tab, path, file } : state.lastWorkspace || null,
+            scroll: reading ? state.boardScroll || 0 : window.scrollY,
+          });
+        };
+        window.addEventListener("pagehide", remember);
+        document.addEventListener("visibilitychange", () => { if (document.hidden) remember(); });
+      }
+    }
+    const current = queryState();
+    elements.query.value = current.q;
+    state.selectedId = current.item || state.lastWorkspace?.item || "";
+    state.mode = current.item ? "workspace" : "board";
+    updateModeControls();
+    initializeSemanticSearch();
+    state.semanticSearch?.load().catch(error => {
+      showToast(window.PortalUI.errorMessage(window.PortalI18n.t("加载 Repo 语义搜索"), error), "error");
+    });
+    await resourceServiceRecovery.run();
+    if (state.mode === "board") detailHistory.restoreReturnPosition(state.boardScroll);
+  }
+  void startRepo().catch(error => showToast(error.message || error, "error"));
 })();

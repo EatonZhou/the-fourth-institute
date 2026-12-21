@@ -327,6 +327,7 @@
     async function openRepoWorkspace(repoId) {
       const id = String(repoId || "").trim();
       if (!id) return;
+      if (state.mode === "board") state.boardScroll = window.scrollY;
       state.selectedId = id;
       state.mode = "workspace";
       detailHistory.open(id, { tab: "", path: "", file: "" });
@@ -335,22 +336,27 @@
     }
 
     function switchRepoMode(mode) {
+      if (mode === state.mode) return;
       if (mode === "board") {
+        const { item, tab, path, file } = queryState();
+        if (item) state.lastWorkspace = { item, tab, path, file };
         state.mode = "board";
-        detailHistory.close({ tab: "", path: "", file: "" });
+        const action = detailHistory.close({ tab: "", path: "", file: "" });
         renderRepoBoard();
+        if (action === "replace") window.scrollTo(0, state.boardScroll || 0);
         return;
       }
       if (!state.selectedId) {
         showToast(window.PortalI18n.t("请先从 Repo 列表中选择一个仓库。"));
         return;
       }
+      state.boardScroll = window.scrollY;
       state.mode = "workspace";
-      detailHistory.open(state.selectedId, { tab: "", path: "", file: "" });
-      state.activeTab = "code";
-      state.file = null;
+      const previous = state.lastWorkspace?.item === state.selectedId ? state.lastWorkspace : {};
+      const { tab = "code", path = "", file = "" } = previous;
+      detailHistory.open(state.selectedId, { tab: tab === "code" ? "" : tab, path, file });
       updateModeControls();
-      loadWorkspace({ path: "", file: "", tab: "code" })
+      loadWorkspace({ path, file, tab })
         .catch(error => showToast(error.message || error, "error"));
     }
 
