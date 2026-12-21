@@ -209,6 +209,60 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     assert.equal(row('tg').querySelector('.messageAuthor .messageChannelBadge').textContent, 'Telegram');
     assert.equal(row('legacy').querySelector('.messageChannelBadge'), null);
     assert.equal(row('unknown').querySelector('.messageChannelBadge'), null);
+    for (const name of ['portal_preview_contract.js', 'portal_file_links.js', 'markdown.js']) {
+      w.eval(fixtureScript(fixtureStaticPath(name)));
+    }
+    const member = 'resident_111111111111';
+    const facade = 'resident_222222222222';
+    const content = '- [完整架构评审报告](./review/report.md)\n- [Bundle](./review/archive.zip)\n\n[Source](src/a%20b.py#L8) '
+      + '[Web](https://example.org/doc.md) [Absolute](/tmp/example.md) [Resource](/r/article_111111111111) '
+      + '[Outside](../outside.txt) [Anchor](#notes)';
+    const projected = message('projected', 1, {
+      role: 'agent', author_id: facade, content, content_parts: [{type: 'text', text: content}],
+      family_reply: {resident_id: member, via: [{resident_id: 'resident_333333333333'}]},
+    });
+    workspace.setMessages([projected, message('direct', 3, { content })], { force: true });
+    await settle();
+    const links = id => [...row(id).querySelectorAll('[data-portal-preview-link]')];
+    const address = node => w.PortalResourceChips.resourceAddressFromPortalHref(node.getAttribute('href'));
+    const [report, zip, line, ...rest] = links('projected');
+    assert.equal(address(report), member + '/file/workspace/review/report.md');
+    assert.equal(address(zip), member + '/file/workspace/review/archive.zip');
+    assert.equal(address(line), member + '/file/workspace/src/a%20b.py');
+    assert.equal(line.hash, '#L8');
+    assert.equal(report.dataset.portalResourceLinkBound, '1');
+    assert.equal(report.dataset.portalFileLinkBound, undefined);
+    assert.equal(links('direct')[0].getAttribute('href'), './review/report.md');
+    assert.deepEqual(rest.map(node => node.getAttribute('href')), [
+      'https://example.org/doc.md', '/tmp/example.md', '/r/article_111111111111', '../outside.txt', '#notes',
+    ]);
+    const reads = [];
+    w.PortalInstructionClient = { execute: async (op, args) => {
+      reads.push([op, args.address]);
+      if (args.address.endsWith('.zip')) return { filename: 'archive.zip', media_type: 'application/zip' };
+      return { filename: 'report.md', media_type: 'text/markdown' };
+    } };
+    w.PortalAPI = { raw: async url => {
+      reads.push(['content', new URL(url, w.location.href).searchParams.get('address')]);
+      return new Response('# Report', {headers: {'Content-Type': 'text/markdown'}});
+    } };
+    w.TextDecoder = TextDecoder;
+    w.TextEncoder = TextEncoder;
+    w.PortalPreview = { request: async request => {
+      const preview = await request.load();
+      reads.push(['preview', request.resourceAddress, preview.binary ? preview.download_url : preview.content]);
+      return true;
+    } };
+    report.click();
+    await settle();
+    zip.click();
+    await settle();
+    assert.deepEqual(reads, [
+      ['GetResourceReference', address(report)], ['content', address(report)],
+      ['preview', address(report), '# Report'],
+      ['GetResourceReference', address(zip)],
+      ['preview', address(zip), zip.getAttribute('href') + '&download=1'],
+    ]);
     console.log('PASS each way of drawing the message list binds what it drew, tells the host and keeps the place');
   } finally {
     workspace.destroy();

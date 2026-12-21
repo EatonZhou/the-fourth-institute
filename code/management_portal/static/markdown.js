@@ -256,7 +256,8 @@
     function renderLink(_m, label, href) {
       const safeHref = markdownNavigationUrl(href);
       if (!safeHref) return label;
-      const encodedHref = esc(safeHref);
+      const resolved = renderOptions.resolveLink?.(safeHref);
+      const encodedHref = esc(resolved ? markdownNavigationUrl(resolved) || safeHref : safeHref);
       return '<a href="' + encodedHref + '" target="_blank" rel="noopener noreferrer" data-portal-preview-link="' + encodedHref + '">' + label + "</a>";
     }
     html = html.replace(/!\[([^\]]*)\]\([ \t]*&lt;([^\n]*?)&gt;[ \t]*\)/g, renderImage);
