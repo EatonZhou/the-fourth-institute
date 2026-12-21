@@ -66,8 +66,7 @@ def _intake_state(resident_id: str, caller: str) -> str:
 
 def _change_intake(inv: Invocation, transition: str) -> dict[str, Any]:
     target_state = "open" if transition == "open" else "closed"
-    # Human or Resident callers change intake by hand; manual opening also
-    # records a manual release of the account's quota guard.
+    # Only a human reopening a threshold close may release the current low period.
     manual = inv.entry != "lineage"
     targets = [str(item).strip().lower() for item in inv.argument("resident_ids")]
     changed: list[str] = []

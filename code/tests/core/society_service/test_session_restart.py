@@ -207,6 +207,10 @@ def test_switch_rechecks_quota_after_saving_target(monkeypatch, isolated_portal_
     with isolated_portal_case():
         record, _, saved = _restart_domain(monkeypatch, with_history=False)
         record["intake_transition_id"] = "quota:rejected:fixture"
+        record["quota_reserve_override"] = {
+            "binding_id": "resident:" + record["resident_id"], "revision": 5, "enabled": True,
+            "threshold_scope": {"account_id": "codex_two", "valid_until": None},
+        }
         checks = []
         def recheck(current, *, account_switched):
             checks.append((current["intake_transition_id"], saved[-1]["backend_route_id"], account_switched))
@@ -214,6 +218,8 @@ def test_switch_rechecks_quota_after_saving_target(monkeypatch, isolated_portal_
         result = resident_domain.restart_resident_session(record["resident_id"], "alice", {"target_account": "one"})
         assert result["configuration_only"]
         assert checks == [("quota:rejected:fixture", "one", True)]
+        assert saved[-1]["quota_reserve_override"]["enabled"] is False
+        assert "threshold_scope" not in saved[-1]["quota_reserve_override"]
 
 
 def test_account_switch_before_first_input(monkeypatch, isolated_portal_case):

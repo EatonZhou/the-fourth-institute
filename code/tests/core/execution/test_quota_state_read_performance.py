@@ -36,12 +36,17 @@ def test_projection_reads_one_catalog_and_only_selected_disable_flags(scheduler,
             reads.append((sql, params, rows))
             return rows
 
+    original_read = database.read
+
     @contextmanager
     def read():
-        with database.read() as connection:
+        with original_read() as connection:
             yield RecordingConnection(connection)
 
-    monkeypatch.setattr(registration_store, "database", lambda: type("DB", (), {"read": staticmethod(read)})())
+    # Refresh the catalog after changing its registration. Measure the projection
+    # against that catalog, with the real database owner and transaction metadata.
+    scheduler.accounts.refresh()
+    monkeypatch.setattr(database, "read", read)
     bindings = {f"resident:resident_{n:012x}": "codex_one" for n in range(count)}
     result = scheduler.binding_quota_states(bindings)
     assert len(result) == count
@@ -58,7 +63,9 @@ def test_projection_reloads_quota_override_disable_and_catalog_between_calls(sch
     bindings = {binding: "codex_one"}
     scheduler.update_account_quota("one", sample(100))
     assert scheduler.binding_quota_states(bindings)[binding]["used_up"]
-    put_quota_policy({"binding_id": binding, "revision": 1, "enabled": True})
+    scheduler.update_account_quota("one", sample(99))
+    put_quota_policy({"binding_id": binding, "revision": 1, "enabled": True,
+                      "threshold_scope": {"account_id": "codex_one", "valid_until": None}})
     assert scheduler.binding_quota_states(bindings)[binding]["override_enabled"] is True
     account_registrations.update_registration("codex_one", {"enabled": False}, 1, "alice")
     assert scheduler.binding_quota_states(bindings)[binding]["reason"] == "account_disabled"

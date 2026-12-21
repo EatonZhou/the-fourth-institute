@@ -51,7 +51,7 @@ Home 页的账号面板、Resident 的会话设置、Scheduler（持久调度器
 - **Close 阈值**：值为零时停用；支持的指标有完整有效样本且严格低于正阈值时，Society 可关闭关联 Resident 的接单。
 - **binding 例外**：记录有权主体的放行或特定 Session 的 credits 授权，供接单观察者核验作用域。
 
-Scheduler 从 Resident 的 `quota_reserve_override_json` 读取持久放行。建立或切换会话期间，`credits_preparation_policy` 将临时放行限定在获准的账号和具体执行上。Resident 提交策略变更后唤醒等待中的调度器。
+Scheduler 从 Resident 的 `quota_reserve_override_json` 读取当前有效的限范围放行。建立或切换会话期间，`credits_preparation_policy` 将临时放行限定在获准的账号和具体执行上。Resident 提交策略变更后唤醒等待中的调度器。
 
 ### 当前登记的执行账号
 
@@ -111,7 +111,7 @@ Scheduler 保留使用已停用账号的排队执行。对 Resident 绑定的订
 Antigravity 因执行时收到额度拒绝而自动关闭接单后，恢复任务读取当前账号的原生 `rate_limits`。按当前模型选择额度组，模型专属组优先于通用组，Gemini 与 Claude/GPT 各自判断。同组已报告的窗口均须在拒绝之后采样、仍然有效且剩余百分比大于零。重置时间到达本身不证明额度已经恢复。恢复时复核关闭来源、账号、会话和模型，重新开放接单并唤醒原队列。该判断不改变人工关闭，也不设置账号级阈值。
 
 准备、提交、领取、续租、运行控制与结果取回均无逐次额度判断。容量、会话互斥、派发间隔与生命周期按原协议生效。已受理的 Provider 轮次沿原身份完成或恢复；真实用量错误保留原错误码。
-- **Resident 被人工打开接单时，会为它当前的会话记录一条 binding 例外；再被人工关闭时，这条例外改为停用。** 例外只作用于这个 binding，不会传给其他 Resident 或 Fork 出的新会话。唯一的传递发生在 Family：门面的放行由 Family 监督同步为 Router、Steward 各自 binding 的例外，规则见 decision_a64b3ea2c3c5。修改阈值不会撤销已有例外。
+- **只有额度阈值自动关闭后，人类主动重新打开接单，才临时放行。** 普通打开、重复打开和自动恢复都不产生放行。放行仅适用于该 Resident 在当前账号上的本次低额度期间。额度恢复到阈值或以上、停用阈值、观测失效、额度耗尽、到达额度窗口终点、人工关闭或换号都会结束放行。下次低于阈值时重新自动关闭。Family 门面不向 Router、Steward 传递放行。重开不授予付费权限。
 - **手动选择账号与会话交接。** 已受理的历史 compact/visible 路径冻结有界材料并保存目标配置，首条真实输入消费交接材料；当前 preserve 及已受理 native 操作的准备及绑定清理遵循原生命周期合同。显式 Session credits 确认核对人类身份、管理权限、目标账号及本次操作。普通创建与业务执行只消费当前接单状态。[会话账号切换](../routing/session-account-switch.md)
 
 #### 账号级允许使用 credits
@@ -215,7 +215,7 @@ Provider 原生接口 ──读取──> 账号适配器（每个 Provider 一�
 | `status`、`error`、`refreshing` | 最近一次读取的结果。 |
 | `capabilities` | 这个账号是否可以修改调度设置、是否可以查看 Resident 明细。 |
 
-`scheduler.quota_overrides.configure` 接收 `policies` 数组。每项包含唯一且合法的 `binding_id`、大于零的整数 `revision` 和布尔值 `enabled`。本次Session付费授权另外携带 `credits_scope`：必须包含 `account_id`、`operation_id`，并且在候选阶段只含 `execution_id`、在提升后只含 `provider_session_ref`，二者不能同时出现。缺少字段、类型错误或额外字段均被拒绝。同一 binding 的策略按 `revision` 决定新旧：更低的版本被忽略；相同版本且内容相同是重复提交；相同版本内容不同时整批回滚并报错；更高的版本覆盖旧策略。撤销例外要提交 `enabled=false` 的更高版本，提交空数组不会删除已有策略。返回 `{"updated": N}`，更新持久策略后，接单观察者据此核验放行。这个 RPC 由可信的同机服务调用；用户是否有权放行由调用它的 SocietyService 先检查。Resident 的 `quota_reserve_override` 配置和 Scheduler 的控制状态使用同一份基础字段及可选credits范围契约：`binding_id` 限定放行对象并防止跨 Resident 继承，`revision` 防止乱序同步和旧记录覆盖，`enabled` 表达当前放行状态。配置不重复保存操作者，人类审计归本次会话操作所有；会话重启临时 binding 的放行也遵守同一契约。
+Resident 记录中的放行策略包含 `binding_id`、正整数 `revision` 和布尔值 `enabled`。阈值放行使用 `threshold_scope` 记录账号 `account_id` 和已知的额度窗口终点 `valid_until`（无终点时为 null）。独立的付费授权使用 `credits_scope`，其中包括账号、操作和唯一的执行或 Provider 会话。两种范围互斥，无范围的旧记录不生效。
 
 ### 相邻 Design
 

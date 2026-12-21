@@ -41,6 +41,7 @@ def normalize_quota_override(policy: Any) -> dict[str, Any]:
     if not isinstance(policy, dict) or set(policy) not in (
         {"binding_id", "revision", "enabled"},
         {"binding_id", "revision", "enabled", "credits_scope"},
+        {"binding_id", "revision", "enabled", "threshold_scope"},
     ):
         raise ValueError("quota policy requires only binding_id, revision and enabled")
     binding_id = policy["binding_id"]
@@ -50,7 +51,26 @@ def normalize_quota_override(policy: Any) -> dict[str, Any]:
         raise ValueError("quota policy requires a positive revision and boolean enabled")
     if "credits_scope" in policy:
         return {**policy, "credits_scope": normalize_credits_scope(policy["credits_scope"])}
+    if "threshold_scope" in policy:
+        scope = policy["threshold_scope"]
+        if (not isinstance(scope, dict) or set(scope) != {"account_id", "valid_until"}
+                or not isinstance(scope["account_id"], str) or not scope["account_id"].strip()
+                or scope["valid_until"] is not None and not finite_number(scope["valid_until"])):
+            raise ValueError("invalid threshold_scope")
     return dict(policy)
+
+
+def threshold_release_applies(policy, account_id, quota, now):
+    """A human reopening only covers the current low period on this account."""
+    scope = policy.get("threshold_scope") or {}
+    end = scope.get("valid_until")
+    threshold = quota.get("close_threshold") or {}
+    return (policy.get("enabled") is True and bool(account_id) and scope.get("account_id") == account_id
+            and (end is None or now < end) and not quota.get("used_up")
+            and not quota.get("credits_active") and quota.get("fresh") is True
+            and quota.get("complete") is True and finite_number(quota.get("remaining"))
+            and threshold.get("supported") and finite_number(threshold.get("value"))
+            and threshold["value"] > 0 and quota["remaining"] < threshold["value"])
 
 
 def normalize_credits_scope(scope):

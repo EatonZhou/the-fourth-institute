@@ -41,7 +41,7 @@ DECLARATIONS = (
         R("input_state", "object", "状态、回复消息 ID 列表、更新时间和错误；work 给出实际执行关联和状态。按所选选项附带 progress、in_context、execution_diagnostics 或 input_facts"),
     ), target="resident_id"),
     _d("SetIntakeOpen", (On("resident_ids", "resident"),), "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；"
-       "关闭后新消息只排队不执行，当前工作继续完成。", (
+       "关闭后新消息只排队不执行，当前工作继续完成。仅人工重开因低额度自动关闭的接单时，才对当前账号本轮低额度临时放行。", (
         R("resident_ids", "array", "要切换接单状态的 Resident 列表", items={"type": "string"}),
         R("open", "boolean", "true 打开，false 关闭"),
     ), INTAKE_RESULT, mutates=True, target="resident_ids"),

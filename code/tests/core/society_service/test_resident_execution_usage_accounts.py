@@ -411,6 +411,14 @@ def test_quota_override_survives_stale_record_saves(resident_record, monkeypatch
     """过期 Resident 记录保存不覆盖最新额度覆盖策略"""
     resident_id = resident_record["resident_id"]
     stale = resident_record_domain.find_resident(resident_id)
+    from management_portal.society_service.resident import input_queue_domain
+    from management_portal.society_service.resident import account_policy
+    import time
+    account = {"account_id": "codex_one", "status": "ok", "quota_reserve": {
+        "fresh": True, "complete": True, "remaining": 1, "status": "reserved", "observed_at": time.time(),
+        "close_threshold": {"value": 2, "supported": True}}}
+    monkeypatch.setattr(account_policy, "resident_account", lambda *args: account)
+    input_queue_domain.commit_resident_intake_state(resident_record_domain.find_resident(resident_id), "closed", quota_close=True)
     resident_protocol.change_resident_state(resident_id, "CASE-A", state_domain="intake", transition="open")
     opened = resident_record_domain.find_resident(resident_id)
     resident_record_domain.save_resident_record(stale)
@@ -422,8 +430,8 @@ def test_quota_override_survives_stale_record_saves(resident_record, monkeypatch
     assert not closed["quota_reserve_override"]["enabled"]
 
 
-def test_resident_quota_override_releases_existing_execution(resident_record, monkeypatch, tmp_path):
-    """额度覆盖更新后可领取已受理的执行，手动关闭接单保留该执行"""
+def test_open_without_quota_close_does_not_grant_override(resident_record, monkeypatch, tmp_path):
+    """普通打开不授予额度例外且可领取已受理的执行，手动关闭接单保留该执行"""
     import time
 
     from management_portal.execution.providers.codex.quota import quota_sample
@@ -445,7 +453,7 @@ def test_resident_quota_override_releases_existing_execution(resident_record, mo
     result = resident_protocol.change_resident_state(resident_id, "CASE-A", state_domain="intake", transition="open")
     assert not result.get("quota_override_pending")
     opened = resident_record_domain.find_resident(resident_id)
-    assert opened["quota_reserve_override"]["enabled"]
+    assert not (opened.get("quota_reserve_override") or {}).get("enabled")
     assert resident_record_domain.resident_intake_state(opened) == "open"
     claimed = scheduler.claim(worker_id="quota-test", capabilities=["agent_session:codex"])
     assert claimed["execution"]["execution_id"] == request.execution_id

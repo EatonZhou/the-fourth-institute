@@ -437,6 +437,10 @@ def get_account_resident_summary(account_id: str, actor: str, account_scope: str
     intake_ids: dict[str, list[str]] = {"open": [], "closed": []}
     work = {"idle": 0, "queued": 0, "running": 0, "stopping": 0, "unknown": 0}
     latest_input = {"failed": 0, "cancelled": 0}
+    from management_portal.execution.accounts.quota import threshold_release_applies
+    import time
+    now = time.time()
+    quotas = {item["account_id"]: item.get("quota_reserve") or {} for item in accounts}
     queued_messages = no_session = exempt = 0
     for record in selected:
         snapshot = snapshots.get(resident_domain_common.record_resident_id(record)) or {}
@@ -456,7 +460,10 @@ def get_account_resident_summary(account_id: str, actor: str, account_scope: str
             latest_input[last_state] += 1
         binding = bindings.get(resident_backend.execution_binding_id(record)) or {}
         no_session += int(not binding.get("backend_session_id"))
-        exempt += int(resident_record_domain.resident_quota_override(record).get("enabled") is True)
+        policy = resident_record_domain.resident_quota_override(record)
+        aid = resolve_account(record, binding)
+        exempt += int(threshold_release_applies(policy, aid, quotas.get(aid, {}), now)
+                      or bool(policy.get("enabled") and (policy.get("credits_scope") or {}).get("account_id") == aid))
     quota = next(
         (
             item.get("quota_reserve")

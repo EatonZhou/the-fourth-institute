@@ -2,6 +2,7 @@
 import logging
 import time
 
+from management_portal.execution.accounts.quota import threshold_release_applies
 from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
 
 from .family import facade as family_facade, low_quota
@@ -62,11 +63,12 @@ def _candidate_pages(catalog, facts, previous, after, exclude):
             rows = connection.execute(
                 "SELECT r.resident_id, r.backend, r.backend_route_id, "
                 "r.intake_transition_id LIKE 'quota:%%' AS quota_closed, "
-                "r.automatic FROM (SELECT resident_id,backend,backend_route_id,intake_open,intake_transition_id, "
+                "r.automatic, r.reopened FROM (SELECT resident_id,backend,backend_route_id,intake_open,intake_transition_id, "
+                "quota_reserve_override_json ? 'threshold_scope' AS reopened, "
                 "execution_settings_json->'auto_switch_on_quota' = 'true'::jsonb AND EXISTS "
                 "(SELECT 1 FROM family_residents m WHERE m.resident_id=s.resident_id AND m.role<>'facade') AS automatic "
                 "FROM residents s WHERE registration_state='ready' AND resident_id > %s) r WHERE ("
-                "r.intake_transition_id LIKE 'quota:%%' OR "
+                "r.intake_transition_id LIKE 'quota:%%' OR r.reopened OR "
                 "(r.intake_open AND (r.backend=ANY(%s) OR (r.backend='provider_api' AND r.backend_route_id=ANY(%s)))) OR "
                 "(r.automatic AND (r.backend=ANY(%s) OR (r.backend='provider_api' AND r.backend_route_id=ANY(%s))))) "
                 "ORDER BY r.resident_id LIMIT %s",
@@ -85,7 +87,7 @@ def _candidate_pages(catalog, facts, previous, after, exclude):
             key = resident_backend.execution_binding_id(row)
             binding = batch.get(key, {})
             provider, route = resident_backend.execution_account_key(row, binding)
-            if not (row["quota_closed"] or not route or (provider, route) in low
+            if not (row["quota_closed"] or row["reopened"] or not route or (provider, route) in low
                     or row["automatic"] and (provider, route) in sources):
                 continue
             ids.append(rid)
@@ -210,8 +212,12 @@ def _apply_page(catalog, accounts, ids, bindings=None):
             account_id = resolve(record, binding)
             account = by_id.get(account_id, {})
             target = observed_intake(account, time.time())
-            released = (target == "closed" and not (account.get("quota_reserve") or {}).get("used_up")
-                        and resident_session_credits.override_enabled(record))
+            policy = resident_record_domain.resident_quota_override(record)
+            quota = account.get("quota_reserve") or {}
+            manual = target == "closed" and threshold_release_applies(policy, account_id, quota, time.time())
+            expire = bool(policy.get("threshold_scope") and not manual)
+            released = manual or (target == "closed" and not quota.get("used_up")
+                                  and resident_session_credits.override_enabled(record))
             if released:
                 target = "open"
             if record.get("family"):
@@ -220,8 +226,8 @@ def _apply_page(catalog, accounts, ids, bindings=None):
                 from .resident.quota_rejection import wake_on_observation
                 wake_on_observation(database, record)
                 continue
-            if _needs_change(record, target):
-                if _apply(record, target, account_id, account, resolve, binding, released=released):
+            if expire or _needs_change(record, target):
+                if _apply(record, target, account_id, account, resolve, binding, released=released, expire=expire):
                     record = catalog.get_admission(record["resident_id"])
             if target == "closed" and should_switch_closed_account(record):
                 try:
@@ -304,11 +310,11 @@ def _recover_facade_intake(snapshot):
     wake_execution_binding(rid)
 
 
-def _apply(snapshot, target, account_id, account, resolve, binding, *, released):
+def _apply(snapshot, target, account_id, account, resolve, binding, *, released, expire=False):
     rid = snapshot["resident_id"]
     with resident_record_domain.state_lock(rid):
         current = resident_record_domain.find_resident_canonical(rid)
-        if (not current or not _needs_change(current, target) or family_facade.is_facade(current)
+        if (not current or (not expire and not _needs_change(current, target)) or family_facade.is_facade(current)
                 or current.get("intake_transition_id") != snapshot.get("intake_transition_id")
                 or current.get("quota_reserve_override") != snapshot.get("quota_reserve_override")
                 or resident_record_domain.lifecycle_operations().pending(rid)
@@ -319,7 +325,13 @@ def _apply(snapshot, target, account_id, account, resolve, binding, *, released)
                 or resolve(current, current_binding) != account_id):
             return
         with resident_catalog.get_catalog().state_store.database.transaction():
-            resident_input_queue_domain.commit_resident_intake_state(current, target, quota_close=target == "closed")
+            cleared = expire and resident_record_domain.clear_threshold_release(current)
+            if not _needs_change(current, target):
+                if cleared:
+                    resident_record_domain.save_resident_record(current, commit_configuration=True)
+                return cleared
+            resident_input_queue_domain.commit_resident_intake_state(
+                current, target, quota_close=target == "closed", commit_configuration=cleared)
     if target == "open":
         wake_execution_binding(rid)
     return True

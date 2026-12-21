@@ -48,7 +48,7 @@ def promote(record, authorization, provider_session_ref):
 
 
 def override_enabled(record):
-    """Business supervision must not mistake an expired Session consent for SetIntakeOpen."""
+    """Only a live, explicitly scoped credits authorization can release this session here."""
     from . import record_domain as resident_record_domain
     from ..domain_ports import execution_port
     policy = resident_record_domain.resident_quota_override(record)
@@ -56,7 +56,7 @@ def override_enabled(record):
         return False
     scope = policy.get("credits_scope")
     if not scope:
-        return True
+        return False
     try:
         state = execution_port.service().binding_quota_states({policy["binding_id"]: scope["account_id"]})
     except (OSError, RuntimeError, ValueError):

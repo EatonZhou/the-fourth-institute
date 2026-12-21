@@ -4,7 +4,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from ..accounts.quota import close_threshold as account_close_threshold, quota_state, supports_credits, credits_available
+from ..accounts.quota import (close_threshold as account_close_threshold, quota_state, supports_credits,
+                              credits_available, threshold_release_applies)
 from management_common.portal.database import _database_schema
 
 
@@ -69,6 +70,12 @@ class SchedulerQuota:
                 if (not credits_available(sample, now=now) or
                         ("provider_session_ref" in scope and
                          sessions.get(binding, {}).get("provider_session_ref") != scope["provider_session_ref"])):
+                    overrides.pop(binding)
+        by_account = {a.account_id: states.get(a.capacity_key, {}) for a in accounts.values()}
+        for binding, policy in list(overrides.items()):
+            if "credits_scope" not in policy:
+                aid = (policy.get("threshold_scope") or {}).get("account_id")
+                if not threshold_release_applies(policy, aid, by_account.get(aid, {}), now):
                     overrides.pop(binding)
         return states, overrides
 

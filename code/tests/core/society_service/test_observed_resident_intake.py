@@ -69,6 +69,8 @@ def test_observe_close_manual_takeover_and_recovery(catalog, monkeypatch):
     management._commit_manual_resident_intake_state(get(released), "open", allow_quota_override=True)
     observer.reconcile_quota_intake()
     assert get(first)["intake_open"] is False and get(second)["intake_open"] is False
+    assert not get(released)["intake_open"]  # opening before a Close gives no exemption
+    management._commit_manual_resident_intake_state(get(released), "open", allow_quota_override=True)
     token = get(first)["intake_transition_id"]
     assert token.startswith("quota:")
     assert get(other)["intake_open"] and get(released)["intake_open"]
@@ -80,6 +82,54 @@ def test_observe_close_manual_takeover_and_recovery(catalog, monkeypatch):
     assert get(first)["intake_open"]
     assert get(second)["intake_open"] is False
     assert wake == [first]
+    assert get(released)["intake_open"] and not get(released)["quota_reserve_override"]["enabled"]
+    accounts[0]["quota_reserve"].update(status="reserved", remaining=1)
+    observer.reconcile_quota_intake()
+    assert not get(released)["intake_open"]
+
+
+def test_manual_reopen_ends_on_recovery_even_between_observer_sweeps(catalog, monkeypatch):
+    rid, = populate(1, routes=[("codex", "one")])
+    get = resident_catalog.get_catalog().get
+    account = observation()
+    accounts = [account]
+    monkeypatch.setattr(observer.execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": accounts}))
+    monkeypatch.setattr(observer, "wake_execution_binding", lambda _: None)
+
+    def observe(previous):
+        facts = observer._facts(accounts, time.time())
+        return observer._reconcile(accounts, facts, previous, set(), active=lambda: True)
+
+    before = observe(None)
+    assert not get(rid)["intake_open"]
+    management._commit_manual_resident_intake_state(get(rid), "open", allow_quota_override=True)
+    assert get(rid)["quota_reserve_override"]["threshold_scope"]["account_id"] == "codex_one"
+    observer.reconcile_quota_intake()
+    assert get(rid)["intake_open"]
+    account["quota_reserve"] = {**account["quota_reserve"], "remaining": 2}
+    healthy = observe(before)
+    assert not get(rid)["quota_reserve_override"]["enabled"]
+    account["quota_reserve"] = {**account["quota_reserve"], "remaining": 1}
+    observe(healthy)
+    assert not get(rid)["intake_open"]
+
+
+@pytest.mark.parametrize("case", ["legacy", "other_account", "expired", "used_up"])
+def test_unrelated_releases_cannot_keep_intake_open(catalog, monkeypatch, case):
+    rid, = populate(1, routes=[("codex", "one")])
+    owner = resident_catalog.get_catalog()
+    record = owner.get(rid)
+    policy = {"binding_id": "resident:" + rid, "enabled": True, "revision": 1}
+    if case != "legacy":
+        policy["threshold_scope"] = {"account_id": "codex_two" if case == "other_account" else "codex_one",
+                                     "valid_until": 1 if case == "expired" else None}
+    record["quota_reserve_override"] = policy
+    observer.resident_record_domain.save_resident_record(record, commit_configuration=True)
+    account = observation()
+    account["quota_reserve"]["used_up"] = case == "used_up"
+    monkeypatch.setattr(observer.execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": [account]}))
+    observer.reconcile_quota_intake()
+    assert not owner.get(rid)["intake_open"]
 
 
 def test_arrival_rechecks_threshold_without_waiting_for_observer(catalog, monkeypatch):

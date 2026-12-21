@@ -45,7 +45,12 @@ def admission_diagnostics(record: dict[str, Any]) -> dict[str, Any]:
     account = resident_account(record, accounts)
     result["account_found"] = bool(account)
     if account:
+        import time
+        from management_portal.execution.accounts.quota import threshold_release_applies
         remaining = reserve_remaining(account)
+        if threshold_release_applies(record.get("quota_reserve_override") or {}, account.get("account_id"),
+                                     account.get("quota_reserve") or {}, time.time()):
+            result["override_enabled"] = True
         result.update(
             reserve_remaining=remaining if remaining is not None else "unknown",
             quota_fresh=((account.get("quota_reserve") or {}).get("fresh") is True),
@@ -67,34 +72,6 @@ def auto_migration_priority(record: dict) -> list[dict]:
     return list(settings.get("quota_model_order") or []) if (quota_switch_policy(record) and settings.get("emergency_switch_on_quota")) else []
 
 
-def _follow_facade_quota_release(record: dict[str, Any], facade: dict[str, Any]) -> dict[str, Any]:
-    """Router and Steward share the facade's manual quota release.
-
-    A person releases a Family on its facade; the roles that actually run for
-    it then keep working on the used-up account's credits like the facade
-    would. The role keeps its own binding and revision so the Execution
-    contract (binding_id, revision, enabled) is unchanged; a facade without a
-    release leaves the role's own setting alone.
-    """
-    from ..resident import backend as resident_backend, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain
-    release = resident_record_domain.resident_quota_override(facade)
-    if not release or release.get("credits_scope") or resident_record_domain.resident_quota_override(record).get("enabled") is release["enabled"]:
-        return record
-    with resident_record_domain.state_lock(record["resident_id"], transactional=True):
-        current = resident_record_domain.find_resident_canonical(record["resident_id"])
-        if not current:
-            return record
-        policy = resident_record_domain.resident_quota_override(current)
-        if policy.get("enabled") is not release["enabled"]:
-            current["quota_reserve_override"] = {
-                "binding_id": resident_backend.execution_binding_id(current),
-                "enabled": release["enabled"],
-                "revision": int(policy.get("revision") or 0) + 1,
-            }
-            resident_record_domain.save_resident_record(current, commit_configuration=True)
-    return resident_record_domain.find_resident(record["resident_id"]) or current
-
-
 def _facade_of(record: Mapping[str, Any]) -> dict[str, Any] | None:
     """The live facade of a Family Resident's Family."""
     from ..resident import record_domain as resident_record_domain
@@ -108,8 +85,7 @@ def _restore_role_intake(record: dict[str, Any]) -> dict[str, Any] | None:
     """Keep internal operating roles open unless their whole Family is paused.
 
     Reuse the intake transition owner; this never recreates a deleted role,
-    requeues a cancelled input or restarts a Session. The roles follow the
-    facade's manual quota release, also while the Family is paused.
+    requeues a cancelled input or restarts a Session.
     """
 
     from ..resident import record_domain as resident_record_domain
@@ -118,7 +94,6 @@ def _restore_role_intake(record: dict[str, Any]) -> dict[str, Any] | None:
     facade = _facade_of(record)
     if not facade:
         return None
-    record = _follow_facade_quota_release(record, facade)
     if resident_record_domain.resident_intake_state(facade) != "open":
         return None
     if resident_record_domain.resident_intake_state(record) != "open":

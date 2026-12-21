@@ -179,7 +179,10 @@ def test_family_cannot_copy_session_consent_and_supervision_uses_scheduler(monke
                           "provider_session_ref": "specific_session"}}}
     role = {"resident_id": "resident_bbbbbbbbbbbb"}
     monkeypatch.setattr(resident_record_domain, "state_lock", lambda *_: pytest.fail("must not propagate consent"))
-    assert family_quota._follow_facade_quota_release(role, facade) == role
+    monkeypatch.setattr(family_quota.roster, "is_operating_role", lambda _: True)
+    monkeypatch.setattr(family_quota, "_facade_of", lambda _: facade)
+    assert family_quota._restore_role_intake(role) == role
+    assert "quota_reserve_override" not in role
     for allowed in (False, True):
         monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(binding_quota_states=lambda values: {
             binding: {"override_enabled": allowed} for binding in values}))

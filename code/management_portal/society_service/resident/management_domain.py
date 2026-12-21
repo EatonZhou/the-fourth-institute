@@ -25,15 +25,30 @@ def _commit_manual_resident_intake_state(
 ) -> dict[str, Any]:
     """Commit a human choice under the caller's Resident lock and authorization."""
     policy = resident_record_domain.resident_quota_override(record)
-    commit_configuration = bool(
-        allow_quota_override or (next_state == resident_state.INTAKE_CLOSED and policy)
-    )
-    if commit_configuration:
+    commit_configuration = False
+    transition = record.get("intake_transition_id") or ""
+    if next_state == resident_state.INTAKE_CLOSED and policy.get("enabled"):
         record["quota_reserve_override"] = {
-            "binding_id": resident_backend.execution_binding_id(record),
-            "enabled": next_state == resident_state.INTAKE_OPEN,
-            "revision": int(policy.get("revision") or 0) + 1,
+            "binding_id": policy["binding_id"], "enabled": False, "revision": policy["revision"] + 1,
         }
+        commit_configuration = True
+    elif (allow_quota_override and next_state == resident_state.INTAKE_OPEN
+          and record.get("intake_open") is False and transition.startswith("quota:")
+          and not transition.startswith("quota:rejected:")):
+        import time
+        from ..domain_ports import execution_port
+        from .account_policy import resident_account
+        from .quota_observation import observed_intake
+
+        account = resident_account(record, execution_port.service().accounts()["accounts"])
+        quota = account.get("quota_reserve") or {}
+        if observed_intake(account, time.time()) == "closed" and not quota.get("used_up"):
+            record["quota_reserve_override"] = {
+                "binding_id": resident_backend.execution_binding_id(record), "enabled": True,
+                "revision": int(policy.get("revision") or 0) + 1,
+                "threshold_scope": {"account_id": account["account_id"], "valid_until": quota.get("valid_until")},
+            }
+            commit_configuration = True
     return resident_input_queue_domain.commit_resident_intake_state(
         record, next_state, commit_configuration=commit_configuration,
     )

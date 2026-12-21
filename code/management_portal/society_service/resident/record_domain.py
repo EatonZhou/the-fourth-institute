@@ -452,6 +452,17 @@ def resident_quota_override(record: Mapping[str, Any]) -> dict[str, Any]:
     return copy.deepcopy(policy)
 
 
+def clear_threshold_release(record):
+    """Keep a newer disabled revision so stale saves cannot restore a release."""
+    policy = resident_quota_override(record)
+    if policy.get("enabled") and not policy.get("credits_scope"):
+        record["quota_reserve_override"] = {
+            "binding_id": policy["binding_id"], "enabled": False, "revision": policy["revision"] + 1,
+        }
+        return True
+    return False
+
+
 @contextmanager
 def state_lock(resident_id: object, *, transactional=True):
     """Protect short state transitions of exactly one Resident."""

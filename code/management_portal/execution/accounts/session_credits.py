@@ -8,5 +8,7 @@ def override_allows(policies, binding, account_id, execution_id=""):
     if policy.get("enabled") is not True:
         return False
     scope = policy.get("credits_scope")
-    return not scope or (scope["account_id"] == account_id
+    if not scope:
+        return (policy.get("threshold_scope") or {}).get("account_id") == account_id
+    return (scope["account_id"] == account_id
                          and ("execution_id" not in scope or scope["execution_id"] == execution_id))

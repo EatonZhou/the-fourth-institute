@@ -179,6 +179,8 @@ def _apply_resident_session_target(
 ) -> None:
     from .settings_contract import stage_runtime_settings
     definition = AGENT_PROVIDERS.get(provider)
+    if (record.get("backend"), record.get("backend_route_id")) != (provider, route):
+        resident_record_domain.clear_threshold_release(record)
     record["backend"] = provider
     record["backend_route_id"] = route
     settings = dict(runtime_settings or (definition.runtime_adapter().defaults(definition, {}) if definition else {}))

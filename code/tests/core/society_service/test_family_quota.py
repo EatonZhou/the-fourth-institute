@@ -225,8 +225,8 @@ def test_blocked_steward_recovery_notifies_only_the_failed_inputs_human(quota_fa
     assert notices[0]["notification_id"].endswith(message_id)
 
 
-def test_facade_quota_release_lets_steward_run_on_credits_without_a_safe_account(switching_family, monkeypatch):
-    """门面人工放行后 steward 在额度用完的账号上继续运行
+def test_facade_does_not_grant_quota_release_to_steward(switching_family, monkeypatch):
+    """门面历史放行不会扩散到 steward
 
     :design: decision_a64b3ea2c3c5
     """
@@ -243,16 +243,7 @@ def test_facade_quota_release_lets_steward_run_on_credits_without_a_safe_account
     facade["quota_reserve_override"] = {"binding_id": resident_backend.execution_binding_id(facade), "enabled": True, "revision": 3}
     resident_record_domain.save_resident_record(facade, commit_configuration=True)
     family_quota.reserve_candidate(_record(f.steward))
-    steward_policy = {"binding_id": f"resident:{f.steward}", "enabled": True, "revision": 1}
-    assert _record(f.steward)["quota_reserve_override"] == steward_policy
-    family_quota.reserve_candidate(_record(f.steward))
-    assert _record(f.steward)["quota_reserve_override"] == steward_policy
-
-    facade = _record(f.facade)
-    facade["quota_reserve_override"] = {**facade["quota_reserve_override"], "enabled": False, "revision": 4}
-    resident_record_domain.save_resident_record(facade, commit_configuration=True)
-    family_quota.reserve_candidate(_record(f.steward))
-    assert _record(f.steward)["quota_reserve_override"] == {"binding_id": f"resident:{f.steward}", "enabled": False, "revision": 2}
+    assert not (_record(f.steward).get("quota_reserve_override") or {}).get("enabled")
 
 
 @pytest.mark.parametrize("remaining,short,fresh,expected", [
