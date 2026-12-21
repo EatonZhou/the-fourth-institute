@@ -4,6 +4,7 @@ import json
 import re
 
 from management_common import secure_paths
+from management_portal.resources.directory.file_policy import hidden_path
 from management_portal.resources.errors import ResourceVersionConflict
 from management_portal.web.views.quality_review_transfer import selection
 from .home_explanation_plan import validate
@@ -27,8 +28,7 @@ def _location(address):
         raise ValueError('需要正式Workspace文件地址')
     root_id, relative = address.split('/file/', 1)
     parts = secure_paths.relative_parts(relative)
-    from management_portal.resources.providers.folder_files import hidden
-    if hidden(parts):
+    if hidden_path(parts):
         raise ValueError('不能引用隐藏或敏感文件')
     return root_id, parts
 

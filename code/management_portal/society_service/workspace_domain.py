@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from management_portal.resources.directory.file_policy import hidden_path
 from management_portal.resources.office_preview import supports_pdf_preview
 
 from .resident import store as resident_store
@@ -263,13 +264,12 @@ def _authorize_link_path(path: Path, actor: str) -> _LinkFileAuthorization:
 def _require_linked_document(path: Path) -> None:
     """Default R reads concern documents, not directory listings or private service state."""
     from management_common.instance.manifest import FIXED_DIRECTORIES
-    from management_portal.resources.workspace.files import hidden_workspace_name
 
     # Chat uploads have already taken the attachment-specific route. Never
     # interpret an internal storage file or a kernel pseudo-file as a document.
     private = (*FIXED_DIRECTORIES, "provider-state", "uploads")
     if (
-        any(hidden_workspace_name(part) for part in path.parts)
+        hidden_path(path.parts)
         or (path.anchor == "/" and len(path.parts) > 1 and path.parts[1] in {"proc", "sys", "dev", "run", "etc"})
         or any(path.is_relative_to(portal_path(area).resolve(strict=False)) for area in private)
     ):

@@ -217,7 +217,6 @@ def _rename_registry(connection, change, changes, *, apply):
 def rewrite_database(connection, change: ProjectRename, *, apply: bool) -> DatabaseChanges:
     """Join the Society snapshot or transaction, in the same lock order for every rename."""
     from .repo_store import rename_project
-    from .workspace.store import rename_project as rename_workspaces
 
     changes = DatabaseChanges()
     if change.renames_id:
@@ -226,9 +225,8 @@ def rewrite_database(connection, change: ProjectRename, *, apply: bool) -> Datab
         if repos:
             changes.registry['repo'] = set(repos)
             changes.tables['resource_registry.repo_records'] = len(repos)
-        # Registry and Repo first, then Workspace, installed features in declared
-        # order (WALL before Workbench), permissions and finally nested paths.
-        for rename in (rename_workspaces, *(owner for _, owner in contributions("project.rename_transaction"))):
+        # All participants acquire locks in registration order, before permissions.
+        for _, rename in contributions("project.rename_transaction"):
             changes.tables.update(rename(connection, change.old_id, change.new_id, apply=apply))
         moved = permission_system.rename_element(connection, change.old_id, change.new_id, apply=apply)
         if moved:

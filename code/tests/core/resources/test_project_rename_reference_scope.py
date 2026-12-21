@@ -213,6 +213,32 @@ def dependency_owner(wid):
         ).fetchone()[0]
 
 
+def test_registered_rename_owners_share_connection_and_lock_order(world, monkeypatch):
+    """预演与写入按同一锁顺序各调用一次已登记的属主。"""
+    contributions = project_rename.contributions
+    calls = {False: [], True: []}
+
+    def observe(key, owner):
+        def run(connection, old_id, new_id, *, apply):
+            calls[apply].append((key, connection))
+            return owner(connection, old_id, new_id, apply=apply)
+        return run
+
+    def traced(hook):
+        owners = contributions(hook)
+        if hook != "project.rename_transaction":
+            return owners
+        return tuple((key, observe(key, owner)) for key, owner in owners)
+
+    monkeypatch.setattr(project_rename, "contributions", traced)
+    change = project_rename.ProjectRename("Old", "New", world["old_root"], world["old_root"])
+    for apply in (False, True):
+        rewrite_project_database(change, apply=apply)
+        participants = {"workspace", "wall", "workbench"}
+        assert [key for key, _ in calls[apply] if key in participants] == ["workspace", "wall", "workbench"]
+        assert all(connection is calls[apply][0][1] for _, connection in calls[apply])
+
+
 def test_project_owned_workspace_changes_only_its_current_owner(world):
     from management_portal.resources.workspace.store import WorkspaceStore
     store=WorkspaceStore()

@@ -273,7 +273,8 @@ def test_real_par_viewer_grant_explicit_read_deny_and_revoke(folders, monkeypatc
         folders.service.list_files(address, actor=actor, cursor=first['next_cursor'])
 
 
-def test_independent_folder_provider_owns_placement_and_file_policy(tmp_path, monkeypatch):
+@pytest.mark.parametrize("hide", [True, False])
+def test_independent_folder_provider_owns_placement_and_file_policy(tmp_path, monkeypatch, hide):
     """自定义目录提供者控制根目录和逐次文件授权。"""
     from management_portal import permission_system
     from management_portal.resources import ResourceService
@@ -287,7 +288,10 @@ def test_independent_folder_provider_owns_placement_and_file_policy(tmp_path, mo
     sample_root = tmp_path / "sample"
     sample_root.mkdir()
     (sample_root / "a").write_text("one")
-    (sample_root / "b").write_text("two")
+    (sample_root / "b.MD").write_text("two")
+    (sample_root / "CrEdEnTiAlS").mkdir()
+    (sample_root / "CrEdEnTiAlS" / "file.txt").write_text("hidden")
+    (sample_root / ".env").write_text("hidden")
     allowed = {"alice"}
 
     def authorize(actor, rid, root, parts):
@@ -299,13 +303,20 @@ def test_independent_folder_provider_owns_placement_and_file_policy(tmp_path, mo
         assert address == identifier
         return {"record": {"resource_id": identifier}}
 
-    folder_files.register(service, "device", resolve, root=lambda resolved: sample_root, authorize=authorize)
+    folder_files.register(service, "device", resolve, root=lambda resolved: sample_root, authorize=authorize, hide=hide)
     address = identifier + "/file"
     page = service.list_files(address, actor="alice", limit=1)
     assert [item["name"] for item in page["entries"]] == ["a"]
     assert str(sample_root) not in str(page) and str(sample_root) not in str(service.resolve(address, actor="alice"))
     last = service.list_files(address, actor="alice", cursor=page["next_cursor"])
-    assert [item["name"] for item in last["entries"]] == ["b"]
+    assert [(item["name"], item["kind"]) for item in last["entries"]] == [("b.MD", "markdown")]
+    hidden = address + "/CrEdEnTiAlS/file.txt"
+    if hide:
+        with pytest.raises(FileNotFoundError):
+            service.read_content(hidden, actor="alice")
+    else:
+        assert service.read_content(hidden, actor="alice")[0] == b"hidden"
+        assert not service.list_files(address + "/CrEdEnTiAlS", actor="alice")["entries"]
     child = last["entries"][0]["address"]
     assert service.read_content(child, actor="alice")[0] == b"two"
     assert service.read_content_range(child, actor="alice", start=1, end=2)[0] == b"wo"

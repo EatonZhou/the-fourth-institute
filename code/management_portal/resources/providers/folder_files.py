@@ -21,8 +21,8 @@ from urllib.parse import urlencode
 from management_common import secure_paths
 from management_common.secure_paths import open_target
 from management_portal.resources.office_preview import supports_pdf_preview
+from ..directory.file_policy import file_kind, hidden_name, hidden_path
 from ..directory.pagination import directory_key, directory_scope, paginate
-from ..workspace.files import _hidden_workspace_path, hidden_workspace_name, workspace_file_kind
 
 DIRECTORY_MEDIA_TYPE = "application/vnd.tfi.directory+json"
 MAX_DIRECTORY_ENTRIES = 200
@@ -110,14 +110,10 @@ def resident_folder(resident_id: str, record: dict[str, Any]) -> Path:
     return lineage_folder(lineage_id) / "residents" / resident_id
 
 
-def hidden(parts: tuple[str, ...]) -> bool:
-    return bool(parts) and _hidden_workspace_path("/".join(parts))
-
-
 def describe(result: dict[str, Any], root: PurePath, parts: tuple[str, ...], *, hide: bool) -> dict[str, Any]:
     """Add the file or directory an address names to a resolution; ``hide`` refuses the hidden paths."""
 
-    if hide and hidden(parts):
+    if hide and hidden_path(parts):
         raise KeyError(result["address"])
     relative = "/".join(parts)
     name = parts[-1] if parts else (root.name or "/")
@@ -150,7 +146,7 @@ def entry_kind(name: str, info: os.stat_result) -> str:
         return "directory"
     if stat.S_ISLNK(info.st_mode):
         return "symlink"
-    return workspace_file_kind(name) if stat.S_ISREG(info.st_mode) else "other"
+    return file_kind(name) if stat.S_ISREG(info.st_mode) else "other"
 
 
 def metadata(info: os.stat_result, name: str) -> dict[str, Any]:
@@ -168,14 +164,14 @@ def _listing(fd: int, root_id: str, parts: tuple[str, ...], *, cursor=None,
     from ..file_references import file_reference_for, portable_parts
 
     hidden_count = 0
-    parent_hidden = hidden(parts)
+    parent_hidden = hidden_path(parts)
     prefix = "/".join(parts) + "/" if parts else ""
 
     def candidates():
         nonlocal hidden_count
         with secure_paths.scandir(fd) as items:
             for entry in items:
-                if parent_hidden or hidden_workspace_name(entry.name):
+                if parent_hidden or hidden_name(entry.name):
                     hidden_count += 1
                     continue
                 try:

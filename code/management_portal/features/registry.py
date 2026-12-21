@@ -128,7 +128,7 @@ Hooks:
     cleanup receipt, errors keep the run's files for another attempt.
 ``project.rename_transaction`` ``(connection, old_id, new_id, *, apply) -> {table: count}``
     Inspect or rewrite current Project references on the supplied connection.
-    Owners run in feature order after Workspace and before permissions. No DDL,
+    Owners run in declared order after Repo and before permissions. No DDL,
     separate transactions, external effects or writes during preview.
 ``resource.content_roots``
     A provider keyed by the indexed resource type (the feature key). Each call
@@ -239,6 +239,9 @@ CORE_AREAS = (
     ),
 )
 _CORE_CONTRIBUTORS = (*CORE_AREAS,
+    # Project rename lock order: Workspace before WALL (5) and Workbench (14).
+    PortalFeature(key='workspace', title='Workspace', order=4,
+                  contributions={'project.rename_transaction': 'management_portal.resources.workspace.store:rename_project'}),
     PortalFeature(key='release-events', title='Release events', order=15,
                   contributions={'state.declarations': 'management_common.portal.state_inventory:STATE'}),
     PortalFeature(key='page-snapshots', title='Page snapshot changes', order=15,

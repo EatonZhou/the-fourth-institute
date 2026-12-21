@@ -29,6 +29,7 @@ from management_portal.hatg.declarations import cursor_offset, offset_cursor, pa
 from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBinding
 from management_portal.hatg.maintenance import recover_projections
 
+from .directory.file_policy import file_kind, hidden_path
 from .errors import ResourceVersionConflict
 from .society_ports import society
 from . import task_reads, upload_records
@@ -178,12 +179,10 @@ _PREVIEW_BINARY_KINDS = frozenset({"binary", "image", "pdf"})
 
 def _file_metadata(resolved: dict[str, Any]) -> dict[str, Any]:
     """Name, preview kind and modification time of the file a resolution names, and its Portal content address."""
-    from .workspace.files import workspace_file_kind
-
     mtime_ns = int(resolved.get("content_mtime_ns") or 0)
     name = str(resolved.get("filename") or "")
     return {
-        "name": name, "kind": workspace_file_kind(name),
+        "name": name, "kind": file_kind(name),
         **({"file_reference": resolved["file_reference"]} if resolved.get("file_reference") else {}),
         "modified_at": _iso(datetime.fromtimestamp(mtime_ns / 1e9, timezone.utc)),
         # Nanosecond timestamps exceed JavaScript's exact integer range.
@@ -789,7 +788,7 @@ def update_workspace_file(inv: Invocation) -> dict[str, Any]:
     address = inv.argument("address")
     if address.startswith("/"):
         raise invalid("UpdateWorkspaceFile 只接受 <workspace-id>/file/<相对路径>，不接受绝对路径")
-    from .providers.folder_files import file_parts, hidden
+    from .providers.folder_files import file_parts
 
     try:
         parsed = _service().parse_address(address)
@@ -801,7 +800,7 @@ def update_workspace_file(inv: Invocation) -> dict[str, Any]:
     root_id = parsed.root_id
     relative = "/".join(parts)
 
-    if hidden(parts):
+    if hidden_path(parts):
         raise InstructionError("instruction.forbidden", "不能写入隐藏或敏感路径（以 . 开头，或 secrets、credentials 等目录）")
     content = str(inv.argument("content") or "")
     encoded = content.encode("utf-8")
