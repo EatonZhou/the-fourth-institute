@@ -762,9 +762,9 @@
     },
     {
       "id": "test_8c5eccd01cb4",
-      "key": "tests/core/web/test_terminal_session_isolation.py::test_terminal_a_does_not_share_other_users_sessions",
-      "title": "Terminal 统一授权与会话隔离",
-      "description": "验证 A 下所有已登录 User 可使用本机与设备终端，B 保留入口限制，未登录访问、错误配置及跨用户会话访问不获得新增权限。",
+      "key": "tests/core/web/test_terminal_session_isolation.py::test_terminal_a_still_requires_login",
+      "title": "未登录请求不能访问终端",
+      "description": "本机与设备终端的读取和启动接口均须返回 401。目标权限与会话隔离由同文件的独立用例验证。",
       "importance": "P1",
       "aspects": [
         "functional"
@@ -775,14 +775,6 @@
       "module": "security.network-boundary",
       "features": [],
       "implementations": [
-        {
-          "id": "impl-2951b77d3c295232",
-          "runner": "pytest",
-          "entrypoint": "tests/core/web/test_terminal_session_isolation.py::test_terminal_a_does_not_share_other_users_sessions",
-          "source": "tests/core/web/test_terminal_session_isolation.py",
-          "profiles": [],
-          "risk": "unspecified"
-        },
         {
           "id": "impl-2ffa622d5f9a768f",
           "runner": "pytest",
