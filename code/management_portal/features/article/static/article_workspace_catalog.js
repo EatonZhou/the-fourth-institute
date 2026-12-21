@@ -17,6 +17,174 @@
     "showPdfError", "showToast", "state", "updateSemanticUrl", "updateUrl", "readingPosition",
   ]);
 
+  // The board owns discovery, while the mounted workbench keeps files and unsaved edits.
+  function createBoard({ $, state, esc, articleProjects, readingPosition, detailHistory, queryState,
+    setProjectMenu, setArticleResourceSearchOpen, selectArticle, showToast, filteredArticles }) {
+    const board = $("articleBoard");
+    const input = $("articleResourceQuery");
+    const order = $("articleBoardOrder");
+    const project = $("articleBoardProject");
+    const embedded = queryState().get("embedded") === "1";
+    const storage = board && !embedded && window.PortalPageState?.create("article-library", {
+      getUser: () => window.PortalIdentity?.username?.(),
+    });
+    const t = text => window.PortalI18n.t(text);
+    const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+      year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    });
+    let projectFilter = "";
+    let scrollTop = 0;
+    let boardQuery = "";
+    let initialized = false;
+
+    function remember() {
+      if (!initialized || !storage || !window.PortalIdentity?.username?.()) return;
+      if (state.articleMode === "board") {
+        boardQuery = input.value;
+        scrollTop = board.scrollTop;
+      }
+      storage.write({
+        mode: state.articleMode, item: state.selectedId || state.lastSelectedId,
+        project: projectFilter, order: order.value, query: boardQuery, scrollTop,
+        semantic: state.semanticSearch?.activeId() || "",
+      });
+    }
+
+    function restore() {
+      const params = queryState();
+      if (!board || embedded) return;
+      const saved = storage && window.PortalIdentity?.username?.() ? storage.read() : {};
+      const explicit = params.has("item") || params.has("semantic") || params.has("q") || params.has("project");
+      if (!explicit && saved.item) state.lastSelectedId = saved.item;
+      projectFilter = params.get("project") ?? (explicit ? "" : saved.project || "");
+      order.value = saved.order === "project" ? "project" : "recent";
+      boardQuery = params.get("q") ?? (explicit ? "" : saved.query || "");
+      scrollTop = explicit ? 0 : Math.max(0, Number(saved.scrollTop) || 0);
+      if (!explicit && saved.semantic) detailHistory.replace({ semantic: saved.semantic });
+      const workspace = embedded || params.get("item") || (!explicit && params.get("view") !== "board"
+        && saved.mode !== "board" && state.lastSelectedId);
+      initialized = true;
+      show(workspace ? "workspace" : "board");
+    }
+
+    function show(mode) {
+      if (!board || embedded) return;
+      const library = mode === "board";
+      const changing = mode !== state.articleMode;
+      if (changing && state.articleMode === "board") remember();
+      if (changing && state.articleMode === "workspace") readingPosition.persist();
+      state.articleMode = mode;
+      document.body.dataset.articleMode = mode;
+      $("articleBoardMode").setAttribute("aria-pressed", String(library));
+      $("articleWorkspaceMode").setAttribute("aria-pressed", String(!library));
+      $("articleWorkbench").hidden = library;
+      board.hidden = !library;
+      if (changing) {
+        input.value = library ? boardQuery : "";
+        setProjectMenu(false);
+        setArticleResourceSearchOpen(false);
+      }
+      if (library) render();
+    }
+
+    function recentFirst(articles, positions) {
+      const time = id => positions[id]?.openedAt || positions[id]?.updatedAt || 0;
+      return [...articles].sort((a, b) => time(b.id) - time(a.id));
+    }
+
+    function card(article, record) {
+      const id = article.id;
+      const opened = record?.openedAt || record?.updatedAt;
+      const page = record?.pdf?.page;
+      const current = id === (state.selectedId || state.lastSelectedId);
+      const match = state.semanticSearch?.activeId() && state.semanticSearch.resultFor(id);
+      const progress = page ? window.PortalI18n.text`读到第 ${page} 页` : record?.activeFile || "";
+      return `<article class="portalItemCard portalCollectionCard" data-resource-card="${esc(id)}">
+        <div class="articleBoardProject">
+          <span>${esc(articleProjects(article).join(" · ") || t("No Project"))}</span>
+          <span data-resource-favorite="${esc(id)}"></span>
+        </div>
+        <h3 class="portalItemTitle"><button type="button" class="articleBoardOpen" data-article-select="${esc(id)}"
+          data-portal-resource-id="${esc(id)}" title="${esc(id)}">${esc(article.title || id)}</button></h3>
+        ${match ? `<div class="portalCollectionSemanticMatch"><strong>${Number(match.score || 0)}%</strong> ${esc(match.reason || "")}</div>` : ""}
+        <div class="articleBoardMeta">
+          ${opened ? `<span>${esc(date.format(opened))}</span>` : ""}
+          ${progress ? `<span>${esc(progress)}</span>` : ""}
+          ${current ? `<span class="articleBoardResume">${esc(t("继续阅读"))} →</span>` : ""}
+        </div>
+      </article>`;
+    }
+
+    function render() {
+      if (!board || state.articleMode !== "board") return;
+      const positions = readingPosition.recent?.() || {};
+      const active = state.semanticSearch?.activeId();
+      const projects = new Set(state.articles.flatMap(articleProjects));
+      if (projectFilter) projects.add(projectFilter);
+      project.replaceChildren(new Option(t("全部项目"), ""),
+        ...[...projects].sort((a, b) => a.localeCompare(b)).map(name => new Option(name, name)));
+      project.value = projectFilter;
+      const matches = active
+        ? state.semanticSearch.filterAndSort(state.articles, article => article.id)
+        : recentFirst(filteredArticles(input), positions);
+      const articles = matches.filter(article => !projectFilter || articleProjects(article).includes(projectFilter));
+      $("articleBoardHeading").textContent = active ? t("语义结果") : input.value.trim() ? t("搜索结果") : t("全部文稿");
+      $("articleBoardCount").textContent = String(articles.length);
+      $("articleWorkspaceMode").disabled = !state.selectedId && !state.articles.some(a => a.id === state.lastSelectedId);
+      const grid = items => `<div class="portalProjectItems">${items.map(item => card(item, positions[item.id])).join("")}</div>`;
+      const cards = $("articleBoardCards");
+      if (!articles.length) {
+        cards.innerHTML = `<p class="articleBoardEmpty">${esc(state.boardError || (state.loadingArticles
+          ? t("正在加载 Article…") : t("没有匹配的 Article。")))}</p>`;
+      } else if (order.value === "project" && !projectFilter) {
+        const groups = new Map();
+        for (const article of articles) {
+          const names = articleProjects(article);
+          for (const name of names.length ? names : [t("No Project")]) {
+            if (!groups.has(name)) groups.set(name, []);
+            groups.get(name).push(article);
+          }
+        }
+        cards.innerHTML = `<div class="portalProjectCollection">${[...groups].sort(([a], [b]) => a.localeCompare(b))
+          .map(([name, items]) => `<section class="portalProjectGroup"><header class="portalProjectHeader">
+            <h3 class="portalProjectTitle">${esc(name)}</h3><span class="portalProjectCount">${items.length}</span>
+          </header>${grid(items)}</section>`).join("")}</div>`;
+      } else cards.innerHTML = grid(articles);
+      if (articles.length) board.scrollTop = scrollTop;
+    }
+
+    function filterChanged() {
+      scrollTop = 0;
+      detailHistory.replace({ q: "", project: "" });
+      projectFilter = project.value;
+      render();
+      remember();
+    }
+
+    function openBoard({ history = true } = {}) {
+      if (embedded || state.articleMode === "board") return;
+      if (history) detailHistory.push({ item: "", view: "board" });
+      show("board");
+      remember();
+    }
+
+    if (board && !embedded) {
+      $("articleBoardMode").addEventListener("click", () => openBoard());
+      $("articleWorkspaceMode").addEventListener("click", () => {
+        const id = state.selectedId || state.lastSelectedId;
+        if (state.articleMode === "board" && id) selectArticle(id).catch(error => showToast(error.message, "error"));
+      });
+      project.addEventListener("change", filterChanged);
+      order.addEventListener("change", filterChanged);
+      board.addEventListener("scroll", () => {
+        if (!board.hidden) scrollTop = board.scrollTop;
+      }, { passive: true });
+      window.addEventListener("pagehide", remember);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) remember(); });
+    }
+    return { render, restore, show, openBoard, recentFirst, filterChanged, remember };
+  }
+
   function createCatalog(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalArticleWorkspaceCatalog is missing: ${missing.join(", ")}`);
@@ -30,6 +198,9 @@
       state, updateSemanticUrl, updateUrl, readingPosition,
     } = dependencies;
 
+    const board = createBoard({ $, state, esc, articleProjects, readingPosition, detailHistory, queryState,
+      setProjectMenu, setArticleResourceSearchOpen, selectArticle, showToast, filteredArticles });
+
     async function loadArticleNavigationPreference() {
       state.lastSelectedId = "";
       try {
@@ -37,6 +208,7 @@
         const serverValue = String(preferences?.resource_workspaces?.article?.last_item_id || "").trim();
         if (/^article_[0-9a-f]{12}$/.test(serverValue)) state.lastSelectedId = serverValue;
       } catch (_error) {}
+      board.restore();
       return state.lastSelectedId;
     }
 
@@ -87,6 +259,11 @@
 
     function renderArticleResourceSearch() {
       const host = $("articleResourceSearchResults");
+      if (state.articleMode === "board") {
+        host.replaceChildren();
+        board.render();
+        return;
+      }
       const activeSemanticId = state.semanticSearch?.activeId() || "";
       if (activeSemanticId) {
         const articles = state.semanticSearch.filterAndSort(
@@ -132,11 +309,16 @@
         onActiveChange: searchId => {
           if (searchId) $("articleResourceQuery").value = "";
           updateSemanticUrl(searchId || "");
-          renderArticleResourceSearch();
-          if (searchId) setArticleResourceSearchOpen(true);
+          if (state.articleMode === "board") {
+            setArticleResourceSearchOpen(false);
+            board.filterChanged();
+          } else {
+            renderArticleResourceSearch();
+            if (searchId) setArticleResourceSearchOpen(true);
+          }
         },
         onJobsChange: () => {
-          if (state.resourceSearchOpen) renderArticleResourceSearch();
+          if (state.resourceSearchOpen || state.articleMode === "board") renderArticleResourceSearch();
         },
         onError: (_error, message) => showToast(message, "error"),
       });
@@ -152,7 +334,12 @@
     }
 
     function renderArticleSelectors() {
-      const menuArticles = filteredArticles($("articleMenuSearch"));
+      const searching = Boolean($("articleMenuSearch").value.trim());
+      const matches = board.recentFirst(filteredArticles($("articleMenuSearch")), readingPosition.recent?.() || {});
+      const menuArticles = searching ? matches : matches
+        .sort((a, b) => Number(b.id === state.selectedId) - Number(a.id === state.selectedId))
+        .slice(0, 8);
+      if ($("articleSwitchTitle")) $("articleSwitchTitle").textContent = window.PortalI18n.t(searching ? "搜索结果" : "最近文稿");
       $("articleMenuList").innerHTML = menuArticles.length
         ? menuArticles.map(articleSelectorHtml).join("")
         : articleStateHtml("没有匹配的 Article。", { density: "inline", icon: false });
@@ -168,7 +355,7 @@
         </button>`).join("")
         : articleStateHtml("没有匹配的 Article。");
       $("articleUnregisterCurrent").disabled = !state.selectedId;
-      if (state.resourceSearchOpen) renderArticleResourceSearch();
+      if (state.resourceSearchOpen || state.articleMode === "board") renderArticleResourceSearch();
     }
 
     function renderProjectIdentity({ loading = false, error = "" } = {}) {
@@ -247,7 +434,12 @@
 
     async function selectArticle(articleId, { initial = false, updateHistory = true } = {}) {
       const id = String(articleId || "");
-      if (id === state.selectedId && !initial) {
+      if (id && id === state.selectedId && (!initial || state.articleMode === "board")) {
+        if (state.articleMode === "board") {
+          if (updateHistory) detailHistory.open(id, { view: "" });
+          board.show("workspace");
+          board.remember();
+        }
         setProjectMenu(false);
         return true;
       }
@@ -259,9 +451,10 @@
       })) return false;
       if (updateHistory) {
         if (initial) updateUrl(id);
-        else detailHistory.open(id);
+        else detailHistory.open(id, { view: "" });
       }
       readingPosition.persist();
+      board.show(id ? "workspace" : "board");
       state.selectedId = id;
       dependencies.selectComments();
       dependencies.selectArticleChat();
@@ -274,6 +467,7 @@
       state.buildLoading = Boolean(id);
       resetArticleGit();
       persistArticleSelection(id);
+      board.remember();
       setProjectMenu(false);
       clearSelectedArticle();
       if (state.visibleTools?.has("chat")) loadArticleChat().catch(error => showToast(error.message || error, "warning"));
@@ -312,6 +506,8 @@
     async function loadArticles({ preserve = true, reloadSelected = true } = {}) {
       const requested = String(queryState().get("item") || "");
       let loadError = "";
+      state.loadingArticles = true;
+      state.boardError = "";
       renderProjectIdentity({ loading: true });
       try {
         const payload = await window.PortalInstructionClient.execute("ListArticles", {});
@@ -330,24 +526,27 @@
             throw error;
           }
         }
+        if (!requested && state.articleMode === "board") return;
         const next = requested
           || (preserve && state.articles.some(article => article.id === state.selectedId)
             ? state.selectedId
             : state.articles.some(article => article.id === state.lastSelectedId)
               ? state.lastSelectedId
-            : state.articles[0]?.id || "");
+            : "");
         if (reloadSelected) await selectArticle(next, { initial: true });
       } catch (error) {
         loadError = requested ? window.PortalI18n.t("无法打开 Article") : window.PortalI18n.t("Article 列表加载失败");
         if (!selectedArticle()) $("articleEditorState").textContent = `${loadError}：${error.message || error}`;
         throw error;
       } finally {
+        state.loadingArticles = false;
+        state.boardError = loadError;
         renderProjectIdentity({ error: loadError });
       }
     }
 
     return Object.freeze({
-      flushArticleNavigationPreference, initializeArticleSemanticSearch, loadArticleNavigationPreference,
+      board, flushArticleNavigationPreference, initializeArticleSemanticSearch, loadArticleNavigationPreference,
       loadArticles, persistArticleSelection, renderArticleResourceSearch, renderArticleSelectors,
       selectArticle,
     });

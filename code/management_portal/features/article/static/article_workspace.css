@@ -168,6 +168,53 @@ body.articleWorkbenchShell {
   stroke: currentColor;
 }
 
+/* Article library and the live editor share the resource toolbar. */
+.articleWorkbench[hidden], .articleBoard[hidden],
+body[data-article-mode="board"] .articleProjectSwitcher,
+body[data-article-embedded="1"] .articleModeSwitch { display: none; }
+.articleModeSwitch { flex: none; white-space: nowrap; }
+.articleBoard {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-block: 12px 28px;
+}
+.articleBoardTools, .articleBoardFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.articleBoardTools { margin: 0 0 12px; }
+.articleBoardTools h2 { margin: 0; font-size: 16px; }
+#articleBoardCount, .articleBoardMeta, .articleBoardProject { font-size: 13px; color: var(--muted); }
+.articleBoardFilters { margin-inline-start: auto; min-width: 0; }
+.articleBoardFilters select.portalControl { width: auto; min-width: 0; max-width: min(42vw, 230px); font-size: 13px; }
+.articleBoard .portalProjectItems { grid-template-columns: repeat(auto-fill, minmax(min(100%, 288px), 1fr)); gap: 12px; }
+#articleBoardCards > .portalProjectItems { padding: 0; }
+.articleBoard .portalItemCard { display: grid; grid-template-rows: auto 1fr auto; gap: 8px; padding: 14px 16px; }
+.articleBoard .portalItemTitle { display: block; overflow: visible; margin: 0; font-size: 16px; line-height: 1.45; word-break: normal; }
+.articleBoardOpen {
+  display: block; border: 0; background: transparent; padding: 0; text-align: start;
+  font: inherit; color: inherit; cursor: pointer; overflow-wrap: anywhere; white-space: normal;
+}
+.articleBoardOpen::after { content: ""; position: absolute; inset: 0; }
+.articleBoard .portalItemCard:focus-within { border-color: var(--accent); }
+.articleBoardProject, .articleBoardMeta { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.articleBoardProject > span:first-child { flex: 1; min-width: 0; }
+.articleBoardProject > [data-resource-favorite] { position: relative; z-index: 1; }
+.articleBoardProject .resourceFavoriteButton { width: 30px; height: 30px; font-size: 20px; }
+.articleBoardMeta { justify-content: space-between; }
+.articleBoardResume { color: var(--accent); font-weight: 600; }
+.articleBoard .portalCollectionSemanticMatch { overflow-wrap: anywhere; font-size: 13px; }
+.articleBoardEmpty { text-align: center; color: var(--muted); padding: 48px 12px; }
+@media (max-width: 620px) {
+  .articleBoardFilters { margin-inline-start: 0; width: 100%; }
+  .articleBoardFilters select.portalControl { flex: 1; max-width: none; }
+}
+
 .articleWorkbench {
   flex: 1 1 auto;
   min-height: 0;

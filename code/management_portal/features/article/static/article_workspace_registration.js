@@ -6,7 +6,7 @@
   // Registering an Article directory after its preflight check, and
   // unregistering the current Article while its Git refresh is held.
   const DEPENDENCIES = Object.freeze([
-    "$", "articleGitRefresh", "articleRegisterDialog", "detailHistory", "detailResourceGuest", "esc",
+    "$", "articleGitRefresh", "articleRegisterDialog", "selectArticle", "detailResourceGuest", "esc",
     "loadArticles", "persistArticleSelection", "request", "scheduleArticleGitRefresh", "selectedArticle",
     "setProjectMenu", "showToast", "state", "unregisteringArticles", "updateUrl",
   ]);
@@ -15,7 +15,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalArticleWorkspaceRegistration is missing: ${missing.join(", ")}`);
     const {
-      $, articleGitRefresh, articleRegisterDialog, detailHistory, detailResourceGuest, esc, loadArticles,
+      $, articleGitRefresh, articleRegisterDialog, selectArticle, detailResourceGuest, esc, loadArticles,
       persistArticleSelection, request, scheduleArticleGitRefresh, selectedArticle, setProjectMenu, showToast,
       state, unregisteringArticles, updateUrl,
     } = dependencies;
@@ -107,9 +107,8 @@
         });
         articleRegisterDialog.close();
         formElement.reset();
-        state.selectedId = result.resource_id;
-        detailHistory.open(state.selectedId);
-        await loadArticles({ preserve: true });
+        await loadArticles({ preserve: true, reloadSelected: false });
+        await selectArticle(result.resource_id);
         showToast(window.PortalI18n.t("Article 目录已注册。"), "success");
       } catch (error) {
         showToast(error.message || error, "error");

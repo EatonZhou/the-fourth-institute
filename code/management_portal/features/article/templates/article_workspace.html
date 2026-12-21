@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="/static/portal_workbench.css" />
     <link rel="stylesheet" href="/static/portal_image_editor.css" />
     <link rel="stylesheet" href="/static/resource_tabs.css" />
+    <link rel="stylesheet" href="/static/portal_collection_board.css" />
     <link rel="stylesheet" href="/static/article_workspace.css" />
     <link rel="stylesheet" href="/static/portal_design_system.css" data-portal-skin="default" />
     <link rel="stylesheet" href="/static/portal_themes.css" data-portal-skin-provider="themes" />
@@ -38,6 +39,10 @@
             </button>
           </div>
           <div data-portal-board-actions data-portal-board-actions-layout="selector-primary">
+            <div class="portalSegmented articleModeSwitch" data-portal-toolbar-priority="critical" role="group" aria-label="Article 视图" data-portal-i18n-attrs="{&quot;aria-label&quot;:&quot;Article 视图&quot;}">
+              <button type="button" id="articleBoardMode" aria-pressed="false"><!--portal-i18n:"文稿库"-->文稿库</button>
+              <button type="button" id="articleWorkspaceMode" aria-pressed="true"><!--portal-i18n:"工作区"-->工作区</button>
+            </div>
             <div class="articleProjectSwitcher" data-portal-toolbar-priority="critical" data-portal-toolbar-grow="true">
               <button class="portalButton articleProjectButton" id="articleProjectButton" type="button" aria-haspopup="dialog" aria-expanded="false">
                 <span class="articleProjectGlyph" aria-hidden="true">A</span>
@@ -52,7 +57,7 @@
               </button>
               <div class="articleProjectMenu" id="articleProjectMenu" hidden>
                 <div class="articleProjectMenuHead">
-                  <strong><!--portal-i18n:"Article 项目"-->Article 项目</strong>
+                  <strong id="articleSwitchTitle"><!--portal-i18n:"最近文稿"-->最近文稿</strong>
                   <button class="portalButton is-icon is-quiet iconBtn" id="articleProjectMenuClose" type="button" aria-label="关闭 Article projects" data-portal-icon="close" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;关闭 Article projects&quot;}"></button>
                 </div>
                 <div class="articleMenuSearch">
@@ -81,6 +86,20 @@
       <div class="portalSemanticIdentity" id="articleSemanticIdentity" hidden></div>
     </header>
 
+    <main class="articleBoard portalPageFrame" id="articleBoard" hidden>
+      <div class="articleBoardTools">
+        <h2 id="articleBoardHeading"><!--portal-i18n:"全部文稿"-->全部文稿</h2>
+        <span id="articleBoardCount" role="status"></span>
+        <div class="articleBoardFilters">
+          <select class="portalControl" id="articleBoardProject" aria-label="所属项目" data-portal-i18n-attrs="{&quot;aria-label&quot;:&quot;所属项目&quot;}"></select>
+          <select class="portalControl" id="articleBoardOrder" aria-label="排列方式" data-portal-i18n-attrs="{&quot;aria-label&quot;:&quot;排列方式&quot;}">
+            <option value="recent"><!--portal-i18n:"最近打开优先"-->最近打开优先</option>
+            <option value="project"><!--portal-i18n:"按项目分组"-->按项目分组</option>
+          </select>
+        </div>
+      </div>
+      <div id="articleBoardCards"></div>
+    </main>
     <main class="articleWorkbench portalPageFrame" id="articleWorkbench">
       <div class="articleWorkspaceGrid" id="articleWorkspaceGrid" data-portal-boot-required="Article 工作台初始化">
         <aside class="portalActivityRail articleActivityBar" aria-label="Article workspace views" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;Article workspace views&quot;}">

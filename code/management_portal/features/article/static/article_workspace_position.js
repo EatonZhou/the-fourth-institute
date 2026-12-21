@@ -13,7 +13,7 @@
     function persist() {
       window.clearTimeout(timer);
       timer = 0;
-      if (!readyId || readyId !== state.selectedId || capturing) return;
+      if (!readyId || readyId !== state.selectedId || capturing || state.articleMode === "board") return;
       capturing = true;
       try {
         captureActiveDocument();
@@ -27,6 +27,7 @@
           }),
           pdf: pdf ? { page: pdf.page, xRatio: pdf.xRatio, yRatio: pdf.yRatio } : null,
           pdfZoom: outputView().getZoom(),
+          openedAt: record?.openedAt,
           updatedAt: Date.now(),
         };
         const articles = { ...(store.read().articles || {}), [readyId]: record };
@@ -43,11 +44,15 @@
       timer = window.setTimeout(persist, 250);
     }
 
+    function recent() {
+      return store.read().articles || {};
+    }
+
     function prepare(articleId) {
       window.clearTimeout(timer);
       timer = 0;
       readyId = "";
-      try { record = store.read().articles?.[articleId] || null; } catch (_error) { record = null; }
+      record = { ...recent()[articleId], openedAt: Date.now() };
       outputView().restoreReadingPosition(record || {});
     }
 
@@ -70,7 +75,7 @@
         if (current()) readyId = articleId;
       }
     }
-    return Object.freeze({ persist, schedule, prepare, restoreDocuments });
+    return Object.freeze({ persist, schedule, prepare, restoreDocuments, recent });
   }
   window.PortalArticleWorkspacePosition = Object.freeze({ createPosition });
 })();

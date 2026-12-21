@@ -31,8 +31,8 @@ def success(result):
 
 def grant(article):
     identifier, root, permission = article
-    permission.grant('alice', identifier)
-    permission.grant('bob', identifier)
+    permission.grant('alice', identifier, '@full')
+    permission.grant('bob', identifier, '@write')
     return identifier, root, permission
 
 
@@ -62,6 +62,7 @@ def test_comments_owner_http_actor_anchor_author_cas_and_replay(article):
     assert call('ApplyArticleCommentAction',identifier,**bad).status=='failed'
     forged=call('ApplyArticleCommentAction',identifier,**payload,author='bob')
     assert forged.error['code']=='instruction.invalid_arguments'
+    assert success(call('ListArticleComments',identifier,actor='bob'))['threads'][0]['messages'][0]['can_edit'] is False
     message=thread['messages'][0]['id']; tid=thread['id']
     assert call('ApplyArticleCommentAction',identifier,actor='bob',action='edit',thread_id=tid,message_id=message,version=1,text='forged').error['code']=='instruction.forbidden'
     # Two real PG transactions race on the exact same thread CAS.
@@ -81,10 +82,10 @@ def test_comments_owner_http_actor_anchor_author_cas_and_replay(article):
     thread=success(call('ApplyArticleCommentAction',identifier,action='delete',thread_id=tid,version=5,message_id=message))['thread']
     assert thread['messages'][0]['deleted'] and len(thread['messages'])==2
     permission.users('viewer', category='intern')
-    permission.grant('viewer',identifier,'@viewer')
+    permission.grant('viewer',identifier,'@read')
     assert success(call('ListArticleComments',identifier,actor='viewer'))['can_write'] is False
     assert call('ApplyArticleCommentAction',identifier,actor='viewer',**payload).error['code']=='instruction.forbidden'
-    permission.deny('alice',identifier,'@contributor')
+    permission.deny('alice',identifier,'@full')
     assert call('ListArticleComments',identifier).error['code']=='instruction.not_found'
     assert call('ApplyArticleCommentAction',identifier,key='create',**payload).error['code']=='instruction.forbidden'
     assert len(comments.list_threads(identifier))==1
@@ -152,7 +153,7 @@ def test_build_state_settings_notifications_http_and_permissions(controlled_buil
     again=call('UpdateArticleBuildSettings',identifier,key='settings',auto_compile=True,syntax_check=False)
     assert again.replayed and again.result==first.result and len(hints)==1
     assert call('UpdateArticleBuildSettings',identifier,primary_file='../escape.tex').error['code']=='instruction.invalid_arguments'
-    permission.deny('alice',identifier,'@contributor')
+    permission.deny('alice',identifier,'@full')
     for name in ('CompileArticle','StopArticleBuild','InstallArticleDependencies','UpdateArticleBuildSettings'):
         assert call(name,identifier).error['code']=='instruction.forbidden'
     assert not (tmp/'calls').exists()
@@ -209,7 +210,7 @@ def test_compile_failure_422_replay_keeps_previous_pdf_and_http(controlled_build
 
 def test_stop_real_running_build_and_resident_caller(controlled_build):
     identifier,root,permission,tmp,out=controlled_build
-    resident='resident_123456789abc'; permission.place(Fact(resident,'resident',{}));permission.grant(resident,identifier)
+    resident='resident_123456789abc'; permission.place(Fact(resident,'resident',{}));permission.grant(resident,identifier,'@use'); permission.grant(resident,identifier,'@write')
     (tmp/'hold').touch()
     with ThreadPoolExecutor(max_workers=1) as pool:
         running=pool.submit(call,'CompileArticle',identifier,key='stopped')

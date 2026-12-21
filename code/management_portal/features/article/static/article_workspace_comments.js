@@ -92,7 +92,7 @@
           const message = node('div', null, 'articleCommentMessage');
           const date = new Date(m.created_at).toLocaleString();
           message.append(node('small', `${m.author} · ${date}${m.edited_at && !m.deleted ? ' · 已编辑' : ''}`), node('p', m.deleted ? '此评论已删除' : m.text));
-          if (writable && !m.deleted) {
+          if (writable && m.can_edit && !m.deleted) {
             const edit = button('编辑', () => compose({ action: 'edit', thread_id: t.id, message_id: m.id, version: t.version }, m.text));
             const del = button('删除', () => { if (window.confirm('删除这条评论？')) void send({ action: 'delete', thread_id: t.id, message_id: m.id, version: t.version }); });
             edit.disabled = del.disabled = busy; message.append(edit, del);

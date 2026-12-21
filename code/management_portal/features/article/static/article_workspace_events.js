@@ -26,7 +26,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalArticleWorkspaceEvents is missing: ${missing.join(", ")}`);
     const {
-      $, articleContentRefresh, scheduleArticleContentRefresh, articleEntryDialog, articleGitRefresh, articleRegisterDialog, askBuildDiagnostic,
+      $, board, articleContentRefresh, scheduleArticleContentRefresh, articleEntryDialog, articleGitRefresh, articleRegisterDialog, askBuildDiagnostic,
       captureActiveDocument, closeArticleGitDiff,
       commitArticleGit, createEntry, currentArticleProjectPopover, detailHistory, flushArticleNavigationPreference,
       goToLine, hasDirtyDocuments, initializeArticleGit, initializeArticlePopovers,
@@ -174,19 +174,26 @@
     $("articleProjectMenuClose").addEventListener("click", () => setProjectMenu(false));
     $("articleResourceQuery").addEventListener("focus", () => {
       setProjectMenu(false);
-      setArticleResourceSearchOpen(true);
+      if (state.articleMode !== "board") setArticleResourceSearchOpen(true);
     });
     $("articleResourceQuery").addEventListener("input", () => {
       if (state.semanticSearch?.activeId()) {
         state.semanticSearch.clearActive({ notify: false });
         updateSemanticUrl("");
       }
+      if (state.articleMode === "board") {
+        setArticleResourceSearchOpen(false);
+        board.filterChanged();
+        return;
+      }
       renderArticleResourceSearch();
       setArticleResourceSearchOpen(true);
     });
     $("articleResourceQuery").addEventListener("keydown", event => {
-      if (event.key !== "Enter") return;
-      const first = $("articleResourceSearchResults").querySelector("[data-article-header-select]");
+      if (event.key !== "Enter" || event.isComposing) return;
+      const first = state.articleMode === "board"
+        ? $("articleBoardCards").querySelector("[data-article-select]")
+        : $("articleResourceSearchResults").querySelector("[data-article-header-select]");
       if (!first) return;
       event.preventDefault();
       first.click();
@@ -263,7 +270,7 @@
       id: "article.toggleSidebar", title: window.PortalI18n.t("显示或隐藏左侧栏"), category: "Article",
       keybindings: ["Ctrl+B", "Meta+B"], allowInInput: true,
       enabled: () => {
-        if (!canToggleArticleSidebar()) return false;
+        if (state.articleMode === "board" || !canToggleArticleSidebar()) return false;
         const active = document.activeElement;
         if (active?.closest('[role="dialog"], dialog, .portalOverlay')) return false;
         const editable = active?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]');
@@ -305,7 +312,11 @@
     });
     window.addEventListener("popstate", () => {
       const requestedId = String(queryState().get("item") || "");
-      if (requestedId === state.selectedId) return;
+      if (!requestedId && queryState().get("embedded") !== "1") {
+        board.openBoard({ history: false });
+        return;
+      }
+      if (requestedId === state.selectedId && state.articleMode !== "board") return;
       const currentId = state.selectedId;
       selectArticle(requestedId, {
         initial: true,

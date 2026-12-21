@@ -317,7 +317,7 @@
   });
 
   const {
-    flushArticleNavigationPreference, initializeArticleSemanticSearch, loadArticleNavigationPreference,
+    board, flushArticleNavigationPreference, initializeArticleSemanticSearch, loadArticleNavigationPreference,
     loadArticles, persistArticleSelection, renderArticleResourceSearch, renderArticleSelectors, selectArticle,
   } = articleModule("PortalArticleWorkspaceCatalog").createCatalog({
     $, activeDocument: (...args) => activeDocument(...args), articleProjects, articleRoot, articleStateHtml,
@@ -343,7 +343,7 @@
   const {
     inspectRegistration, openRegisterModal, registerArticle, unregisterCurrentArticle,
   } = articleModule("PortalArticleWorkspaceRegistration").createRegistration({
-    $, articleGitRefresh, articleRegisterDialog, detailHistory, detailResourceGuest, esc, loadArticles,
+    $, articleGitRefresh, articleRegisterDialog, detailResourceGuest, esc, loadArticles, selectArticle,
     persistArticleSelection, request, scheduleArticleGitRefresh, selectedArticle, setProjectMenu, showToast,
     state, unregisteringArticles, updateUrl,
   });
@@ -490,7 +490,7 @@
   editorView().addDisposables(() => comments.destroy());
 
   articleModule("PortalArticleWorkspaceEvents").createEvents({
-    articleContentRefresh, scheduleArticleContentRefresh,
+    articleContentRefresh, scheduleArticleContentRefresh, board,
     $, articleEntryDialog, articleGitRefresh, articleRegisterDialog, askBuildDiagnostic,
     captureActiveDocument, closeArticleGitDiff,
     commitArticleGit, createEntry, currentArticleProjectPopover,
@@ -511,12 +511,11 @@
   });
   bindSplitters();
   window.PortalPreview.registerHost("article-workspace", request => {
-    if (!state.selectedId) return false;
+    if (!state.selectedId || state.articleMode === "board") return false;
     return openArticleLinkedReference(request).then(() => true);
   }, { priority: 100 });
   if (embedded) document.body.dataset.articleEmbedded = "1";
   window.PortalResourceTabs?.render(document.querySelector("[data-resource-tabs]"));
-  initializeArticleSemanticSearch();
   window.ArticleWorkspaceTest = {
     value: () => editorValue(),
     setValue: value => {
@@ -570,7 +569,13 @@
     refreshGit: () => loadArticleGit({ includeHistory: state.visibleTools.has("git"), silent: true }),
   };
   const articleNavigationReady = loadArticleNavigationPreference();
-  const articleListReady = articleNavigationReady.then(() => loadArticles());
+  const articleListReady = articleNavigationReady.then(() => {
+    initializeArticleSemanticSearch();
+    state.semanticSearch?.load().catch(error => {
+      showToast(window.PortalUI?.errorMessage?.(window.PortalI18n.t("加载 Article 语义检索"), error) || error, "error");
+    });
+    return loadArticles();
+  });
   const articleEditorReady = Promise.all([
     initializeMonacoEditor(),
     articleNavigationReady,
@@ -581,8 +586,5 @@
   });
   window.ArticleWorkspaceReady = Promise.all([articleListReady, articleEditorReady]).catch(error => {
     showToast(error.message || error, "error");
-  });
-  state.semanticSearch?.load().catch(error => {
-    showToast(window.PortalUI?.errorMessage?.(window.PortalI18n.t("加载 Article 语义检索"), error) || error, "error");
   });
 }());

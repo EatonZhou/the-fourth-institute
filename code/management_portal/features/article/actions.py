@@ -9,8 +9,15 @@ from . import comments, workspace, build, build_results, dependencies
 
 
 def list_comments(article_id, actor):
-    return {"threads": comments.list_threads(article_id), "actor": actor,
-            "can_write": permission_system.allows(actor, "UpdateResource", {"resource_id": article_id})}
+    from management_portal.permission_system import record_access
+    writable = permission_system.allows(actor, "UpdateResource", {"resource_id": article_id})
+    enabled = permission_system.enforcement_enabled()
+    threads = comments.list_threads(article_id)
+    for thread in threads:
+        for item in thread["messages"]:
+            item["can_edit"] = bool(writable and not item.get("deleted")
+                                    and record_access.matches_record(actor, (item.get("author"),), enabled=enabled))
+    return {"threads": threads, "actor": actor, "can_write": writable}
 
 
 def require_comment_write(article_id, actor):

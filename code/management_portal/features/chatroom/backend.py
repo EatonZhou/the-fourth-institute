@@ -30,6 +30,7 @@ from urllib.parse import urlencode
 from management_common.clock import utc_now_iso_micros as _now
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id, same_actor
+from management_portal.permission_system import record_access
 from management_common.message_identity import derived_message_identity
 from management_common.postgres.database import atomic_transaction
 
@@ -838,6 +839,7 @@ def _project_messages(chatroom_id, viewer, messages, *, current=None):
     from management_portal import permission_system
     _project_quotes(chatroom_id, messages, current=current)
     arguments = {"chatroom_id": chatroom_id}
+    enabled = permission_system.enforcement_enabled()
     can_edit = permission_system.allows(viewer, "UpdateChatroomMessage", arguments)
     can_retract = permission_system.allows(viewer, "RetractChatroomMessage", arguments)
     reactions = chatroom_store.reactions(chatroom_id, [m["message_id"] for m in messages])
@@ -846,7 +848,8 @@ def _project_messages(chatroom_id, viewer, messages, *, current=None):
             origin = _external_source(chatroom_id, message.get("author_id"), _message_text(message))
             if origin:
                 message["external_source"] = origin
-        editable = (message.get("role") == "user" and same_actor(message.get("author_id"), viewer)
+        editable = (message.get("role") == "user"
+                    and record_access.matches_record(viewer, (message.get("author_id"),), enabled=enabled)
                     and not message.get("retracted_at"))
         message["can_edit"] = editable and can_edit
         message["can_retract"] = editable and can_retract
@@ -942,11 +945,14 @@ class MessageVersionConflict(ValueError):
         self.current_version = current_version
 
 
-def _mutable_message(viewer, chatroom_id, message_id, expected_version):
+def _mutable_message(viewer, chatroom_id, message_id, expected_version, instruction):
+    from management_portal import permission_system
+    if not permission_system.allows(viewer, instruction, {"chatroom_id": chatroom_id}):
+        raise PermissionError("无权修改此消息")
     message = _trigger_message(chatroom_id, str(message_id or ""))
     if message.get("role") != "user":
         raise ValueError("系统消息不能编辑或撤回")
-    if not same_actor(message.get("author_id"), viewer):
+    if not record_access.matches_record(viewer, (message.get("author_id"),)):
         raise PermissionError("只能编辑或撤回自己发送的消息")
     if message.get("retracted_at"):
         raise ValueError("消息已经撤回")
@@ -980,7 +986,7 @@ def edit_message(actor, chatroom_id, message_id, content, *, expected_version):
         raise ValueError(f"消息正文最多 {MAX_MESSAGE_CHARS} 个字符")
     with _Transaction(clean_id, delivery_ids=()) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
-        previous = _mutable_message(viewer, clean_id, message_id, expected_version)
+        previous = _mutable_message(viewer, clean_id, message_id, expected_version, "UpdateChatroomMessage")
         media = [p for p in previous["content_parts"] if p.get("type") in MEDIA_TYPES]
         if not content.strip() and not media:
             raise ValueError("消息不能为空；如需移除请使用撤回")
@@ -995,7 +1001,7 @@ def retract_message(actor, chatroom_id, message_id, *, expected_version):
     viewer, clean_id = _actor(actor), _chatroom_id(chatroom_id)
     with _Transaction(clean_id, delivery_ids=()) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
-        previous = _mutable_message(viewer, clean_id, message_id, expected_version)
+        previous = _mutable_message(viewer, clean_id, message_id, expected_version, "RetractChatroomMessage")
         current = {**previous, "content_parts": [], "retracted_at": _now()}
         current.pop("quote", None)
         chatroom_store.clear_reactions(clean_id, message_id)

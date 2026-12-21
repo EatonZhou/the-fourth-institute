@@ -9,7 +9,7 @@ from management_portal.features.chatroom import store as chatroom_store
 from tests.support.chatroom_backend_test_support import lineage, text, ALICE, BOB, DAVE, HELPER, REVIEWER  # noqa: F401
 
 
-def test_edits_are_owned_versioned_and_do_not_repeat_mentions(lineage):
+def test_edits_are_owned_versioned_and_do_not_repeat_mentions(lineage, monkeypatch):
     """只有作者能按版本编辑 Chatroom 消息，编辑后不重新投递或提醒 @ 对象"""
     room = rooms.create_chatroom(ALICE, [BOB, DAVE])["chatroom_id"]
     original = rooms.post_message(ALICE, room, text(f"旧正文 @bob @{HELPER}"))["message"]
@@ -36,6 +36,15 @@ def test_edits_are_owned_versioned_and_do_not_repeat_mentions(lineage):
     assert not changes["updated_messages"][0]["can_edit"]
     assert not rooms.search_messages(BOB, room, "旧正文")["messages"]
     assert rooms.search_messages(BOB, room, "新正文")["messages"][0]["message_id"] == original["message_id"]
+
+
+    # With PAR disabled the operator can edit, without becoming the author.
+    from management_portal import permission_system
+    monkeypatch.setattr(permission_system, "enforcement_enabled", lambda: False)
+    current = next(m for m in rooms.list_messages(BOB, room)["messages"] if m["message_id"] == original["message_id"])
+    assert current["can_edit"] and current["can_retract"]
+    changed = rooms.edit_message(BOB, room, original["message_id"], "共同编辑", expected_version=current["version"])
+    assert changed["message"]["author_id"] == original["author_id"]
 
 
 def test_page_quotes_and_changes_share_the_current_room_snapshot(lineage, monkeypatch):

@@ -177,6 +177,8 @@ def update_resident_work_summary(actor: str, resident_id: str,
     record = _visible(actor, resident_id)
     if family_facade.is_facade(record):
         raise ValueError("门面请使用整体汇总指令")
+    from management_portal.permission_system import record_access
+    record_access.require_summary_writer(actor, (resident_id,))
     ids = list(dict.fromkeys(message_ids or []))
     if not ids:
         raise ValueError("必须提供本次摘要覆盖的 message_ids")
@@ -202,6 +204,8 @@ def update_resident_summary_consolidation(actor: str, resident_id: str, consolid
     _, roles = _family(record)
     if resident_id not in roles["member"]:
         raise ValueError("归纳目标须为业务成员")
+    from management_portal.permission_system import record_access
+    record_access.require_summary_writer(actor, roles["steward"])
     if not isinstance(consolidation, dict):
         raise ValueError("consolidation 必须是 JSON object")
     return resident_context().store.write_work_summary(
@@ -221,6 +225,8 @@ def update_facade_summary(actor: str, resident_id: str, summary: Any, source_ver
     _, roles = _facade_family(facade)
     if resident_id not in roles["facade"] or not family_facade.is_facade(facade):
         raise ValueError("目标须为 Family 门面")
+    from management_portal.permission_system import record_access
+    record_access.require_summary_writer(actor, roles["steward"])
     if not isinstance(source_versions, dict) or not source_versions:
         raise ValueError("门面汇总必须保存 GetFacadeSummaryStatus 返回的 source_versions")
     return resident_context().store.write_work_summary(
