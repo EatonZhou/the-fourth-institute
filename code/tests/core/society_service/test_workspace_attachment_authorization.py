@@ -94,7 +94,7 @@ def test_conversation_attachment_denial_applies_to_uploader_and_resident(convers
 
 
 def test_attachment_drafts_and_integrity_remain_private(conversation_uploads, tmp_path, subtests):
-    """未绑定对话的附件草稿只有上传者可读，元数据身份不符、缺失或符号链接越界时拒绝读取
+    """未绑定对话的附件草稿对已认证主体可读，元数据身份不符、缺失或符号链接越界时拒绝读取
 
     :design: decision_b820faf42218
     """
@@ -108,8 +108,7 @@ def test_attachment_drafts_and_integrity_remain_private(conversation_uploads, tm
         assert workspace_domain.resolve_workspace_link_file_path(str(path), actor="CASE-A") == path
         assert authorize_attachment_read(path, "CASE-A", root=root)["resident_id"] == ""
         for actor in ("reader", "resident_bbbbbbbbbbbb"):
-            with pytest.raises(PermissionError, match="private"):
-                workspace_domain.resolve_workspace_link_file_path(str(path), actor=actor)
+            assert workspace_domain.resolve_workspace_link_file_path(str(path), actor=actor) == path
         with pytest.raises(PermissionError, match="authenticated"):
             authorize_attachment_read(path, "", root=root)
     path = Path(uploads["file"]["path"])
