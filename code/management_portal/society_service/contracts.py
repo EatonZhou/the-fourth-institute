@@ -167,7 +167,7 @@ DOMAIN_OPERATIONS = {
             get_node_message_counts
         """),
         (Operation('read', 'lineage', implementation='management_portal.society_service.lineage.reads'), """
-            get_lineage_monitor_definitions list_lineages list_lineage_human_notifications list_resident_discovery_catalog
+            get_lineage_monitor_definitions list_lineages get_scope_members list_lineage_human_notifications list_resident_discovery_catalog
             list_removed_discovery_residents
         """),
         (Operation('read', 'lineage', implementation='management_portal.society_service.lineage.domain'), """

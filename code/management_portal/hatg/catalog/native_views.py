@@ -6,8 +6,24 @@ ADDRESS = R("address", description="资源地址")
 NAMESPACE = R("namespace", description="当前调用者的关联命名空间")
 KEY = R("key", description="命名空间内的关联键")
 PREFERENCES = R("preferences", "object", "个人设置", replay=True)
+SCOPE_ID = R("scope_id", description="Project 或 Lineage ID")
+SCOPE_MODES = ("resource", "holder")
+SCOPE_SELECTION = "所选直接成员 ID，空数组表示未选择"
 
 DECLARATIONS = (
+    view("GetScopeMembers", "读取可见直接成员；传入所选成员时，预览批量权限操作的去重目标。",
+         (SCOPE_ID, P("selected_ids", "array", SCOPE_SELECTION, items={"type": "string"}),
+          P("mode", description="resource 对所选资源操作（默认），holder 展开为可见 Resident", enum=SCOPE_MODES)),
+         (P("member_kind", description="lineage 或 resident"), P("members", "array", "直接成员 id、title 和可选 meta"),
+          P("target_ids", "array", "预览的资源或主体 ID")), category="organization", target="scope_id"),
+    view("ApplyScopePermissions", "复核范围与预览目标后，按调用者权限逐项授予或删除精确匹配的持久表项。",
+         (SCOPE_ID, R("selected_ids", "array", SCOPE_SELECTION, items={"type": "string"}),
+          R("mode", description="resource 以成员为资源，holder 以 Resident 为主体", enum=SCOPE_MODES),
+          R("target_ids", "array", "GetScopeMembers 预览的目标 ID", items={"type": "string"}),
+          R("target", description="固定主体或资源 ID"), R("a", description="A 节点"),
+          R("action", description="授予或删除", enum=("grant", "delete"))),
+         (R("done", "integer", "成功数", replay=True), R("failures", "array", "逐项失败原因", replay=True)),
+         category="organization", target="scope_id", write=True),
     view("GetPortalPreferences", "读取当前调用者的 Portal 设置。", (), (PREFERENCES,)),
     view("UpdatePortalPreferences", "合并当前调用者的设置并返回保存值。", (R("preferences", "object", "需要合并到当前用户设置的字段"),), (PREFERENCES,), write=True),
     view("ListUIAssociations", "读取调用者指定命名空间内的界面关联。", (NAMESPACE,), (R("namespace", description="当前用户存放界面关联的命名空间"), R("items", "array", "当前命名空间内的界面关联列表"))),

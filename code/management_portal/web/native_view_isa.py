@@ -1,4 +1,5 @@
 """Actor-bound native page projections at their Web owner."""
+from management_portal.hatg import routing
 from management_portal.hatg.contracts import InstructionError
 from management_portal.hatg.declarations import page_arguments, offset_cursor
 from management_portal.permission_system.access.portal_access_control import list_users
@@ -45,7 +46,49 @@ def navigation_pages(inv):
     return {"paths": _PORTAL_HTTP_ROUTES.page_paths()}
 
 
+def scope_members(inv):
+    return web_clients.lineage_domain.get_scope_members(
+        inv.caller, inv.argument("scope_id"), selected_ids=inv.argument("selected_ids"),
+        mode=inv.argument("mode", "resource"),
+    )
+
+
+def apply_scope_permissions(inv):
+    """Resolve again before the first write. Each pair retains its own ISA authorization and receipt."""
+    ids = scope_members(inv)["target_ids"]
+    if ids != inv.argument("target_ids"):
+        raise InstructionError("instruction.conflict", "成员已变化，请重新预览。")
+    target, a = inv.argument("target").strip(), inv.argument("a").strip()
+    if not ids or not target or not a:
+        raise ValueError("请选择成员并填写主体、资源和 A 节点。")
+    on_resource = inv.argument("mode") == "resource"
+    grant = inv.argument("action") == "grant"
+    failures = []
+    for index, member in enumerate(ids):
+        principal, resource = (target, member) if on_resource else (member, target)
+        pair = {"p": principal, "a": a, "r": resource}
+        key = f"scope:{inv.instruction_id}:{index}"
+        try:
+            if grant:
+                routing.execute_or_raise({"instruction": "CreatePermissionEntry", "arguments": pair,
+                                          "idempotency_key": key}, inv.context)
+            else:
+                # Exact persistent PAR matches have at most two effects (permit and deny).
+                held = routing.execute_or_raise({"instruction": "ListPermissionEntries",
+                                                 "arguments": {**pair, "temporary": False}}, inv.context)
+                entries = [entry["entry_id"] for entry in held["entries"]]
+                if entries:
+                    routing.execute_or_raise({"instruction": "DeletePermissionEntry",
+                                              "arguments": {"scheme_id": held["scheme_id"], "entry_ids": entries},
+                                              "idempotency_key": key}, inv.context)
+        except InstructionError as error:
+            failures.append(f"{principal} → {resource}：{error}")
+    return {"done": len(ids) - len(failures), "failures": failures}
+
+
 HANDLERS = {
+    "GetScopeMembers": scope_members,
+    "ApplyScopePermissions": apply_scope_permissions,
     "GetPortalPreferences": lambda inv: {"preferences": user_preferences._portal_user_preferences(inv.caller)},
     "UpdatePortalPreferences": lambda inv: {"preferences": user_preferences._set_portal_user_preferences(inv.caller, inv.arguments)},
     "ListUIAssociations": list_associations,

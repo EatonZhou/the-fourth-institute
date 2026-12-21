@@ -53,14 +53,16 @@ links:
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
 | `CreateProject` | 是 | 创建一个 Project 及其目录 | 免检 |
-| `ListProjects` | 否 | 列出能看到的 Project，带团队规模与最近变化 | 对“共享”有 @viewer |
-| `GetProject` | 否 | 读取 Project 信息、摘要、团队、资源数量与最近修改的资源 | 对 `project_id` 有 @viewer |
-| `UpdateProject` | 是 | 修改 Project 的状态、截止日期、类型、说明、标签、摘要或头像 | 对 `project_id` 有 @admin |
-| `DeleteProject` | 是 | 删除一个 Project 及其全部内容 | 对 `project_id` 有 @admin |
+| `ListProjects` | 否 | 列出能看到的 Project，带团队规模与最近变化 | 对“公共内容”有 @read |
+| `GetProject` | 否 | 读取 Project 信息、摘要、团队、资源数量与最近修改的资源 | 对 `project_id` 有 @read |
+| `GetScopeMembers` | 否 | 读取可见直接成员或预览选区的操作目标 | 页面身份，入口免检；按范围逐层核对读取权限 |
+| `ApplyScopePermissions` | 是 | 重新展开选区，核对预览并逐项操作持久权限表项 | 页面身份，入口免检；范围按读权限，表项逐项按原指令鉴权 |
+| `UpdateProject` | 是 | 修改 Project 的状态、截止日期、类型、说明、标签、摘要或头像 | 对 `project_id` 有 @write |
+| `DeleteProject` | 是 | 删除一个 Project 及其全部内容 | 对 `project_id` 有 @write |
 | `GetProjectDeletion` | 否 | 原删除者查询已注销项目的后续效果 | 入口免检；owner 仅允许原删除者且名称尚未重新登记 |
-| `RenameProject` | 是 | 修改 Project 的 ID 并移动项目目录，Portal 中的引用一起改 | 对 `project_id` 有 @admin |
-| `MoveLineageObjects` | 是 | 把一组对象及其中的 Resident 原子迁移到目标 Lineage，保留身份、会话和运行游标。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。 | 对 `lineage_id` 有 @admin；对 `target_lineage_id` 有 @admin |
-| `GetMoveOperation` | 否 | 读取迁移操作的进度 | 对“共享”有 @viewer |
+| `RenameProject` | 是 | 修改 Project 的 ID 并移动项目目录，Portal 中的引用一起改 | 对 `project_id` 有 @write |
+| `MoveLineageObjects` | 是 | 把一组对象及其中的 Resident 原子迁移到目标 Lineage，保留身份、会话和运行游标。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。 | 对 `lineage_id` 有 @manage；对 `target_lineage_id` 有 @manage |
+| `GetMoveOperation` | 否 | 读取迁移操作的进度 | 对“公共内容”有 @read |
 
 ## Project
 
@@ -104,6 +106,14 @@ Project 的资源操作由 ResourceService 执行（decision_898b8911a2ff 的“
   - `status_vocab`：项目可用的状态，与 `ListProjects` 相同。
 - `resource_counts` 与 `recent_changes` 不含 Lineage、Resident、Workspace 和 Family，团队另由 `team` 给出。两者都只含调用者能读的资源。
 - 团队由 SocietyService 的 Project 领域给出；Resident 的实时状态和工作摘要由调用者另外读取（`ListResidentStates`、`GetResidentSummaries`）。
+
+### 成员菜单和批量权限
+
+页面调用 `GetScopeMembers` 读取当前身份可见的直接成员。Project 返回可读的非个人 Lineage，Lineage 返回活动节点中已登记就绪、可读的 Resident。服务端先检查范围的读取权，再批量读取成员。菜单按返回的成员类型显示标签、头像和导航。
+
+传入 `selected_ids` 时，服务端复核选项仍是可见直接成员。空数组只产生空预览。`resource` 方向以所选成员为资源，`holder` 方向以所选 Resident 或所选 Lineage 内的可见 Resident 为主体。多个 Lineage 共同引用的 Resident 只计一次。预览返回按 ID 排序的完整目标集合 `target_ids`。
+
+用户确认后，`ApplyScopePermissions` 按当前身份重新展开同一选区。选项失效、目标为空或与预览不一致时，整批不写入。复核通过后，固定另一端 `target` 和 A 节点 `a`，逐项用原身份调用权限指令。`grant` 创建持久许可，`delete` 只列出并删除 P、A、R 完全匹配的持久表项。各项独立鉴权和提交，结果包含成功数与失败原因。批量开始后的成员变化不扩展本批目标。
 
 ### `UpdateProject`
 
@@ -208,6 +218,8 @@ Which Resident 推荐的功能开关由当前目标 Resident 所属 Lineage 中�
 | `CreateProject` | `project_id`、`project_type`、`description`、`status`、`ddl`、`tags`、`project_users`、`language` |
 | `ListProjects` | 无 |
 | `GetProject` | `project_id`、`include_resources`、`view` |
+| `GetScopeMembers` | `scope_id`、`selected_ids`、`mode` |
+| `ApplyScopePermissions` | `scope_id`、`selected_ids`、`mode`、`target_ids`、`target`、`a`、`action` |
 | `UpdateProject` | `project_id`、`changes` |
 | `DeleteProject` | `project_id` |
 | `GetProjectDeletion` | `project_id` |

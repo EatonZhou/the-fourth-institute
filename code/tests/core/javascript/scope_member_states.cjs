@@ -27,7 +27,18 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         open: () => options.onOpen(), close: () => options.onClose(), destroy() {},
       })};
       window.PortalAvatarEditor = {loadAssets: async () => {}, read: async () => null, paint() {}};
-      window.PortalInstructionClient = {execute: async () => ({items: [], rules: {trees: {A: {nodes: []}}}})};
+      f.requests = [];
+      window.PortalUI.confirm = async options => { f.confirm = options.message; return true; };
+      window.PortalInstructionClient = {execute: async (name, args) => {
+        f.requests.push({name, args});
+        if (name === 'GetScopeMembers') {
+          if (args.selected_ids) return {target_ids: ['resident_shared']};
+          if (args.scope_id === 'Team') return {member_kind: 'lineage', members: ['left', 'right'].map(id => ({id, title: id}))};
+          return {member_kind: 'resident', members: [{id: f.child, title: 'Child', meta: 'codex'}]};
+        }
+        if (name === 'ApplyScopePermissions') throw new Error('成员已变化，请重新预览。');
+        return {items: [], rules: {trees: {A: {nodes: [{id: '@read'}]}}}};
+      }};
       window.PortalEvents = {watchResident: () => { f.subscriptions++; return () => { f.destroyed++; }; }};
       window.PortalResidentService = {loadStates: async (ids, options) => {
         f.calls.push({ids, options});
@@ -35,8 +46,10 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         if (f.hold) await new Promise(resolve => f.pending.push(resolve));
         return {states: ids.map(resident_id => ({resident_id, cursor: f.cursor, state: {work_state: 'idle'}}))};
       }};
-      f.open = id => PortalScopeMenu.open({kind: 'lineage', id: 'lineage_fixture', tab: 'members',
-        record: {title: 'Fixture', nodes: [{id, title: 'Child', backend: 'codex', status: 'running'}]}});
+      f.open = id => {
+        f.child = id;
+        return PortalScopeMenu.open({kind: 'lineage', id: 'lineage_fixture', tab: 'members', record: {title: 'Fixture'}});
+      };
       f.event = state => window.dispatchEvent(new CustomEvent('portal:change', {detail: {resident_events: [{
         resident_id: 'resident_child', cursor: ++f.cursor, event_type: 'resident.state.changed',
         payload: {state, controls: {
@@ -91,6 +104,19 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     checks.push('read failure is visible without stale success and reopening performs a fresh read');
     await page.locator('[data-portal-detail-close]').click();
     assert.equal(await page.evaluate(() => f.destroyed === f.subscriptions), true);
+    await page.evaluate(() => PortalScopeMenu.open({kind: 'project', id: 'Team', tab: 'members', record: {title: 'Team'}}));
+    await page.locator('[data-select-all]').check();
+    await page.locator('select[name="mode"]').selectOption('holder');
+    await page.locator('select[name="a"]').selectOption('@read');
+    await page.locator('input[name="target"]').fill('resource');
+    await page.locator('[data-batch="grant"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-batch-form] .scopeMenuStatus').dataset.tone === 'error');
+    assert.match(await page.locator('[data-batch-form] .scopeMenuStatus').textContent(), /成员已变化/);
+    assert.match(await page.evaluate(() => f.confirm), /共 1 项.*resident_shared/);
+    const calls = await page.evaluate(() => f.requests.filter(item => item.name === 'GetLineage' || item.args?.scope_id === 'Team'));
+    assert.deepEqual(calls.map(row => row.name), ['GetScopeMembers', 'GetScopeMembers', 'ApplyScopePermissions']);
+    assert.deepEqual(calls.at(-1).args, {scope_id: 'Team', selected_ids: ['left', 'right'], mode: 'holder',
+      target_ids: ['resident_shared'], target: 'resource', a: '@read', action: 'grant'});
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ok: true, checks, errors}));
   } finally { await browser.close(); }

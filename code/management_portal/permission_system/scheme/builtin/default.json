@@ -1351,6 +1351,14 @@
     "GetExplanationMedia": {
       "a": "@read"
     },
+    "GetScopeMembers": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ApplyScopePermissions": {
+      "a": "@free",
+      "r": "@portal"
+    },
     "GetLineageDirectory": {
       "a": "@free",
       "r": "@portal"

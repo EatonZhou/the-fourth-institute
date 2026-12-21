@@ -10,6 +10,7 @@ from typing import Any, Mapping
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 
 from .. import business_fact_views
+from ..resident import access as resident_access
 from . import read_cache as lineage_read_cache
 from .program_runtime_projection import _program_invoke_wire_runtime_view, _program_event_source_runtime_view, _program_effect_runtime_view
 from .values import _clone_json, _safe_actor, _text
@@ -18,7 +19,7 @@ from .access_policy import actor_can_manage_lineages as _actor_can_manage_lineag
 from .view_projection import node_resident_id as _node_resident_id
 from ...identity import resource_ids as identity_contract; from . import execution_explanation as lineage_execution_explanation, program_addresses as lineage_program_addresses; from ..resident import catalog as resident_catalog, conversation_stream
 from . import aggregate as lineage_aggregate
-from ..domain_ports import resident_domain_port as resident_domain
+from ..domain_ports import resident_domain_port as resident_domain, resource_port
 from . import state as lineage_state
 
 
@@ -200,6 +201,52 @@ def _visible_lineages(actor_id: str, hydrated: list[dict[str, Any]]) -> list[dic
         {"lineage_id": row["lineage_id"]} for row in candidates
     ])
     return [row for row, allowed in zip(candidates, decisions, strict=True) if allowed]
+
+
+def get_scope_members(actor: str, scope_id: str, *, selected_ids: list[str] | None = None,
+                      mode: str = "resource") -> dict[str, Any]:
+    """List direct members or resolve a selection, using the same view for preview and commit."""
+    actor_id = _safe_actor(actor)
+    catalog = lineage_aggregate.lineage_catalog_store()
+    selecting = selected_ids is not None
+    selected = set(selected_ids or ())
+    if mode not in ("resource", "holder") or any(not key.strip() for key in selected):
+        raise ValueError("成员选择无效")
+
+    def residents(lineages):
+        # Structural references can repeat across Lineages. A visible graph
+        # alone does not authorize publishing each Resident's identity.
+        if not lineages:
+            return []
+        graphs = catalog.listing_graph_summaries(lineages)
+        ids = sorted({rid for graph in graphs.values() for rid in graph["lineage_node_ids"]})
+        records = resident_catalog.get_catalog().get_identity_records(ids)
+        ready = (row for row in records if resident_catalog.registration_ready(row))
+        return [{"id": row["resident_id"], "title": row.get("title") or row["resident_id"],
+                 "meta": row.get("backend") or ""}
+                for row in resident_access.readable_records(ready, actor_id)]
+
+    if identity_contract.is_valid_id(scope_id, "lineage"):
+        if not _visible_lineages(actor_id, catalog.listing_records([scope_id])):
+            raise KeyError("Lineage 不存在或不可访问")
+        kind = "resident"
+        members = residents([scope_id])
+    else:
+        from management_portal import permission_system
+        if (not permission_system.allows(actor_id, "GetProject", {"project_id": scope_id})
+                or resource_port.get(scope_id, actor=actor_id).get("resource_type") != "project"):
+            raise KeyError("Project 不存在或不可访问")
+        kind = "lineage"
+        rows = _visible_lineages(actor_id, catalog.team_records([scope_id]))
+        members = [{"id": row["lineage_id"], "title": row.get("title") or row["lineage_id"]}
+                   for row in rows]
+    if not selecting:
+        return {"member_kind": kind, "members": sorted(members, key=lambda row: (row["title"].casefold(), row["id"]))}
+    if not selected.issubset(row["id"] for row in members):
+        raise ValueError("所选成员已变化或不可见，请刷新后重选。")
+    if mode == "holder" and kind == "lineage":
+        return {"target_ids": sorted(row["id"] for row in residents(sorted(selected)))}
+    return {"target_ids": sorted(selected)}
 
 
 @track("lineage", "GetResidentSidebar", scope="lineage_catalog")
