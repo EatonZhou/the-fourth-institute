@@ -50,7 +50,7 @@ Enable the **Permission System** toggle under **Portal Management → Execution 
 - To grant access to a specific project, add one entry `(user, @contributor, project)` under **Permission Entries**;
 - Accidentally misconfigured a scheme and locked out admins? Don't worry—Portal Admins always retain fallback permission to switch back to the default scheme or temporarily disable enforcement.
 
-## Q7: What comes bundled in the open-source release vs. what do we configure ourselves?
+## Q7: What comes bundled in the source release vs. what do we configure ourselves?
 
 - **Bundled out of the box**: full core services and installer, built-in teams including **`Portal 开发`** (self-evolution dev team), **`投影工坊`**, **`Telepus`**, **`WALL`**, **`Portal System`** (including Pulse), and **`Device Lineage`**, plus the public **Cellular Automata Research** demo project (demonstration only; its AI-generated experiments have no academic value).
 - **Configured by your team**: your AI accounts/API credentials, team user accounts, LAN/mesh/public ingress and outbound proxy, custom Daily News editions, and any on-demand add-ons (LibreOffice, FFmpeg, LaTeX, GPU servers, etc.).

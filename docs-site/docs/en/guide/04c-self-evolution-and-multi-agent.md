@@ -9,7 +9,7 @@ This chapter highlights what truly sets TFI Portal apart:
 
 ## 1. Portal Self-Evolution: Bug Triage, Implementation & Automated Verification
 
-Right out of the box, the open-source TFI Portal release includes a sizable built-in Lineage—**`Portal 开发`** (also accessible directly from the top-bar `/development` entry).
+Right out of the box, the TFI Portal source release includes a sizable built-in Lineage—**`Portal 开发`** (also accessible directly from the top-bar `/development` entry).
 
 It is structured as a **nested multi-layer Family**. You never need to memorize its dozens of specialists—**just talk to the top-level `Portal 开发` entry point**, and the internal teams coordinate automatically like a software engineering org:
 

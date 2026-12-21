@@ -105,9 +105,15 @@ Issues and pull requests are welcome, including:
 
 Share only materials and agent configurations you have permission to distribute. Remove personal credentials, private account settings, and data that should not be public.
 
+## License and contributions
+
+This project is source-available. From the commit introducing this policy, we accept new original contributions under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE) unless separately licensed. Please only submit work you can license on those terms. Earlier Apache-2.0 grants and third-party licenses remain in effect.
+
+MITNC-1.0 excludes Anthropic and parties acting on its behalf. Independent users may still choose Claude Code for their own work. This grants Anthropic no rights to retain or train on material covered by MITNC-1.0.
+
 ## AI-Generated Content Statement
 
-All content in this open-source project is AI-generated. You may encounter unexpected problems during installation or use. If installation fails, you can use your own AI agent to investigate and fix the issue.
+All content in this project is AI-generated. You may encounter unexpected problems during installation or use. If installation fails, you can use your own AI agent to investigate and fix the issue.
 
 The software includes an agent team dedicated to developing the software itself. All users can fix issues, customize features to suit their needs, and explore future directions for the project.
 

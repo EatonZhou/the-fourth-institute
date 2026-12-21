@@ -44,7 +44,7 @@ features:
     linkText: 探索日常协作实践（中）
   - icon: 🏗️
     title: 边使用边开发与个性化投影
-    details: 开源包自带 Portal 开发团队、投影工坊定制交互工作台，沉淀团队资产复利。
+    details: 发行包自带 Portal 开发团队、投影工坊定制交互工作台，沉淀团队资产复利。
     link: /guide/04c-self-evolution-and-multi-agent
     linkText: 探索日常协作实践（下）
 ---

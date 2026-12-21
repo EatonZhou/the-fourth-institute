@@ -43,7 +43,7 @@ const LOCALE_SPECS = [
       ''
     ],
     fullLinkLabel: (url) => `- 完整单文件全文：[llms-full.txt](${url})`,
-    repoLine: '- 开源仓库：https://github.com/EatonZhou/the-fourth-institute',
+    repoLine: '- 源码仓库：https://github.com/EatonZhou/the-fourth-institute',
     extraSection: '其他文档',
     pages: [
       {
@@ -116,7 +116,7 @@ const LOCALE_SPECS = [
       ''
     ],
     fullLinkLabel: (url) => `- Complete single-file Markdown: [en/llms-full.txt](${url})`,
-    repoLine: '- Open-source repository: https://github.com/EatonZhou/the-fourth-institute',
+    repoLine: '- Source repository: https://github.com/EatonZhou/the-fourth-institute',
     extraSection: 'Additional Guides',
     pages: [
       {

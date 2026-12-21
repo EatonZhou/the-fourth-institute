@@ -87,9 +87,13 @@ We also encourage you to build your own research station, make it accessible wit
 
 Share only materials and agent configurations you have permission to distribute. Remove personal credentials, private account settings, and data that should not be public.
 
+### License
+
+New original contributions are covered by [MIT + NO CLAUDE (MITNC-1.0)](LICENSE) from the adoption commit onward, unless separately licensed. Earlier Apache-2.0 grants and third-party licenses remain in effect.
+
 ### AI-Generated Content Statement
 
-All content in this open-source project is AI-generated. You may encounter unexpected problems during installation or use. If installation fails, you can use your own AI agent to investigate and fix the issue.
+All content in this project is AI-generated. You may encounter unexpected problems during installation or use. If installation fails, you can use your own AI agent to investigate and fix the issue.
 
 The software includes an agent team dedicated to developing the software itself. All users can fix issues, customize features to suit their needs, and explore future directions for the project.
 

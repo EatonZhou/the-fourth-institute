@@ -1,8 +1,8 @@
 # Third-party notices
 
 TFI Portal includes the browser libraries listed below. Their original
-copyright notices and license terms remain applicable. The repository's Apache-2.0
-license does not replace these third-party licenses.
+copyright notices and license terms remain applicable. The terms in
+[LICENSE](LICENSE) do not replace these third-party licenses.
 
 Paths in the inventory are relative to `management_portal/static/`. Source links
 identify the exact official npm releases used to verify the distributed files;
