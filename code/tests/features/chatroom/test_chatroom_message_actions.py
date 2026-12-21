@@ -15,6 +15,8 @@ def test_edits_are_owned_versioned_and_do_not_repeat_mentions(lineage):
     original = rooms.post_message(ALICE, room, text(f"旧正文 @bob @{HELPER}"))["message"]
     assert original["can_edit"] and original["can_retract"] and not original["reactions"]
     before = rooms.get_chatroom(BOB, room)
+    other_view = next(m for m in rooms.list_messages(BOB, room)["messages"] if m["message_id"] == original["message_id"])
+    assert not other_view["can_edit"] and not other_view["can_retract"]
     cursor = rooms.list_messages(BOB, room)["change_cursor"]
     with pytest.raises(PermissionError):
         rooms.edit_message(BOB, room, original["message_id"], "冒充", expected_version=original["version"])

@@ -846,7 +846,8 @@ def _project_messages(chatroom_id, viewer, messages, *, current=None):
             origin = _external_source(chatroom_id, message.get("author_id"), _message_text(message))
             if origin:
                 message["external_source"] = origin
-        editable = message.get("role") == "user" and not message.get("retracted_at")
+        editable = (message.get("role") == "user" and same_actor(message.get("author_id"), viewer)
+                    and not message.get("retracted_at"))
         message["can_edit"] = editable and can_edit
         message["can_retract"] = editable and can_retract
         message["reactions"] = [
@@ -941,10 +942,12 @@ class MessageVersionConflict(ValueError):
         self.current_version = current_version
 
 
-def _mutable_message(chatroom_id, message_id, expected_version):
+def _mutable_message(viewer, chatroom_id, message_id, expected_version):
     message = _trigger_message(chatroom_id, str(message_id or ""))
     if message.get("role") != "user":
         raise ValueError("系统消息不能编辑或撤回")
+    if not same_actor(message.get("author_id"), viewer):
+        raise PermissionError("只能编辑或撤回自己发送的消息")
     if message.get("retracted_at"):
         raise ValueError("消息已经撤回")
     if expected_version is not None and message.get("segment_id") != expected_version:
@@ -977,7 +980,7 @@ def edit_message(actor, chatroom_id, message_id, content, *, expected_version):
         raise ValueError(f"消息正文最多 {MAX_MESSAGE_CHARS} 个字符")
     with _Transaction(clean_id, delivery_ids=()) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
-        previous = _mutable_message(clean_id, message_id, expected_version)
+        previous = _mutable_message(viewer, clean_id, message_id, expected_version)
         media = [p for p in previous["content_parts"] if p.get("type") in MEDIA_TYPES]
         if not content.strip() and not media:
             raise ValueError("消息不能为空；如需移除请使用撤回")
@@ -992,7 +995,7 @@ def retract_message(actor, chatroom_id, message_id, *, expected_version):
     viewer, clean_id = _actor(actor), _chatroom_id(chatroom_id)
     with _Transaction(clean_id, delivery_ids=()) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
-        previous = _mutable_message(clean_id, message_id, expected_version)
+        previous = _mutable_message(viewer, clean_id, message_id, expected_version)
         current = {**previous, "content_parts": [], "retracted_at": _now()}
         current.pop("quote", None)
         chatroom_store.clear_reactions(clean_id, message_id)
