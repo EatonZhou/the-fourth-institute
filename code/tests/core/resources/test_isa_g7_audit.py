@@ -309,10 +309,6 @@ def test_selected_disk_is_in_declared_result_array(monkeypatch):
     """GetDeviceStatus kind=disk 按 device_id 查询时结果仍放在声明的 devices 数组中"""
     from management_portal.web.views import agent_status_backend
     disk = {"resource_id": "device_aaaaaaaaaaaa", "status": "ok", "filesystems": [{"used_bytes": 10}]}
-    def flags(actor, names):
-        assert set(names) == {"UpdateUserStatus", "UpdateUserCategory"}
-        return {name: actor == "admin" for name in names}
-    monkeypatch.setattr(permission_system, "allows_each", flags)
     asked = []
     monkeypatch.setattr(agent_status_backend, "get_disk_resource_status", lambda **k: asked.append(k) or disk)
     result = web_isa.get_device_status(invoke("GetDeviceStatus", {"kind": "disk", "device_id": disk["resource_id"]}))
