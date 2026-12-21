@@ -482,6 +482,14 @@ def _entries(value: Any, trees: Mapping[str, Tree], patterns, errors: _Errors) -
     return tuple(fixed), tuple(rules)
 
 
+def user_scope_action(source: Mapping[str, Any], instruction: str) -> tuple[str, str]:
+    """The existing mailbox policy is the only user-scoped resource policy."""
+    actions = source.get("mailbox_todo_actions")
+    if actions is None:
+        raise PermissionError("权限方案未声明待办操作")
+    return actions[instruction], source.get("mailbox_todo_scope", "user")
+
+
 def rules_digest(source: Mapping[str, Any]) -> str:
     """The digest of what an instance is generated from: the trees and the rule entries, without titles."""
     def untitled(value: Any) -> Any:
@@ -531,7 +539,7 @@ def compile_scheme(source: Mapping[str, Any], *,
         errors.add("mailbox_todo_scope", "待办的授权目标必须为 user 或 personal_space")
     if "mailbox_todo_actions" in source:
         policy = source["mailbox_todo_actions"]
-        if (not isinstance(policy, Mapping) or set(policy) != vocabulary.TODO_OPERATIONS or
+        if (not isinstance(policy, Mapping) or set(policy) != vocabulary.USER_SCOPED_OPERATIONS or
                 any(not isinstance(a, str) or a not in trees["A"].nodes for a in policy.values())):
             errors.add("mailbox_todo_actions", "待办的六种资源操作都需要有效的 A 树分类")
     # Creation defaults never regenerate historical entries.

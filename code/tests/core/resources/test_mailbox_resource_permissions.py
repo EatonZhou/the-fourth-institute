@@ -92,8 +92,7 @@ def test_authorized_resident_can_order_delete_and_spoofed_scope_is_rejected(scop
 
 @pytest.mark.parametrize("size", [1, 17])
 def test_scoped_read_filter_batches_owner_lookup_before_counts(scoped, permissions, monkeypatch, size):
-    from dataclasses import replace
-    from management_portal.permission_system import resource_scopes
+    from management_portal.resources.providers import mailbox_todo
 
     service, call = scoped
     items = [todos.create("CASE-A", f"private {i}", user_id="CASE-A") for i in range(size)]
@@ -101,11 +100,13 @@ def test_scoped_read_filter_batches_owner_lookup_before_counts(scoped, permissio
     # Deny discovery of one item; the total/count/page must all use that decision.
     permissions.grant(R, items[0]["resource_id"], "ResolveResource", effect="deny")
     calls = []
-    facts = resource_scopes.resource_facts()
+    read_owners = mailbox_todo.permission_users
+
     def observe(ids):
         calls.append(list(ids))
-        return facts.todo_owners(ids)
-    monkeypatch.setattr(resource_scopes, "resource_facts", lambda: replace(facts, todo_owners=observe))
+        return read_owners(ids)
+
+    monkeypatch.setattr(mailbox_todo, "permission_users", observe)
     result = call(R, "SearchResources", {"resource_type": "mailbox_todo", "user_id": "CASE-A", "limit": 1})
     assert result.status == "committed", result.error
     assert result.result["total"] == size - 1
@@ -113,6 +114,24 @@ def test_scoped_read_filter_batches_owner_lookup_before_counts(scoped, permissio
     assert items[0]["resource_id"] not in str(result.result)
     permissions.grant(R, "personal_space:CASE-A", "@write", effect="deny")
     assert call(R, "SearchResources", {"resource_type": "mailbox_todo", "user_id": "CASE-A"}).status == "failed"
+
+
+def test_scoped_batch_reads_only_distinct_roots_and_keeps_missing_private(scoped, permissions, monkeypatch):
+    from unittest.mock import Mock
+    from management_portal.resources.providers import mailbox_todo
+
+    rid = todos.create("CASE-A", "private", user_id="CASE-A")["resource_id"]
+    missing = "mailbox_todo_000000000000"
+    permissions.grant(R, "personal_space:CASE-A", "@read")
+    permissions.grant(R, missing, "@full")
+    owners = Mock(wraps=mailbox_todo.permission_users)
+    monkeypatch.setattr(mailbox_todo, "permission_users", owners)
+    ordinary = {"address": "CASE-A"}
+    plain = permission_system.allows(R, "ReadResource", ordinary)
+    owners.assert_not_called()
+    calls = [ordinary, {"address": rid}, {"address": missing}, {"address": rid + "/nested"}, {"address": rid}]
+    assert permission_system.allows_calls(R, "ReadResource", calls) == [plain, True, False, True, True]
+    owners.assert_called_once_with([rid, missing])
 
 
 def test_non_todo_resource_requirements_unchanged(scoped, permissions):

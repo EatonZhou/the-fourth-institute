@@ -4,11 +4,13 @@ from collections.abc import Mapping
 from management_common.feature_contributions import contributions
 from management_portal.resources import mailbox_todos, project_registry
 from management_portal.permission_system.categories import accounts, categories_from_users
-from management_portal.permission_system.runtime_ports import PermissionRecords, ResourceFacts, TodoSubject, bind_resource_facts
+from management_portal.permission_system.runtime_ports import (
+    PermissionRecords, ResourceFacts, UserScope, UserScopeReader, bind_resource_facts,
+)
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 
 from .collaboration_registry import CollaborationDescriptorStore
-from .providers.mailbox_todo import creation_user, permission_users
+from .providers import mailbox_todo
 from .registry_store import registered_paths
 from .society_ports import society
 from .workspace.store import get_workspace_store
@@ -24,31 +26,43 @@ _TODO_ITEM_ARGUMENTS = {
 }
 
 
-def todo_subject(instruction, arguments) -> TodoSubject | None:
-    """Identify the owner source without authorizing or reading private content."""
-    parameter = _TODO_ITEM_ARGUMENTS.get(instruction)
-    if parameter:
-        value = arguments.get(parameter)
-        if isinstance(value, str):
-            root = value.partition("/")[0]
-            if mailbox_todos.ID_PATTERN.fullmatch(root):
-                return TodoSubject(resource_id=root)
-        return None
+def _todo_recipient(arguments):
     if arguments.get("resource_type") != mailbox_todos.RESOURCE_TYPE:
         return None
-    # Defer validation until this call's ordinary arguments have been checked.
-    # A malformed recipient must not fail other requests in the same batch.
-    if instruction == "RegisterResource":
-        def recipient(caller):
-            fields = arguments.get("fields")
-            if not isinstance(fields, Mapping):
-                raise ValueError("Todo fields must be an object")
-            return creation_user(caller, fields)
 
-        return TodoSubject(recipient=recipient)
-    if instruction == "SearchResources":
-        return TodoSubject(recipient=lambda _caller: mailbox_todos.validate_user_id(arguments.get("user_id")))
-    return None
+    def recipient(caller):
+        fields = arguments.get("fields")
+        if not isinstance(fields, Mapping):
+            raise ValueError("Todo fields must be an object")
+        return mailbox_todo.creation_user(caller, fields)
+
+    return UserScope(recipient=recipient)
+
+
+def _todo_list(arguments):
+    if arguments.get("resource_type") != mailbox_todos.RESOURCE_TYPE:
+        return None
+    return UserScope(recipient=lambda _caller: mailbox_todos.validate_user_id(arguments.get("user_id")))
+
+
+def user_scopes(instruction: str) -> UserScopeReader:
+    """Bind the operation once. Recipient errors belong to individual calls."""
+    parameter = _TODO_ITEM_ARGUMENTS.get(instruction)
+    if parameter:
+        def identify(arguments):
+            value = arguments.get(parameter)
+            if isinstance(value, str):
+                root = value.partition("/")[0]
+                if mailbox_todos.ID_PATTERN.fullmatch(root):
+                    return UserScope(resource_id=root)
+            return None
+    elif instruction == "RegisterResource":
+        identify = _todo_recipient
+    elif instruction == "SearchResources":
+        identify = _todo_list
+    else:
+        raise ValueError(f"No user scope reader for {instruction}")
+    return UserScopeReader(identify, mailbox_todo.permission_users)
 
 
 def install_permission_resource_facts() -> None:
@@ -57,8 +71,7 @@ def install_permission_resource_facts() -> None:
         readonly_residents=lambda: CollaborationDescriptorStore().readonly_lists("resident")["resident"],
         projects=project_registry.projects,
         registered_paths=registered_paths,
-        todo_owners=permission_users,
-        todo_subject=todo_subject,
+        user_scopes=user_scopes,
         live_records=live_permission_records,
         readonly_records=readonly_permission_records,
     ))

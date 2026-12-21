@@ -34,10 +34,17 @@ class ResidentDescriptors(Protocol):
 
 
 @dataclass(frozen=True)
-class TodoSubject:
+class UserScope:
     """An existing item for bulk lookup, or a new/list recipient validated per call."""
     resource_id: str = ""
     recipient: Callable[[str], str] | None = None
+
+
+@dataclass(frozen=True)
+class UserScopeReader:
+    """Match without I/O, then read stored owners for one instruction batch."""
+    identify: Callable[[Record], UserScope | None]
+    owners: Callable[[list[str]], Mapping[str, str]]
 
 
 @dataclass(frozen=True)
@@ -46,8 +53,7 @@ class ResourceFacts:
     readonly_residents: Callable[[], Iterable[Record]]
     projects: Callable[[], Iterable[Record]]
     registered_paths: Callable[..., Iterable[str]]
-    todo_owners: Callable[[Iterable[str]], Mapping[str, str]]
-    todo_subject: Callable[[str, Record], TodoSubject | None]
+    user_scopes: Callable[[str], UserScopeReader]
     live_records: Callable[[Any], PermissionRecords]
     readonly_records: Callable[..., PermissionRecords]
 

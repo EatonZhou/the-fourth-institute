@@ -15,7 +15,7 @@ from management_common.resource.identity import get_resource_type_registry
 from ..categories import CATEGORIES as USER_CATEGORIES
 
 # The action map covers these operations. Resource owns argument interpretation.
-TODO_OPERATIONS = frozenset({
+USER_SCOPED_OPERATIONS = frozenset({
     "ResolveResource", "ReadResource", "UpdateResource", "UnregisterResource",
     "RegisterResource", "SearchResources",
 })
