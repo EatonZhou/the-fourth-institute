@@ -133,6 +133,20 @@ def test_repeat_registration_uses_matched_id_without_reloading_collection(tmp_pa
     assert len(reads) <= 1
 
 
+def test_repo_detach_preserves_checkout_and_child(tmp_path):
+    root = tmp_path / 'outer'
+    _make_repo(root, 'https://example.invalid/outer.git')
+    record = repos.register_repo_checkout(root)
+    child = root / 'inner'
+    _make_repo(child, 'https://example.invalid/inner.git')
+    nested = repos.register_repo_checkout(child)
+    assert repos.unregister_repo(record['id'], preserve_files=True)['cleanup_ids'] == []
+    assert get_registry_store().get('repo', record['id']) is None
+    assert get_registry_store().get('repo', nested['id'])
+    assert not get_directory_cleanup_store().pending_at(root)
+    assert (root / '.git').exists() and (child / '.git').exists()
+
+
 def test_repo_scan_records_owner_and_delete_is_durable(tmp_path):
     root = tmp_path / 'repo'
     _make_repo(root, 'https://example.invalid/protocol.git')

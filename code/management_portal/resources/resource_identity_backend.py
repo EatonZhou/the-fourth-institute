@@ -835,9 +835,12 @@ def update_repo_ssh_key(
     return record
 
 
-def unregister_repo(repo_id: str, *, actor: str = '') -> dict[str, Any]:
-    from .directory.registrations import unregister_registry
-    stored, cleanup_ids = unregister_registry(REPO_COLLECTION, repo_id, actor=actor)
+def unregister_repo(repo_id: str, *, actor: str = '', preserve_files: bool = False) -> dict[str, Any]:
+    from .directory.registrations import detach_repo, unregister_registry
+    if preserve_files:
+        stored, cleanup_ids = detach_repo(repo_id, actor=actor), []
+    else:
+        stored, cleanup_ids = unregister_registry(REPO_COLLECTION, repo_id, actor=actor)
     record = _validated_repo(repo_id, stored)
     announce_registry_changes(REPO_COLLECTION, {repo_id: "deleted"}, resource_type="repo")
     return {

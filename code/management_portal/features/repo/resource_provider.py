@@ -117,9 +117,9 @@ def install_mutation_provider(service: "ResourceService") -> None:
     def unregister(
         resource_id: str,
         *,
-        actor: str = "",
+        actor: str = "", preserve_files: bool = False,
     ) -> dict[str, Any]:
-        result = resource_identity_backend.unregister_repo(resource_id, actor=actor)
+        result = resource_identity_backend.unregister_repo(resource_id, actor=actor, preserve_files=preserve_files)
         return canonical_record(resource_id, result)
 
     def update(
@@ -160,6 +160,7 @@ def install_mutation_provider(service: "ResourceService") -> None:
         update_contract=UPDATE_CONTRACT,
         register=register,
         unregister=unregister,
+        unregister_preserving_files=lambda resource_id, *, actor: unregister(resource_id, actor=actor, preserve_files=True),
         update=update,
     )
 

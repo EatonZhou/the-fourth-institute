@@ -391,6 +391,28 @@ def unregister_tree(roots=(), *, connection, actor, workspace_ids=(), owner_ids=
             'preserved_paths': list(preserved), 'cleanup_roots': cleanup_roots}
 
 
+def detach_repo(resource_id, *, actor):
+    """Withdraw only the Repo identity. Never schedule directory or projection cleanup."""
+    from management_common.directory.retention import RetentionStore
+    with directory_writer(*COLLECTIONS, IGNORE_COLLECTION) as writer:
+        document = writer.get('repo', resource_id)
+        if document is None:
+            raise KeyError(resource_id)
+        entries = locations('repo', document)
+        if not entries or any(item.get('owner_id') != resource_id for item in entries):
+            raise ValueError('Repo checkout ownership is incomplete')
+        retention = RetentionStore()
+        retention.queue.lock(writer.connection)
+        if writer.connection.execute(f'SELECT 1 FROM {retention.table} WHERE owner_id=%s LIMIT 1',
+                                     (resource_id,)).fetchone():
+            raise ValueError('Repo still owns retained artifacts')
+        writer.delete('repo', resource_id)
+        suppress_removed(writer, 'repo', resource_id, entries)
+        _unregister_identity_metadata(resource_id, connection=writer.connection, actor=actor,
+                                      release_projections=False)
+    return document
+
+
 def unregister_registry(collection, resource_id, *, actor='', projection_ids=()):
     with directory_writer(*COLLECTIONS, IGNORE_COLLECTION) as writer:
         document = writer.get(collection, resource_id)
