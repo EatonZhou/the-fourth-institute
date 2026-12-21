@@ -307,7 +307,7 @@ export default (() => {
       if (!request || typeof request.load !== "function") return;
       ensurePreviewVisible();
       void openAgentPreviewDocument(request).catch(error =>
-        window.PortalUI?.toast?.(window.PortalI18n.text`Preview 打开失败：${error.message || error}`, "error"));
+        window.PortalUI?.toast?.(window.PortalAgentPreviewSource.readErrorMessage(error, request), "error"));
     };
     window.PortalLineageWorkbenchPreviewOpenHandler = previewOpenHandler;
     window.addEventListener("portal:open-agent-preview-document", previewOpenHandler);

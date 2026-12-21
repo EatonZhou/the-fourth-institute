@@ -284,6 +284,7 @@ function previewFixture({restoreDocument, onEmpty, onPending} = {}) {
   }
   Object.assign(ctx, ctx.window);
   ctx.previewPanelState = ctx;
+  vm.runInContext(fixtureScript(fixtureStaticPath('portal_agent_preview_source.js')), ctx);
   vm.runInContext(declarations(surfaceScripts, ['renderDocumentTabs', 'createDocumentSession', 'createDocumentTabsController', 'createOwnedTabsController', 'clearPreview', 'openResource', 'notifyPersistence']), ctx);
   let dirty = false;
   const errors = [];
@@ -305,6 +306,58 @@ function previewFixture({restoreDocument, onEmpty, onPending} = {}) {
   });
   return {ctx, tabs, rendered, emptySnapshots, errors, saved, setDirty: value => {dirty = value;}};
 }
+
+test('Preview shows a missing file in plain language when opening, switching and restoring tabs', async () => {
+  const {ctx} = previewFixture();
+  const notices = [], previewState = {}, elements = {};
+  Object.assign(ctx.window, {
+    PortalFileLinks: {apiUrl: noop}, PortalCompatibility: {identifier: x => x},
+    PortalUI: {toast: message => notices.push(message)},
+  });
+  const panel = {
+    createDocumentSession: ctx.createDocumentSession,
+    createDocumentTabsController: config => ctx.createDocumentTabsController({...config, onPending: noop}),
+    setNavigationAdapter: noop, createDocumentEditorTools: noop, createPreviewSelectionController: noop,
+  };
+  const loadModule = name => {
+    vm.runInContext(fixtureScript(fixtureStaticPath(`lineage_workbench_preview_${name}.mjs`)), ctx);
+    return ctx.fixtureModule.default;
+  };
+  const documents = loadModule('documents'), files = loadModule('files');
+  const missing = Object.assign(vm.runInContext("new Error('指令对象不存在：workspace_0123456789ab/file/旁白.txt')", ctx),
+    {code:'instruction.not_found', status:404});
+  const dependencies = {
+    ...Object.fromEntries([...documents.dependencies, ...files.dependencies].map(key => [key, noop])),
+    previewState, $id: id => elements[id] ??= {}, fileBaseName: path => path.split('/').pop(),
+    currentLineageWorkbench: () => ({getPanel: () => panel, isLayoutLocked: () => false}),
+    selectedResidentId: () => 'resident_000000000001',
+    residentFileParts: path => ({directoryId:'workspace_0123456789ab', relPath:path}),
+    residentService: {file: async () => {throw missing;}},
+    previewPersistenceLocator: request => request,
+    loadResidentFileDocument: async () => {throw missing;},
+  };
+  const view = documents.createPreviewDocuments(dependencies);
+  view.initPreviewController();
+  const {loadResidentFile} = files.createPreviewFiles({...dependencies, ...view});
+  await loadResidentFile('旁白.txt');
+  assert.equal(elements.previewBox.textContent, '文件不存在');
+  assert.equal(view.activePreviewSnapshot().error, '文件不存在');
+  await view.openAgentPreviewDocument({key:'ok', path:'ok.txt', load:async () => ({content:'kept'})});
+  await loadResidentFile('另一份旁白.txt');
+  assert.deepEqual(notices, ['文件不存在']);
+  assert.equal(view.activePreviewPayload().content, 'kept');
+  const key = 'resident:missing';
+  await previewState.previewTabsController.restorePersistence({schemaVersion:1, activeKey:key,
+    documents:[{key, value:{key, sourceType:'resident', residentId:'resident_000000000001', path:'旁白.txt'}}]});
+  assert.equal(elements.previewBox.textContent, '文件不存在');
+  assert.equal(notices.at(-1), '文件不存在');
+  assert.equal(missing.code, 'instruction.not_found');
+  assert.match(missing.message, /workspace_0123456789ab/);
+  const message = ctx.window.PortalAgentPreviewSource.readErrorMessage;
+  assert.equal(message(missing, {sourceType:'resource', path:'decision_000000000001'}), '资源不存在');
+  assert.equal(message({status:403}, {sourceType:'resident'}), '无权读取此文件');
+  assert.equal(message(new Error('网络连接中断')), '网络连接中断');
+});
 
 test('Preview save conflict explains failure and keeps the draft on its document', async () => {
   const f = previewFixture(), notices = [], renderedErrors = [];

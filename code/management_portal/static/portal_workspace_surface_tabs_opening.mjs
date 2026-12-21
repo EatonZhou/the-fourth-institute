@@ -158,7 +158,7 @@ export default (() => {
           || ['draft', 'editing', 'dirty', 'saving'].some(field => before[field] !== after[field]);
         if (superseded || result?.error || result?.stale || result?.accepted === false || result?.payload == null) {
           documentState.session.destroy?.();
-          if (!superseded && result?.error && !result.stale) reportError(result.error);
+          if (!superseded && result?.error && !result.stale) reportError(result.error, { reason: "open", request });
           return { ...result, stale: superseded || result?.stale === true };
         }
         if (replacing) {

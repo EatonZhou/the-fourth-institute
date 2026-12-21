@@ -1831,6 +1831,22 @@
     "zh-CN": "找不到这个文件",
     "en": "File not found"
   },
+  "文件不存在": {
+    "zh-CN": "文件不存在",
+    "en": "File not found"
+  },
+  "无权读取此文件": {
+    "zh-CN": "无权读取此文件",
+    "en": "You don’t have permission to read this file"
+  },
+  "资源不存在": {
+    "zh-CN": "资源不存在",
+    "en": "Resource not found"
+  },
+  "无权读取此资源": {
+    "zh-CN": "无权读取此资源",
+    "en": "You don’t have permission to read this resource"
+  },
   "暂时无法展示此文件": {
     "zh-CN": "暂时无法展示此文件",
     "en": "Unable to display this file right now"
@@ -10247,17 +10263,9 @@
     "en": "File opened in Preview",
     "zh-CN": "Preview 中打开的文件"
   },
-  "Preview 刷新失败：{p0}": {
-    "en": "Preview refresh failed: {p0}",
-    "zh-CN": "Preview 刷新失败：{p0}"
-  },
   "Preview 加载失败": {
     "en": "Preview load failed",
     "zh-CN": "Preview 加载失败"
-  },
-  "Preview 操作失败：{p0}": {
-    "en": "Preview operation failed: {p0}",
-    "zh-CN": "Preview 操作失败：{p0}"
   },
   "Primary": {
     "en": "Primary",
@@ -36846,10 +36854,6 @@
   "资源身份": {
     "en": "Resource identity",
     "zh-CN": "资源身份"
-  },
-  "资源预览失败：{p0}": {
-    "en": "Resource preview failed: {p0}",
-    "zh-CN": "资源预览失败：{p0}"
   },
   "资源预览读取失败，请重试：{p0}": {
     "en": "Unable to read resource preview. Please retry: {p0}",

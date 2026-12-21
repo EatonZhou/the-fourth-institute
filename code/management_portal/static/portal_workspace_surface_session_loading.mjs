@@ -116,7 +116,7 @@ export default (() => {
           status: "error",
           payload: request.errorPayload || loadingPayload,
           saving: false,
-          error: String(error?.message || error || "Preview failed"),
+          error: options.formatReadError?.(error, request) || String(error?.message || error || "Preview failed"),
         }, "error", { request, requestId: id, error });
         options.onError?.(error, failed, request);
         request.onError?.(error, failed, request);

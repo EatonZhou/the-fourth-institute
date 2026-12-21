@@ -71,8 +71,8 @@ export default (() => {
           await loadResidentFileDocument(path, residentId),
           options,
         ),
-        onError: err => {
-          $id("previewBox").textContent = window.PortalI18n.text`预览失败：${err.message || err}`;
+        onError: (_error, snapshot) => {
+          $id("previewBox").textContent = snapshot.error;
         },
       });
     }

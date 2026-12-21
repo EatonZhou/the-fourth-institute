@@ -119,8 +119,8 @@ export default (() => {
             source: "workspace_link",
           }), options);
         },
-        onError: err => {
-        $id("previewBox").textContent = window.PortalI18n.text`预览失败：${err.message || err}`;
+        onError: (_error, snapshot) => {
+          $id("previewBox").textContent = snapshot.error;
         },
       });
     }
@@ -195,11 +195,11 @@ export default (() => {
             $id("previewBox").textContent = window.PortalI18n.t("这个资源没有可在 Preview 中显示的内容。");
           }
         },
-        onError: error => {
+        onError: (_error, snapshot) => {
           setPreviewTitle(address);
           $id("previewPath").textContent = address;
           $id("previewBox").className = "previewBox";
-          $id("previewBox").textContent = window.PortalI18n.text`资源预览失败：${error.message || error}`;
+          $id("previewBox").textContent = snapshot.error;
         },
       });
       return result.accepted !== false;

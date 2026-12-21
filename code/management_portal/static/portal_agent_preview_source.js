@@ -3,6 +3,25 @@
 
   if (window.PortalAgentPreviewSource) return;
 
+  // Keep the original error for callers. Only the preview's visible message
+  // should replace the instruction description and its internal address.
+  function readErrorMessage(error, target = {}) {
+    const source = target?.sourceType || target?.source;
+    const address = target?.resourceAddress || target?.resource_address || target?.address || target?.path || "";
+    const resource = source === "resource" && !String(address).includes("/file/");
+    const missing = error?.code === "instruction.not_found" || error?.code === "operation.not_found"
+      || error?.status === 404;
+    if (missing) {
+      return resource ? window.PortalI18n.t("资源不存在") : window.PortalI18n.t("文件不存在");
+    }
+    // Local links already explain how to move a temporary file to a readable workspace.
+    if (source !== "link" && source !== "workspace_link"
+        && (error?.code === "instruction.forbidden" || error?.status === 403)) {
+      return resource ? window.PortalI18n.t("无权读取此资源") : window.PortalI18n.t("无权读取此文件");
+    }
+    return String(error?.message || error || window.PortalI18n.t("无法读取文件"));
+  }
+
   function create(options = {}) {
     const apiGet = options.apiGet;
     const apiPost = options.apiPost;
@@ -268,5 +287,5 @@
     return Object.freeze({ canEdit, downloadUrl, fetchMeta, normalize, rawUrl, refreshKey, reload, save });
   }
 
-  window.PortalAgentPreviewSource = Object.freeze({ create });
+  window.PortalAgentPreviewSource = Object.freeze({ create, readErrorMessage });
 })();

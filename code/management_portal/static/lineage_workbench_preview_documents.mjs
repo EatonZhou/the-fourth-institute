@@ -51,6 +51,7 @@ export default (() => {
     function createAgentPreviewSession(documentState = null) {
       return currentLineageWorkbench().getPanel("preview").createDocumentSession({
         canEdit: payload => previewIsEditable(payload),
+        formatReadError: window.PortalAgentPreviewSource.readErrorMessage,
         onStateChange: snapshot => {
           if (agentPreviewSessionIsVisible(documentState)) {
             renderPreviewActions();
@@ -81,7 +82,7 @@ export default (() => {
         setPreviewOpenInput(path);
         $id("previewBox").className = "previewBox";
         $id("previewBox").textContent = snapshot?.status === "error"
-          ? window.PortalI18n.text`预览失败：${snapshot.error || window.PortalI18n.t("无法读取文件")}`
+          ? snapshot.error || window.PortalI18n.t("无法读取文件")
           : window.PortalI18n.t("加载中…");
       }
       previewState.previewTabsController?.render?.();
@@ -103,11 +104,11 @@ export default (() => {
       const failure = meta.restoreErrors?.[0];
       if (failure) {
         const path = String(failure.record?.value?.path || failure.record?.key || "");
-        const error = String(failure.error?.message || failure.error || window.PortalI18n.t("无法读取文件"));
+        const error = window.PortalAgentPreviewSource.readErrorMessage(failure.error, failure.record?.value);
         previewAuxiliaryController.show({ status: "error", error });
         setPreviewTitle(window.PortalI18n.t("预览失败"));
         $id("previewPath").textContent = path;
-        $id("previewBox").textContent = window.PortalI18n.text`预览失败：${error}`;
+        $id("previewBox").textContent = error;
       }
       previewState.previewTabsController?.render?.();
       renderPreviewActions();
@@ -257,8 +258,8 @@ export default (() => {
           const shell = $id("agentPreviewTabsShell");
           if (!snapshot.documents.length && shell) shell.hidden = true;
         },
-        onError: error => window.PortalUI.toast(
-          window.PortalI18n.text`Preview 操作失败：${error.message || error}`,
+        onError: (error, meta) => window.PortalUI.toast(
+          window.PortalAgentPreviewSource.readErrorMessage(error, meta?.request || meta?.record?.value),
           "error",
         ),
       });

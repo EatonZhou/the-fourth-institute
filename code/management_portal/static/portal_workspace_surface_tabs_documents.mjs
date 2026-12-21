@@ -53,8 +53,8 @@ export default (() => {
       options.onChange?.(current, reason, meta);
       return current;
     };
-    const reportError = error => {
-      if (typeof options.onError === "function") options.onError(error);
+    const reportError = (error, meta) => {
+      if (typeof options.onError === "function") options.onError(error, meta);
       else window.setTimeout(() => { throw error; }, 0);
     };
 

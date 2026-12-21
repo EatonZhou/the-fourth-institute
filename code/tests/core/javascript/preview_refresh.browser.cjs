@@ -56,13 +56,16 @@ const { nativeScript } = require('../../support/native_fixture_modules.cjs');
       const deps = mod => Object.fromEntries(mod.dependencies.map(key => [key, noop]));
       window.metadataReads = 0;
       const file = async options => {
+        if (window.missing) throw Object.assign(new Error('指令对象不存在：workspace_0123456789ab/file/image.svg'),
+          {code:'instruction.not_found', status:404});
         if (options?.metadata) window.metadataReads++;
         return {path: 'image.svg', kind: 'image', raw_url: '/image.svg?address=original',
           download_url: '/image.svg?download=1', entry: {mtime_ns: '123'}};
       };
       const source = PortalAgentPreviewSource.create({apiGet: noop, apiPost: noop, residentService: {file}});
       let current;
-      const session = {present(doc) {
+      window.PortalUI = {toast: message => {window.notice = message;}};
+      const session = {setReadError: message => {window.readError = message;}, present(doc) {
         current = doc;
         PortalPreview.render({root: document.getElementById('previewBox'), document: doc});
       }};
@@ -84,6 +87,13 @@ const { nativeScript } = require('../../support/native_fixture_modules.cjs');
     const image = page.locator('#previewBox img');
     const readWidth = () => image.evaluate(async img => { await img.decode(); return img.naturalWidth; });
     assert.equal(await readWidth(), 100);
+    assert.deepEqual(await page.evaluate(async () => {
+      window.missing = true;
+      await window.reloadDoc();
+      window.missing = false;
+      return [window.readError, window.notice];
+    }), ['文件不存在', '文件不存在']);
+    assert.equal(await readWidth(), 100, 'a failed refresh keeps the visible file');
     const now = Date.now();
     await page.clock.install({time: now});
     await page.clock.pauseAt(now + 1000);

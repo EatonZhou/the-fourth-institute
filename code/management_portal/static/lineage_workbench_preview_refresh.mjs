@@ -43,7 +43,7 @@ export default (() => {
           return { payload: next, source: payload, session };
         } catch (error) {
           if (isCurrent() && previewState.previewController === session && activePreviewPayload() === payload) {
-            session.setReadError(error);
+            session.setReadError(window.PortalAgentPreviewSource.readErrorMessage(error, payload));
           }
           throw error;
         }
@@ -102,7 +102,7 @@ export default (() => {
         await previewRefreshCoordinator.refresh({ force });
       } catch (err) {
         if (force) {
-          window.PortalUI.toast(window.PortalI18n.text`Preview 刷新失败：${err.message || err}`, "error");
+          window.PortalUI.toast(window.PortalAgentPreviewSource.readErrorMessage(err, activePreviewPayload()), "error");
         } else {
           console.debug?.("Preview auto refresh failed", err);
         }
