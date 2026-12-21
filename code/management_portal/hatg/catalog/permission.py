@@ -234,7 +234,7 @@ DECLARATIONS = (
         P("effect", enum=("permit", "deny"), description="新的效果；省略时不变"),
         P("disabled", "boolean", "true 停用这一行，false 恢复；省略时不变"),
     ), (R("scheme_id", description="表项所在的方案"), R("entry", "object", _ENTRY)), mutates=True, target="entry_id"),
-    _d("DeletePermissionEntry", (On("entry_ids", via="permission_entry.r"),), "按各表项原资源授权，同事务批量删除；任何一条拒权或不存在时不删除。", (
+    _d("DeletePermissionEntry", (On("entry_ids", via="permission_entry.r"),), "按各表项原资源授权，同事务批量删除。可用 expected_version 传入所有表项 ID 到版本的映射。任何一条拒权、不存在或版本冲突时整批不删除。", (
         P("scheme_id", description=_SCHEME_ID), R("entry_ids", "array", "1–1000 个表项 ID；临时凭证用 RevokeTemporaryCredential"),
     ), (R("scheme_id", description="被删除表项所在的权限方案 ID"),
         R("deleted", "array", "本次已删除的表项 ID 列表")), mutates=True),

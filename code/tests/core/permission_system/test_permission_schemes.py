@@ -181,6 +181,12 @@ def test_entries_are_checked_for_nodes_only(off):
     inside = call("CreatePermissionEntry", actor="bob", scheme_id="team", p="@principals", a="@read", r=LINEAGE)
     moved = call("UpdatePermissionEntry", scheme_id="team", entry_id=inside["entry"]["entry_id"], expected_version=1, r=PROJECT)
     assert (moved["entry"]["r"], moved["entry"]["version"]) == (PROJECT, 2)
+    ids = [denied["entry"]["entry_id"], inside["entry"]["entry_id"]]
+    with pytest.raises(ValueError, match="每个待删除表项"):
+        call("DeletePermissionEntry", scheme_id="team", entry_ids=ids, expected_version={ids[0]: 1})
+    stale = refused("DeletePermissionEntry", scheme_id="team", entry_ids=ids,
+                    expected_version={ids[0]: 1, ids[1]: 1})
+    assert stale.code == "instruction.version_conflict" and stale.details["current_version"] == 2
     assert call("DeletePermissionEntry", scheme_id="team", entry_ids=[denied["entry"]["entry_id"], inside["entry"]["entry_id"]])[
         "deleted"] == [denied["entry"]["entry_id"], inside["entry"]["entry_id"]]
 

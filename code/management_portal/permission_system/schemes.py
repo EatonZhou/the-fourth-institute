@@ -812,15 +812,22 @@ def delete_entries(context: Context, actor: str, arguments: Mapping[str, Any]) -
         raise ValueError("只接受 entry_ids")
     if not isinstance(ids, list) or not 1 <= len(ids) <= 1000 or any(not isinstance(item, str) for item in ids):
         raise ValueError("需要 1 至 1000 个 entry_ids")
+    versions = context.expected_version
+    if versions is not None and (not isinstance(versions, Mapping) or set(versions) != set(ids)):
+        raise ValueError("expected_version 需要给出每个待删除表项的版本")
     with store.transaction() as connection:
-        found = {entry.entry_id: entry for entry in store.entries(connection, where="entry_id = ANY(%s)", parameters=(ids,))}
+        # Validate the actual DELETE RETURNING rows. Any mismatch rolls back the whole call.
+        removed = store.delete(connection, where="entry_id = ANY(%s)", parameters=(ids,))
+        found = {entry.entry_id: entry for entry in removed}
         for entry_id in ids:
             entry = found.get(entry_id)
             if entry is None:
                 raise KeyError(entry_id)
             if entry.temporary:
                 raise EntryConflict(f"{entry_id} 是临时凭证，用 RevokeTemporaryCredential 撤销")
-        store.delete(connection, where="entry_id = ANY(%s)", parameters=(ids,))
+            if versions is not None and str(versions[entry_id]) != str(entry.version):
+                raise EntryConflict("表项已被修改", entry.version, object_id=entry_id,
+                                    expected_version=versions[entry_id])
     return {"scheme_id": scheme.scheme_id, "deleted": list(dict.fromkeys(ids))}
 
 

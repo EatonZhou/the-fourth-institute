@@ -1,4 +1,5 @@
 """Actor-bound native page projections at their Web owner."""
+from management_portal import permission_system
 from management_portal.hatg import routing
 from management_portal.hatg.contracts import InstructionError
 from management_portal.hatg.declarations import page_arguments, offset_cursor
@@ -62,25 +63,26 @@ def apply_scope_permissions(inv):
     if not ids or not target or not a:
         raise ValueError("请选择成员并填写主体、资源和 A 节点。")
     on_resource = inv.argument("mode") == "resource"
-    grant = inv.argument("action") == "grant"
+    triples = [(target, a, member) if on_resource else (member, a, target) for member in ids]
+    matches = (permission_system.persistent_entry_versions(inv.context, triples)
+               if inv.argument("action") == "delete" else None)
     failures = []
-    for index, member in enumerate(ids):
-        principal, resource = (target, member) if on_resource else (member, target)
-        pair = {"p": principal, "a": a, "r": resource}
+    for index, (principal, action, resource) in enumerate(triples):
         key = f"scope:{inv.instruction_id}:{index}"
+        if matches is None:
+            call = {"instruction": "CreatePermissionEntry",
+                    "arguments": {"p": principal, "a": action, "r": resource}}
+        else:
+            scheme_id, versions, error = next(matches)
+            if error is not None:
+                failures.append(f"{principal} → {resource}：{error}")
+                continue
+            if not versions:
+                continue
+            call = {"instruction": "DeletePermissionEntry", "expected_version": versions,
+                    "arguments": {"scheme_id": scheme_id, "entry_ids": list(versions)}}
         try:
-            if grant:
-                routing.execute_or_raise({"instruction": "CreatePermissionEntry", "arguments": pair,
-                                          "idempotency_key": key}, inv.context)
-            else:
-                # Exact persistent PAR matches have at most two effects (permit and deny).
-                held = routing.execute_or_raise({"instruction": "ListPermissionEntries",
-                                                 "arguments": {**pair, "temporary": False}}, inv.context)
-                entries = [entry["entry_id"] for entry in held["entries"]]
-                if entries:
-                    routing.execute_or_raise({"instruction": "DeletePermissionEntry",
-                                              "arguments": {"scheme_id": held["scheme_id"], "entry_ids": entries},
-                                              "idempotency_key": key}, inv.context)
+            routing.execute_or_raise({**call, "idempotency_key": key}, inv.context)
         except InstructionError as error:
             failures.append(f"{principal} → {resource}：{error}")
     return {"done": len(ids) - len(failures), "failures": failures}

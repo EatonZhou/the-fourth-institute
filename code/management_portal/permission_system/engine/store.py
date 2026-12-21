@@ -403,6 +403,20 @@ class Store:
         rows = self.execute(connection, statement, (self.scheme_id, *parameters)).fetchall()
         return [entry_from_row(row) for row in rows]
 
+    def persistent_entry_versions(self, connection, triples):
+        """Group exact lasting matches, including disabled rows and both effects."""
+        if not triples:
+            return {}
+        columns = [list(column) for column in zip(*triples, strict=True)]
+        entries = self.entries(connection, where=(
+            "expires_at IS NULL AND (p_node, a_node, r_node) IN "
+            "(SELECT * FROM unnest(%s::text[], %s::text[], %s::text[]))"
+        ), parameters=columns)
+        versions = {}
+        for entry in entries:
+            versions.setdefault((entry.p, entry.a, entry.r), {})[entry.entry_id] = entry.version
+        return versions
+
     def count(self, connection, *, where: str = "TRUE", parameters: Sequence[Any] = ()) -> int:
         return int(self.execute(connection, f"SELECT count(*) FROM {{s}}.scheme_entries WHERE scheme_id = %s AND ({where})",
                                 (self.scheme_id, *parameters)).fetchone()[0])

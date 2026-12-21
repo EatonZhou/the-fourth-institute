@@ -184,6 +184,34 @@ def authorize_reads(declaration: Any, arguments: list[Mapping[str, Any]], contex
     return active(read_only=declaration.name in PREVIEW_INSTRUCTIONS).authorize_reads(declaration, arguments, context)
 
 
+def persistent_entry_versions(context, triples):
+    """Yield (scheme, versions by entry ID, read error) in request order, without UI projections."""
+    from management_portal.hatg.catalog import declaration
+    from management_portal.hatg.contracts import normalize_error
+    from .schemes import ENTRY_MAX
+
+    listing = declaration("ListPermissionEntries")
+    for start in range(0, len(triples), ENTRY_MAX):
+        batch = triples[start:start + ENTRY_MAX]
+        queries = [{"p": p, "a": a, "r": r, "temporary": False} for p, a, r in batch]
+        matches, scheme_id = {}, ""
+        errors = [None] * len(batch)
+        try:
+            errors = authorize_reads(listing, queries, context)
+            allowed = [key for key, error in zip(batch, errors, strict=True) if error is None]
+            if allowed:
+                backend = active()
+                with backend.store.read() as connection:
+                    scheme_id = backend.schemes.active(connection)
+                    matches = backend.store.scoped(scheme_id).persistent_entry_versions(connection, allowed)
+        except Exception as exc:
+            # A failed read must never be reported as an empty (successful) deletion.
+            failure = normalize_error(exc)
+            errors = [error or failure for error in errors]
+        for key, error in zip(batch, errors, strict=True):
+            yield scheme_id, matches.get(key, {}), error
+
+
 def readable_ids(instruction: str, parameter: str, identifiers: Iterable[str], *, actor: str, entry: str = "web") -> set[str]:
     """The identifiers whose exact read ``instruction`` would allow ``actor``."""
     if _open_for(actor):

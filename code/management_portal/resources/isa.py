@@ -1120,7 +1120,8 @@ def permission_instruction(inv: Invocation) -> dict[str, Any]:
     from management_portal.hatg.declarations import target_value
 
     # The envelope's expected_version for the object the call targets (a scheme or an entry), compared by its handler.
-    expected = inv.expected_version_for(target_value(inv.declaration, inv.call.arguments))
+    expected = (inv.expected_version if inv.name == "DeletePermissionEntry" else
+                inv.expected_version_for(target_value(inv.declaration, inv.call.arguments)))
     if inv.name in {"GetPermissionSchemeCreatePreview", "GetPermissionSchemeUpdatePreview",
                     "GetPermissionSchemeActivationPreview"}:
         from management_portal.permission_system.facts import collect_portal_facts

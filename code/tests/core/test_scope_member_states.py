@@ -107,6 +107,106 @@ def test_scope_commit_rechecks_preview_and_preserves_individual_authorization(pe
     assert deleted == {"done": 2, "failures": []}
     assert not permissions.holds("bob", "@write", lineages[0])
     assert permissions.holds("bob", "@read", lineages[0])
+    # Read access to an exact match is insufficient for the actual deletion.
+    permissions.grant("bob", lineages[1], "@write")
+    denied = invoke("ApplyScopePermissions", action="delete", **batch)
+    assert denied["done"] == 1 and lineages[1] in denied["failures"][0]
+    assert permissions.holds("bob", "@write", lineages[1])
+
+
+def test_scope_revoke_reads_exact_entries_in_batches_and_deletes_independently(permissions, monkeypatch):
+    """只读获准的组合，跳过空项和临时凭证。并发改动只回滚所属成员，重放不重复撤销。"""
+    from types import SimpleNamespace
+    from management_portal.hatg import routing
+    from management_portal.hatg.contracts import InstructionCall, InstructionContext
+    from management_portal.hatg.page_admission import PageAdmission, bind
+    from management_portal.permission_system.engine.model import Entry, PERMIT
+    from management_portal.permission_system.engine.store import Store, new_entry_id
+    from management_portal.web import web_clients
+
+    permissions.users("alice")
+    permissions.administrator("alice")
+    ids = [f"resident_{i:012x}" for i in range(503)]
+    target = "lineage_aaaaaaaaaaaa"
+    permissions.place(Fact("project", "Team"), Fact("lineage", target, {"project": "Team"}))
+    permissions.grant("alice", target, "@read")
+    permissions.grant("alice", target, "@manage")
+    permissions.deny("alice", ids[1], "@manage")
+    permissions.grant(ids[0], target)
+    permissions.deny(ids[0], target, "@write")
+    hidden = permissions.grant(ids[1], target)
+    changed = permissions.grant(ids[2], target)
+    sibling = permissions.deny(ids[2], target, "@write")
+    permissions.grant(ids[-1], target)
+    loan = Entry(new_entry_id(), PERMIT, ids[0], "@write", target, expires_at=4102444800.0)
+    store = permissions.store
+    with store.transaction() as connection:
+        store.add(connection, [loan])
+
+    batches, writes = [], []
+    lookup = Store.persistent_entry_versions
+    execute = routing.execute_or_raise
+
+    def read(store, connection, triples):
+        batches.append(triples)
+        return lookup(store, connection, triples)
+
+    def write(call, context):
+        writes.append(call)
+        if len(writes) == 1:
+            execute({"instruction": "UpdatePermissionEntry",
+                     "arguments": {"entry_id": changed.entry_id, "a": "@read"}}, context)
+        return execute(call, context)
+
+    monkeypatch.setattr(Store, "persistent_entry_versions", read)
+    monkeypatch.setattr(routing, "execute_or_raise", write)
+    monkeypatch.setattr(web_clients, "lineage_domain", SimpleNamespace(
+        get_scope_members=lambda *args, **kwargs: {"target_ids": ids}))
+    call = InstructionCall("ApplyScopePermissions", dict(scope_id=target, mode="holder",
+        selected_ids=ids, target_ids=ids, target=target, a="@write", action="delete"),
+        idempotency_key="scope-revoke")
+    context = InstructionContext("alice", "web")
+    with bind(PageAdmission(call, "alice", "web", "session")):
+        result = execute(call, context)
+        assert execute(call, context) == result
+    assert result["done"] == len(ids) - 2, result["failures"][:3]
+    assert ids[1] in result["failures"][0]
+    assert ids[2] in result["failures"][1] and "表项已被修改" in result["failures"][1]
+    assert len(batches) == 2
+    assert [p for batch in batches for p, _, _ in batch] == [ids[0], *ids[2:]]
+    assert [c["instruction"] for c in writes] == ["DeletePermissionEntry"] * 3
+    assert [c["idempotency_key"].split(":")[-1] for c in writes] == ["0", "2", "502"]
+    with store.read() as connection:
+        rows = store.entries(connection, where="p_node = ANY(%s) AND r_node = %s", parameters=(ids, target))
+    assert {row.entry_id for row in rows} == {loan.entry_id, hidden.entry_id, changed.entry_id, sibling.entry_id}
+
+
+def test_scope_revoke_read_failure_does_not_become_success(permissions, monkeypatch):
+    """失败的读取保留逐项拒绝原因，后续批次仍可独立读取。"""
+    from management_portal import permission_system
+    from management_portal.hatg.contracts import InstructionContext
+    from management_portal.permission_system.engine.store import Store
+    from management_portal.permission_system.schemes import ENTRY_MAX
+
+    permissions.users("alice", "bob")
+    permissions.grant("alice", "bob", "@manage")
+    permissions.grant("alice", "@portal", "@read")
+    ids = [f"lineage_{i:012x}" for i in range(ENTRY_MAX + 1)]
+    permissions.deny("alice", ids[0], "@read")
+    entry = permissions.grant("bob", ids[-1])
+    lookup = Store.persistent_entry_versions
+
+    def read(store, connection, triples):
+        if triples[0][-1] == ids[1]:
+            raise RuntimeError("读取失败")
+        return lookup(store, connection, triples)
+
+    monkeypatch.setattr(Store, "persistent_entry_versions", read)
+    rows = list(permission_system.persistent_entry_versions(
+        InstructionContext("alice", "web"), [("bob", "@write", lid) for lid in ids]))
+    assert "ListPermissionEntries" in str(rows[0][2])
+    assert all(error is not None and error.code == "instruction.failed" for _, _, error in rows[1:-1])
+    assert rows[-1][1:] == ({entry.entry_id: entry.version}, None)
 
 
 def test_scope_members_follow_live_state_without_losing_edits():
