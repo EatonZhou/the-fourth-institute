@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
-from pathlib import Path
 
 from management_common.feature_contributions import contributions
 
 from . import layout
-from .content import registered_content_path
+from .content import explicit_location, resource_file_scope
 from .lineage_options import SYSTEM
 from .sanitize import RESOURCE_ID, ANONYMIZATION
 from .release_inputs import digest
@@ -20,53 +19,6 @@ PROJECTION_TABLES = {'apps', 'versions', 'bindings', 'binding_targets'}
 # A row that names an excluded Portal System member in one of these goes with it.
 SYSTEM_MEMBER_FIELDS = ("resident_id", "node_id", "source_node_id", "target_node_id", "element_id", "object_id",
                         "function_block_id", "family_id")
-
-
-def explicit_location(identity, locations):
-    """The exporter's chosen area location for a resource, if one was given."""
-    value = (locations or {}).get(identity)
-    return layout.split_reference(value) if value is not None else None
-
-
-def owned_location(identity, record, folder, locations):
-    """Repos, articles and extra Workspaces live in their project's folder."""
-    explicit = explicit_location(identity, locations)
-    if explicit:
-        return explicit
-    owners = record.get("attributes", {}).get("project_ids", [])
-    if not owners:
-        raise ValueError(f"{record.get('resource_type', 'Resource')} has no owning project; "
-                         f"give its export location in the resolution's file_locations")
-    return "projects", f"{owners[0]}/{folder}/{identity}"
-
-
-def resource_file_scope(identity, record, locations=None):
-    """Use each resource owner's registered content root, without link traversal."""
-    kind = record.get("resource_type")
-    attributes = record.get("attributes", {})
-    if kind in {"lineage", "family", "workbench"}:
-        return None
-    content_path = registered_content_path(record)
-    path = str(content_path) if content_path is not None else None
-    if kind == "repo":
-        area, relative = owned_location(identity, record, "codes", locations)
-    elif kind == "article":
-        area, relative = owned_location(identity, record, "articles", locations)
-    elif kind == "paper":
-        if not path or Path(path).is_symlink() or not Path(path).is_dir():
-            raise ValueError("Selected paper has no available registered package")
-        area, relative = "papers", f"items/selected/{identity}"
-    elif kind == "skill" and path and Path(path).is_dir():
-        area, relative = "skills", identity
-    elif path:
-        owners = attributes.get("project_ids", [])
-        if not owners:
-            raise ValueError("File resource needs explicit target location")
-        area, relative = "projects", f"{owners[0]}/knowledge_base/{kind}/{Path(path).name}"
-    else:
-        return None
-    return {"source": path, "target": layout.target(area, relative), 'anonymize': kind != 'repo',
-            "knowledge": kind not in {"repo", "skill"}}
 
 
 def text_scopes(value, path=""):
@@ -128,9 +80,9 @@ class _ExportScope:
         self._collect_member_ids()
         self._collect_workspaces()
         self._relocate_projection_workspaces()
-        self._collect_registry()
+        destinations = self._collect_resource_files()
+        self._collect_registry(destinations)
         self._collect_resource_settings()
-        self._collect_resource_files()
         self._collect_templates_and_permissions()
         self._collect_application_artifacts()
         self._keep_installed_tables()
@@ -502,14 +454,15 @@ class _ExportScope:
         self.rows[("workspace", "workspaces")] = list(self.workspaces.values())
         self.ids.update(self.workspaces)
 
-    def _collect_registry(self):
+    def _collect_registry(self, destinations):
         self.rows['resource_registry', 'project_registration_records'] = [
             self._project_registry_row(row, row['document_json'])
             for row in self.source.rows('resource_registry', 'project_registration_records',
                                         predicates={'document_id': {'projects'}})]
         self.rows['resource_registry','repo_records'] = [
-            self._repo_registry_row(row, row['document_id'], row['document_json'])
-            for row in self.source.rows('resource_registry','repo_records',predicates={'document_id': self.ids})]
+            self._repo_registry_row(row, destinations[row['document_id']])
+            for row in self.source.rows('resource_registry','repo_records',predicates={'document_id': self.ids})
+            if row['document_id'] in destinations]
         self.rows['resource_registry', 'discovery_descriptors'] = self.source.rows(
             'resource_registry', 'discovery_descriptors', predicates={'document_id': self.ids})
         history_ids = {identity for identity in self.ids if not identity.startswith('device_')}
@@ -530,7 +483,9 @@ class _ExportScope:
             self.generated[layout.target("projects", f"{project['id']}/.tfi-project")] = project["id"] + "\n"
         return {**row, "document_json": document}
 
-    def _repo_registry_row(self, row, identity, document):
+    @staticmethod
+    def _repo_registry_row(row, root):
+        document = row['document_json']
         row = {key:value for key,value in row.items() if key != 'project_ids'}  # generated by target PG
         if isinstance(document,str):document=json.loads(document)
         # Release copies contain source bytes without Git storage. The
@@ -538,11 +493,6 @@ class _ExportScope:
         # and must not advertise the source machine's Git capabilities.
         from management_portal.resources.resource_identity_backend import repo_source_kind
         repo_source_kind(document)
-        if identity in self.projection_scope['repositories']:
-            root = '${code_root}'
-        else:
-            scope = resource_file_scope(identity, self.index[identity], self.resolution.get('file_locations'))
-            root = layout.target_reference(scope['target'])
         document = {**document, 'source_kind': 'exported_tree',
                     'canonical_checkout': root, 'checkouts': [{'path': root}],
                     'remotes': [], 'push_enabled': False, 'ssh_key': ''}
@@ -577,6 +527,7 @@ class _ExportScope:
         # External files and knowledge are copied once; links never add instances.
         from .skill_scope import canonical_resources
         core_resources = canonical_resources()
+        destinations = dict.fromkeys(self.projection_scope['repositories'], '${code_root}')
         for identity in sorted(self.ids - set(self.residents) - set(self.workspaces) - self.projects):
             if identity in self.projection_scope['repositories']:
                 continue
@@ -586,14 +537,13 @@ class _ExportScope:
                 self._relocate_core_skill(record, core)
                 continue
             try:
-                item = resource_file_scope(identity, record, self.resolution.get('file_locations'))
+                item = resource_file_scope(identity, record, self.resolution.get('file_locations'),
+                                           relocate=self._relocate)
             except ValueError as error:
                 self.unresolved.append({"id": identity, "reason": str(error)})
                 continue
             if item:
-                reference = layout.target_reference(item['target'])
-                for stored in (item['source'], *self._stored_locations(record)):
-                    self._relocate(stored, reference)
+                destinations[identity] = layout.target_reference(item['target'])
                 self.files.append(item)
         # Folder truth and source paths in selected registry definitions relocate too.
         for lid in self.lineages:
@@ -601,14 +551,7 @@ class _ExportScope:
             if path:
                 self._relocate(path, layout.reference(*self._lineage_location(lid)))
 
-    @staticmethod
-    def _stored_locations(record):
-        """The content-folder spellings an owner's registration records, as stored."""
-        if record.get('resource_type') not in {'repo', 'article', 'skill'}:
-            return []
-        attributes = record.get('attributes', {})
-        return [value for value in (attributes.get('canonical_checkout'), attributes.get('canonical_root'),
-                                    attributes.get('content_root')) if value]
+        return destinations
 
     def _relocate_core_skill(self, record, core):
         # Core files are supplied once by export_core_skills. Relocate the

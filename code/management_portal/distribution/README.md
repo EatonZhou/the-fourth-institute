@@ -74,13 +74,14 @@ manifest 使用 `tfi.release-engineering`。代码、PostgreSQL SQL、数据区�
 （`directory_mappings`）。各类内容的位置：
 
 - Project：`projects:<项目>/…`；Project 的知识条目 `projects:<项目>/knowledge_base/<类型>/<文件>`。
-- Repo、Article：放进所属项目文件夹，`projects:<项目>/codes/<repo_id>`、
-  `projects:<项目>/articles/<article_id>`；没有所属项目时导出报“未解析”，由导出者在
-  resolution 的 `file_locations`（`{资源ID: "区域:相对路径"}`）中指定位置。额外绑定的
-  Workspace 同样用 `file_locations` 指定。
+- Repo 和 Article 分别放入 `projects:<项目>/codes/<repo_id>` 和
+  `projects:<项目>/articles/<article_id>`。仓库、文章和项目知识文件仅在归属唯一时自动定位。
+  没有归属或归属多个项目时，导出者须在 resolution 的 `file_locations`
+  （`{资源ID: "区域:相对路径"}`）中指定位置。此位置只决定副本放置，不改变原有项目关联。
+  额外绑定的 Workspace 同样用 `file_locations` 指定。
 - Lineage 目录：属于项目的放在 `projects:<项目>/agents/<lineage_id>`，其余放在
   `lineages:<lineage_id>`；Resident 自己的 Workspace 在其下的 `residents/<resident_id>/workspace`。
-- Skill：`skills:<skill_id>`；Paper：`papers:items/selected/<paper_id>`。
+- Skill 包位于 `skills:<skill_id>`，项目单篇 Skill 沿用知识文件布局。Paper 包位于 `papers:items/selected/<paper_id>`。
 - 工作台冻结的 Workspace 文件（只导出声明过的文件）：`features:projection_evidence/<workspace_id>/…`。
 - 工作台应用构建产物：`features:projection_applications/<内容哈希>/`。
 

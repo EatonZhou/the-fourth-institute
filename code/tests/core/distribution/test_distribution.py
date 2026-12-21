@@ -30,7 +30,8 @@ def test_selected_repo_and_paper_copy_actual_content(tmp_path):
     item = resource_file_scope('repo_0123456789ab', record)
     assert item['target'] == 'data/projects/demo/codes/repo_0123456789ab'
     target = tmp_path / 'export' / item['target']
-    copy_content(item['source'], target, selected=set())
+    assert not item['anonymize'] and not item['knowledge']
+    copy_content(item['source'], target, selected=set(), anonymize=item['anonymize'], knowledge=item['knowledge'])
     assert (target / 'program.py').read_text() == 'print("ready")\n'
     assert not (target / '.git').exists()
     record['attributes']['canonical_checkout'] = str(tmp_path / 'missing')
@@ -42,7 +43,8 @@ def test_selected_repo_and_paper_copy_actual_content(tmp_path):
     item = resource_file_scope('paper_0123456789ab', {'resource_type': 'paper', 'source': {'path': str(paper)}})
     assert item['target'] == 'data/papers/items/selected/paper_0123456789ab'
     target = tmp_path / 'export' / item['target']
-    copy_content(item['source'], target, selected=set(), knowledge=True)
+    assert item['anonymize'] and item['knowledge']
+    copy_content(item['source'], target, selected=set(), anonymize=item['anonymize'], knowledge=item['knowledge'])
     assert (target / 'paper.pdf').read_bytes() == (paper / 'paper.pdf').read_bytes()
     assert not (target / 'manifest.json').exists()
 

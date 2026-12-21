@@ -47,7 +47,7 @@ Resident inputs and other business operations retain their authorization.
         "执行TFI完整发行运行 " + run["run_id"] + "。本次配置快照已固定在distribution运行记录，后续配置变更不影响它。\n"
         "读取命令：python scripts/generate_tfi_distribution.py show --run-id " + run["run_id"] + "\n"
         "先解析自然语言和未知依赖，再用同一脚本generate命令生成工程；以--resolution传入绑定snapshot_sha256的明确解析。"
-        "没有所属项目的仓库、文章和额外绑定的Workspace，在解析的file_locations（资源ID到“区域:相对路径”）中指定导出位置。"
+        "仓库、文章、知识文件没有所属项目或归属多个项目时，以及额外绑定的Workspace，都在解析的file_locations（资源ID到“区域:相对路径”）中指定导出位置。"
         "不能把任务受理或文字回复当成发布完成。只在隔离工程副本处理，不公开推送、不改源数据。"
         "沿本Family分工由发行成员生成，安装成员监督安装/检查，667总验收；原整项门面不改派。\n"
         "mode=" + run["mode"] + "; supervisor_resident_id=" + run["supervisor_resident_id"]

@@ -4,6 +4,8 @@ All reads use the caller's readonly database snapshot. Index presence alone is
 not authority for a domain object; no index repair or source mutation occurs.
 """
 from pathlib import Path
+from management_common.instance.locations import located_path
+from management_portal.resources.registered_content import registered_location
 from management_common.json_columns import json_value
 
 
@@ -66,10 +68,8 @@ def current_records(source, records):
         else:
             # File-backed resources cease to exist when their registered root
             # disappears; no directory/title guessing or filesystem scan.
-            path = record.get('source', {}).get('path')
-            if kind == 'repo':
-                path = record.get('attributes', {}).get('canonical_checkout') or path
-            if path and not Path(path).exists():
+            stored = registered_location(record)
+            if stored and not Path(located_path(stored)).exists():
                 continue
         result[rid] = record
     return result

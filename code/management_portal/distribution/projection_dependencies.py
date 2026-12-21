@@ -64,7 +64,7 @@ def json_root_files(source, roots):
 
 def declarations(source, projections):
     """Read only manifests owned by the exact published application directory."""
-    from .content import registered_content_path
+    from management_portal.resources.registered_content import registered_content_path
     selected = {p['id']: p['revision'] for p in projections}
     result = []
     for row in source.rows('workbenches', 'versions', predicates={'app_id': set(selected)}):
@@ -108,7 +108,7 @@ def declarations(source, projections):
 
 def resolve_files(source, dependencies):
     """Return minimal copy scopes and bindings; never crawl evidence links."""
-    from .content import registered_content_path
+    from management_portal.resources.registered_content import registered_content_path
     files, mappings, workspaces, repositories = [], [], {}, {}
     generated, resets, stored_checkouts = {}, set(), set()
     seen = {}

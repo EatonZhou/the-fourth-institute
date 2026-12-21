@@ -100,3 +100,93 @@ def test_repo_preview_retains_text_size_limit(tmp_path, preview):
                                    "attributes": {"canonical_checkout": str(tmp_path)}}
     with pytest.raises(ValueError, match="at most 4 MiB"):
         read("repo_0123456789ab/file/large.md")
+
+
+@pytest.mark.parametrize("kind", ["repo", "article", "decision"])
+def test_multiple_projects_require_an_order_independent_explicit_target(tmp_path, kind):
+    identity = f"{kind}_0123456789ab"
+    path = tmp_path
+    if kind == "decision":
+        path = tmp_path / "note.md"
+        path.write_text("note")
+    scopes = []
+    for owners in (["A", "B"], ["B", "A"]):
+        record = {"resource_type": kind, "attributes": {"project_ids": owners}, "source": {"path": str(path)}}
+        with pytest.raises(ValueError, match="multiple owning projects.*file_locations"):
+            resource_file_scope(identity, record)
+        scopes.append(resource_file_scope(identity, record, {identity: "projects:B/selected"}))
+    assert scopes[0] == scopes[1] == {
+        "source": str(path), "target": "data/projects/B/selected",
+        "knowledge": kind != "repo", "anonymize": kind != "repo",
+    }
+
+
+@pytest.mark.parametrize("kind", ["repo", "article", "paper", "skill", "decision"])
+def test_missing_or_redirected_content_cannot_be_selected(tmp_path, kind):
+    source = tmp_path / "source"
+    record = {"resource_type": kind, "source": {"path": str(source)}, "attributes": {"project_ids": ["A"]}}
+    with pytest.raises(ValueError, match="no available"):
+        resource_file_scope("selected", record)
+    target = tmp_path / "other"
+    if kind == "decision":
+        target.write_text("other")
+    else:
+        target.mkdir()
+    source.symlink_to(target)
+    with pytest.raises(ValueError, match="symlink"):
+        resource_file_scope("selected", record)
+
+
+def test_unapproved_type_and_document_tree_cannot_inherit_an_export_policy(tmp_path):
+    doc = tmp_path / "doc.md"
+    doc.write_text("example")
+    for kind, path in (("novel", doc), ("novel", tmp_path), ("decision", tmp_path)):
+        record = {"resource_type": kind, "source": {"path": str(path)}, "attributes": {"project_ids": ["A"]}}
+        with pytest.raises(ValueError, match="No file export policy"):
+            resource_file_scope("selected", record, {"selected": "projects:A/copy"})
+
+
+def test_unresolved_repo_has_no_registry_copy_then_uses_exact_bundle_destination(tmp_path):
+    from management_portal.distribution.selection import resolve
+    from management_portal.distribution.store import digest
+    from tests.support.distribution_lineage_options_test_support import ExportSource
+    from tests.support.distribution_resource_dependencies_test_support import selected
+
+    source = ExportSource()
+    identity = "repo_aaaaaaaaaaaa"
+    original = source.read_index()
+    record = {"resource_type": "repo", "attributes": {
+        "canonical_checkout": str(tmp_path), "project_ids": ["A", "B"],
+    }}
+    source.read_index = lambda: {**original, identity: record}
+    table = ("resource_registry", "repo_records")
+    source.tables[table] = SimpleNamespace(columns={})
+    source.data[table] = [{"document_id": identity, "document_json": {"id": identity}}]
+    snapshot = selected("repo")
+    snapshot["resource_types"][0]["instances"] = [identity]
+    pending = resolve(snapshot, source)
+    assert any(item.get("id") == identity and "file_locations" in item["reason"] for item in pending["unresolved"])
+    assert not pending["tables"].get(table)
+    location = "projects:B/codes/chosen"
+    result = resolve(snapshot, source, resolution={"snapshot_sha256": digest(snapshot),
+                                                   "file_locations": {identity: location}})
+    assert result["tables"][table][0]["document_json"]["canonical_checkout"] == location
+    assert [entry["target"] for entry in result["files"] if entry["source"] == str(tmp_path)] == [
+        "data/projects/B/codes/chosen"]
+
+
+def test_dispatch_explains_explicit_placement_and_binds_the_delivered_text(monkeypatch):
+    import hashlib
+    from management_portal.distribution import service, team
+    from management_portal.society_service.resident import input_scope, protocol
+
+    captured = {}
+    monkeypatch.setattr(team, "release_team", lambda: {"facade": "resident_0123456789ab"})
+    monkeypatch.setattr(input_scope, "register", lambda **fields: captured.update(fields))
+    monkeypatch.setattr(protocol, "deliver_resident_input", lambda request, actor: request["message"])
+    message = service.dispatch_run({"actor": "viewer", "run_id": "demo", "mode": "publish", "snapshot": {},
+                                    "supervisor_resident_id": "resident_123456789abc", "tau_validation": False})
+    prompt = message["content_parts"][0]["text"]
+    assert "多个项目" in prompt and "file_locations" in prompt
+    assert captured["message_id"] == message["message_id"]
+    assert captured["profile"]["input_sha256"] == hashlib.sha256(prompt.encode()).hexdigest()

@@ -9,7 +9,7 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
-from .content import registered_content_path
+from management_portal.resources.registered_content import registered_content_path
 from .database import read_snapshot
 from .sanitize import private_path, scrub
 

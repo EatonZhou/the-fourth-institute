@@ -1,37 +1,65 @@
-"""Registered content locations shared by release preview and export."""
-from pathlib import Path
+"""Bundle placement and transformations for approved resource content."""
+from dataclasses import dataclass
 
-from .layout import physical
+from management_common.knowledge.resource_types import KNOWLEDGE_TYPES
+from management_portal.resources.registered_content import registered_content
+
+from . import layout
 
 
-def _registered(path, *, exists):
-    """A registered location is an area reference or an absolute path of this host."""
-    if not path:
+def explicit_location(identity, locations):
+    """The exporter's chosen area location for a resource, if one was given."""
+    value = (locations or {}).get(identity)
+    return layout.split_reference(value) if value is not None else None
+
+
+@dataclass(frozen=True)
+class ExportPolicy:
+    area: str
+    template: str
+    anonymize: bool
+    knowledge: bool
+
+    def target(self, identity, content, locations):
+        if self.area == "projects":
+            explicit = explicit_location(identity, locations)
+            if explicit:
+                return layout.target(*explicit)
+            if len(content.projects) != 1:
+                reason = "multiple owning projects" if content.projects else "no owning project"
+                raise ValueError(f"{content.kind} has {reason}; give its export location in file_locations")
+            project, = content.projects
+        else:
+            project = None
+        relative = self.template.format(project=project, identity=identity, kind=content.kind, name=content.path.name)
+        return layout.target(self.area, relative)
+
+
+_DOCUMENT = ExportPolicy("projects", "{project}/knowledge_base/{kind}/{name}", anonymize=True, knowledge=True)
+_FILES = {kind: _DOCUMENT for kind in (*KNOWLEDGE_TYPES, "review")}
+_FILES["skill"] = ExportPolicy("projects", "{project}/knowledge_base/{kind}/{name}", anonymize=True, knowledge=False)
+_DIRECTORIES = {
+    "repo": ExportPolicy("projects", "{project}/codes/{identity}", anonymize=False, knowledge=False),
+    "article": ExportPolicy("projects", "{project}/articles/{identity}", anonymize=True, knowledge=True),
+    "paper": ExportPolicy("papers", "items/selected/{identity}", anonymize=True, knowledge=True),
+    "skill": ExportPolicy("skills", "{identity}", anonymize=True, knowledge=False),
+}
+
+
+def resource_file_scope(identity, record, locations=None, *, relocate=None):
+    """Select one validated copy and reuse its destination for stored references."""
+    if record.get("resource_type") in {"lineage", "family", "workbench"}:
         return None
-    resolved = physical(path)
-    return resolved if resolved.is_absolute() and exists(resolved) else None
-
-
-def registered_content_path(record):
-    """Resolve owner metadata without guessing a checkout or following links."""
-    path = record.get("source", {}).get("path")
-    if record.get("resource_type") == "repo":
-        path = record.get("attributes", {}).get("canonical_checkout") or path
-        resolved = _registered(path, exists=Path.is_dir)
-        if resolved is None:
-            raise ValueError("Selected repository has no available canonical checkout")
-        return resolved
-    elif record.get("resource_type") == "article":
-        path = record.get("attributes", {}).get("canonical_root") or path
-        resolved = _registered(path, exists=Path.is_dir)
-        if resolved is None:
-            raise ValueError("Selected article has no available canonical root")
-        return resolved
-    elif record.get("resource_type") == "skill":
-        attributes = record.get("attributes", {})
-        path = attributes.get("content_root") or path
-        resolved = _registered(path, exists=Path.exists)
-        if resolved is None:
-            raise ValueError("Selected Skill has no available registered content root")
-        return resolved
-    return physical(path) if path else None
+    content = registered_content(record)
+    if content is None:
+        if record.get("resource_type") in _FILES:
+            raise ValueError("Selected document has no registered content")
+        return None
+    policy = (_DIRECTORIES if content.is_directory else _FILES).get(content.kind)
+    if policy is None:
+        raise ValueError(f"No file export policy for {content.kind} with this content shape")
+    target = policy.target(identity, content, locations)
+    if relocate:
+        relocate(content.stored, layout.target_reference(target))
+    return {"source": str(content.path), "target": target,
+            "anonymize": policy.anonymize, "knowledge": policy.knowledge}

@@ -70,7 +70,7 @@ def canonical_resources():
 
 def excluded_skill_ids(index, identities):
     """Use registered content roots, not private IDs or name heuristics."""
-    from .content import registered_content_path
+    from management_portal.resources.registered_content import registered_content_path
     canonical = canonical_resources()
     scope = SkillScope()
     return {identity for identity in identities
