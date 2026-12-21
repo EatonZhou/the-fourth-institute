@@ -61,7 +61,7 @@ def test_parameter_names_values_and_role_references():
 
 
 def test_template_policy_resolves_optional_selection_lineage():
-    """默认权限方案中 CreateTemplate 要求“公共内容”的 contributor，从选区创建时另外要求源 Lineage 的 viewer 权限
+    """默认权限方案中 CreateTemplate 要求“公共内容”的写权限，从选区创建时另外要求源 Lineage 的读权限
 
     :design: decision_b820faf42218, decision_b04cac4188bb
     """
@@ -71,14 +71,14 @@ def test_template_policy_resolves_optional_selection_lineage():
 
     scheme = compile_scheme(builtin_documents()["default"])
     # Templates are global objects; they sit on the "公共内容" node like UpdateTemplate.
-    assert [(item.resource, item.slot.a) for item in requests(scheme, "CreateTemplate", {"template": {}})] == [("@public", "@contributor")]
+    assert [(item.resource, item.slot.a) for item in requests(scheme, "CreateTemplate", {"template": {}})] == [("@public", "@write")]
     found = requests(
         scheme,
         "CreateTemplate",
         {"from_selection": {"lineage_id": "lineage_000000000001"}},
     )
     assert [(item.resource, item.slot.a) for item in found] == [
-        ("@public", "@contributor"), ("lineage_000000000001", "@viewer")
+        ("@public", "@write"), ("lineage_000000000001", "@read")
     ]
 
 

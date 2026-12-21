@@ -182,13 +182,13 @@ def test_permission_port_enforces_update_for_direct_service_and_isa(workspace, m
     permissions = enable(monkeypatch)
     permissions.place(Fact("workspace", WID))
     permissions.account("alice")
-    permissions.grant("alice", WID, "@viewer")
+    permissions.grant("alice", WID, "@read")
     token = workspace.store.rows([WID])[WID]["updated_at"]
     payload = {"title": "After", "expected_version": token}
     assert_error(workspace.update(payload), "instruction.forbidden")
     with pytest.raises(PermissionError):
         workspace.service.update(WID, payload, actor="alice")
-    permissions.grant("alice", WID, "@contributor")
+    permissions.grant("alice", WID, "@write")
     assert workspace.update(payload).raise_for_error()["resource"]["title"] == "After"
 
 

@@ -779,6 +779,7 @@
     };
     const update = () => {
       if (reducedTransparency.matches) return clear();
+      if (unregister) return;
       unregister = window.PortalUIPrimitives.registerEnhancer({
         id: "liquid-glass-tracks", selector: glassTracks,
         enhance(track) {

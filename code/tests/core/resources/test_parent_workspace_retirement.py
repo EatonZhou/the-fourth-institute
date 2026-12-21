@@ -60,9 +60,9 @@ def test_child_permission_is_not_removed_or_granted_to_parent_admin(workspace, m
     permissions = enable(monkeypatch)
     permissions.users('alice', 'bob', category='intern')
     permissions.place(Fact('workspace', WID), Fact('workspace', CHILD))
-    permissions.grant('alice', WID, '@admin')
-    permissions.grant('bob', CHILD, '@viewer')
-    permissions.grant('alice', CHILD, '@viewer', effect='deny')
+    permissions.grant('alice', WID, '@full')
+    permissions.grant('bob', CHILD, '@read')
+    permissions.grant('alice', CHILD, '@read', effect='deny')
     address = CHILD + '/file/keep.txt'
     denied_before = workspace.call('ReadResource', {'address': address}, actor='alice')
     assert denied_before.status == 'failed'

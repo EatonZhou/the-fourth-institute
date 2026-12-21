@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.permission_test_support import permissions
+
 from management_portal.features.test_framework import api, run_instructions, run_web_isa, service
 from management_portal.features.test_framework.catalog import CatalogRepository
 from management_portal.hatg import catalog, routing
@@ -15,7 +17,10 @@ from management_portal.web import web_isa
 
 
 @pytest.fixture
-def run_tools(monkeypatch, registered_portal_tools):
+def run_tools(monkeypatch, registered_portal_tools, permissions):
+    permissions.users("viewer", "someone", "admin")
+    permissions.deny("someone", "@portal", "CancelTestRun")
+    permissions.deny("viewer", "@portal", "SetTestAdmission")
     kernel = web_isa.build_kernel()
     kernel.store.install()
     assert run_web_isa.REPLAY_VIEWS.keys() <= kernel.binding.replay_views.keys()
@@ -121,13 +126,10 @@ def test_tau_rotation_replay_checks_current_membership_without_rotating_again(ru
     assert not launches
 
 
-def test_tau_admission_versions_and_admin_revocation(run_tools, monkeypatch):
+def test_tau_admission_versions_and_admin_revocation(run_tools, permissions):
     from management_common.portal.database import portal_database
-    from management_portal.permission_system import administrators
     from management_portal.society_service import application_target_configuration as target
 
-    admins = {"admin"}
-    monkeypatch.setattr(administrators, "is_administrator", lambda actor: actor in admins)
     # Seed the isolation namespace only. Admission changes create no Campaign.
     with portal_database(schema="society").transaction() as con:
         con.execute("INSERT INTO lineages (lineage_id) VALUES ('lineage_123456789abc')")
@@ -146,7 +148,7 @@ def test_tau_admission_versions_and_admin_revocation(run_tools, monkeypatch):
     assert replay["replayed"] and result(replay, "admission") == first
     conflict = error(run_tools("SetTestAdmission", args, actor="admin", key="stale"), "instruction.version_conflict")
     assert conflict["details"]["current_revision"] == 8
-    admins.clear()
+    permissions.deny("admin", "@portal", "SetTestAdmission")
     error(run_tools("SetTestAdmission", args, actor="admin", key="cas"), "instruction.forbidden")
     assert target.get("tau")["revision"] == 8
 

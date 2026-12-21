@@ -19,7 +19,7 @@ from management_portal.hatg.contracts import InstructionContext, InstructionErro
 from management_portal.permission_system.categories import Categories
 from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme
 from management_portal.permission_system.scheme.repository import builtin_documents
-from tests.support.permission_test_support import permissions  # noqa: F401
+from tests.support.permission_test_support import Fact, permissions  # noqa: F401
 
 
 @pytest.fixture
@@ -39,6 +39,7 @@ def test_device_and_host_shells_follow_their_own_permissions(permissions, shells
     from management_portal.web.http_terminal import TerminalHttp
 
     permissions.users("bob")
+    permissions.place(Fact("device", "device_aaaaaaaaaaaa"))
     answered = []
     respond = lambda _request, status, body: answered.append((status, body)) or (status, body)  # noqa: E731
     workbench = AgentWorkbenchHttp()
@@ -52,7 +53,7 @@ def test_device_and_host_shells_follow_their_own_permissions(permissions, shells
     assert device.start(session_request('bob'), None, "bob")[0] == 200
     assert shells == [("device_aaaaaaaaaaaa", "bob")]
     shells.clear()
-    permissions.deny("bob", "device_aaaaaaaaaaaa", "@use_device")
+    permissions.deny("bob", "device_aaaaaaaaaaaa", "@use")
     assert device.start(session_request('bob'), None, "bob")[0] == 403
     assert shells == []
 
@@ -100,19 +101,18 @@ def test_default_scheme_places_users_by_category(permissions):  # noqa: F811
     User 位于 Portal 管理员、一般用户或实习用户节点下，改分类即移动位置；Portal 管理员的表项在分类节点上，
     能执行 CreateTerminal，并作为能修改共享 Lineage 的 User 收到失败通知。
     """
-    from tests.support.permission_test_support import Fact
-
     permissions.users("alice", "bob")
     store = permissions.store
     assert store.paths("P", ["alice"])["alice"] == ["@principals", "@users", "@members", "alice"]
     permissions.administrator("alice")
-    assert store.paths("P", ["alice"])["alice"] == ["@principals", "@users", "@portal_admins", "alice"]
+    assert store.paths("P", ["alice"])["alice"] == ["@principals", "@users", "@operators", "alice"]
     assert permission_system.allows("alice", "CreateTerminal")
     assert not permission_system.allows("bob", "CreateTerminal")
     permission_system.set_user_category("bob", "intern", actor="test-actor")
     assert store.paths("P", ["bob"])["bob"] == ["@principals", "@users", "@interns", "bob"]
     lineage = "lineage_aaaaaaaaaaaa"
     permissions.place(Fact("lineage", lineage))
+    assert not permission_system.allows("bob", "UpdateLineage", {"lineage_id": lineage})
     assert permission_system.users_permitted("UpdateLineage", "lineage_id", lineage) == ["alice"]
 
 
@@ -120,7 +120,7 @@ def test_schemes_name_user_categories_on_p_class_nodes():
     """User 分类只能写在 P 树分类节点上，每类一个"""
     default = builtin_documents()["default"]
     compiled = compile_scheme(default)
-    assert dict(compiled.user_categories) == {"portal_admin": "@portal_admins", "member": "@members", "intern": "@interns"}
+    assert dict(compiled.user_categories) == {"portal_admin": "@operators", "member": "@members", "intern": "@interns"}
 
     def errors(document):
         with pytest.raises(SchemeError) as raised:
@@ -134,7 +134,7 @@ def test_schemes_name_user_categories_on_p_class_nodes():
     nodes[index["@resident"]]["user_category"] = "member"  # an each node
     broken["trees"]["R"]["nodes"][0]["user_category"] = "member"  # not the P tree
     broken["entries"].append({"id": "old_selector", "effect": "permit", "p": {"select": "creator"},
-                              "a": "@viewer", "r": "@shared"})
+                              "a": "@read", "r": "@shared"})
     assert errors(broken) == {
         f"trees.P.nodes[{index['@interns']}].user_category", f"trees.P.nodes[{index['@resident']}].user_category",
         "trees.R.nodes[0].user_category", f"entries[{len(broken['entries']) - 1}].p"}

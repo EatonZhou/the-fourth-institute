@@ -36,7 +36,15 @@ def test_slow_process_creation_does_not_block_other_terminal_reads(monkeypatch, 
     monkeypatch.setattr(terminal,'_spawn_shell',spawn)
     monkeypatch.setattr(terminal,'_spawn_process',spawn)
     expected = 'RunDeviceCommand' if device else 'CreateTerminal'
-    monkeypatch.setattr(permission_system,'allows',lambda actor,op,args: op == expected)
+    # Reading the existing host session rechecks its own actor's permission.
+    def allows(actor, op, args):
+        if actor == 'other-user':
+            return op == 'CreateTerminal'
+        return actor == 'requesting-user' and op == expected and args == (
+            {'resource_id': 'device_123456789abc'} if device else {}
+        )
+
+    monkeypatch.setattr(permission_system, 'allows', allows)
     monkeypatch.setattr(device_identity_backend,'effective_ssh_access',lambda rid:{'via_resource_id':rid,'host':'example.invalid'})
     monkeypatch.setattr(device_identity_backend,'read_device_ssh_password',lambda rid:'')
     with ThreadPoolExecutor(max_workers=2) as executor:

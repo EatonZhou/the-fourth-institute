@@ -26,9 +26,9 @@ def world(monkeypatch):
     permissions.place(Fact('project', 'Cancellation'),
         Fact('lineage', PARENT, {'project': 'Cancellation'}),
         Fact('lineage', FOREIGN, {'project': 'Cancellation'}))
-    permissions.grant('contributor', PARENT, '@contributor')
-    permissions.grant('contributor', FOREIGN, '@contributor')
-    permissions.grant('viewer', PARENT, '@viewer')
+    permissions.grant('contributor', PARENT, '@write')
+    permissions.grant('contributor', FOREIGN, '@write')
+    permissions.grant('viewer', PARENT, '@read')
     yield permissions
     from management_portal import permission_system
     permission_system.forget_implementation()

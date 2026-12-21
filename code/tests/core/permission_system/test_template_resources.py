@@ -1,4 +1,4 @@
-"""Template resources use SocietyService's recipe and the shared viewer permissions.
+"""Template resources use SocietyService's recipe and the public read permissions.
 
 :module: resource.service
 """
@@ -21,8 +21,9 @@ def test_template_resource_reads_and_shared_permissions(lineage, monkeypatch):
     identifier = recipe["template_id"]
     permissions = enable(monkeypatch)
     permissions.users("reader", "refused")
-    permissions.grant("reader", "@shared", "@viewer")
-    permissions.deny("refused", "@shared", "@viewer")
+    permissions.deny("refused", "@public", "@read")
+    # Resource reads delegate to GetTemplate, which checks the public scope.
+    assert not permission_system.allows("refused", "GetTemplate", {"template_id": identifier})
     for instruction, arguments in (("GetTemplate", {"template_id": identifier}),
                                     ("ResolveResource", {"address": identifier}),
                                     ("ReadResource", {"address": identifier})):
@@ -32,4 +33,6 @@ def test_template_resource_reads_and_shared_permissions(lineage, monkeypatch):
             assert json.loads(result["text"])["body"] == recipe["body"]
         if instruction == "ResolveResource":
             assert result["resource"]["title"] == "Resource recipe"
-        assert run(instruction, arguments, actor="refused").status == "failed"
+        denied = run(instruction, arguments, actor="refused")
+        assert denied.status == "failed"
+        assert denied.error["code"] == "instruction.not_found"

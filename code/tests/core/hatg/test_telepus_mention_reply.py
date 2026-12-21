@@ -235,7 +235,7 @@ def test_source_position_reads_only_original(mentions, ordinal):
 
 
 def test_real_kernel_default_chatroom_member_boundary(permissions, monkeypatch):
-    """Default grants shared reads; membership grants posting, explicit denials still win."""
+    """Public rooms allow reads and posts. Explicit cross-room denials still win."""
     from management_portal.web import web_isa; from management_portal.features.chatroom import web_isa as chatroom_web_isa
     from management_portal.permission_system.facts import Fact
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
@@ -244,6 +244,11 @@ def test_real_kernel_default_chatroom_member_boundary(permissions, monkeypatch):
     rooms = {'mention_alice': ROOM, 'mention_bob': 'chatroom_bbbbbbbbbbbb'}
     permissions.place(*(Fact('chatroom', room, creator=user, members=(user,)) for user, room in rooms.items()))
     calls = []
+    for actor, own in rooms.items():
+        for room in rooms.values():
+            if room != own:
+                permissions.deny(actor, room, "@communicate")
+
     def read(actor, room, **kwargs):
         calls.append((actor, room))
         return {'messages': []}
@@ -265,7 +270,7 @@ def test_real_kernel_default_chatroom_member_boundary(permissions, monkeypatch):
                 else:
                     assert result.error['code'] in ('instruction.forbidden', 'instruction.not_found')
     assert len(calls) == 6
-    permissions.deny('mention_bob', ROOM, '@viewer')
+    permissions.deny('mention_bob', ROOM, '@read')
     denied = kernel.execute(InstructionCall.from_payload({'instruction': 'ListChatroomMessages',
         'arguments': {'chatroom_id': ROOM}}), InstructionContext(caller='mention_bob', entry='web', channel='weixin'))
     assert denied.error['code'] in ('instruction.forbidden', 'instruction.not_found')

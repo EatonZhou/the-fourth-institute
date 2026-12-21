@@ -134,7 +134,7 @@ def test_http_body_and_conflict_use_same_save_owner(item, permissions, monkeypat
     assert save(text="both")[0] == 400
     index.project_updated.assert_called_once()
     notify.assert_not_called()
-    permissions.deny(actor, KNOWLEDGE_ID, "@contributor")
+    permissions.deny(actor, KNOWLEDGE_ID, "@write")
     assert save(body="denied")[0] == 403
     assert history.call_count == index.project_updated.call_count == 1
 

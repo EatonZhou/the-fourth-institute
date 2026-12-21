@@ -24,7 +24,7 @@ def test_chat_watchboard_install_and_denial_controls(team, monkeypatch):
     perms.users(actor, category="intern")
     perms.place(Fact("lineage", lineage), Fact("resident", resident, {"lineage": lineage}),
                 Fact("workspace", workspace, {"resident": resident}))
-    perms.grant(actor, lineage, "@admin")
+    perms.grant(actor, lineage, "@write")
 
     def board():
         return watchboard_domain.get_resident_watchboard(resident, actor)
@@ -49,6 +49,7 @@ def test_chat_watchboard_install_and_denial_controls(team, monkeypatch):
 
     plan = board()["watchboard"]["installation"]
     assert len(plan["files"]) == 6
+    assert board()["watchboard_capabilities"]["can_install"]
     graph_denial = perms.deny(actor, lineage, "ApplyLineageChanges:create_wire")
     assert not board()["watchboard_capabilities"]["can_install"]
     assert apply(plan, "install").error["code"] == "instruction.forbidden"

@@ -41,11 +41,11 @@ def legacy(legacy_rows):
 
 @pytest.fixture
 def service(monkeypatch):
-    # Verify exact real actor and shared role at the provider seam. The
+    # Verify exact real actor and object role at the provider seam. The
     # permission owner's tests exercise the concrete current-scheme engine.
     def allowed(actor, requirements):
-        assert requirements in [[("@viewer", "@shared")], [("@admin", "@shared")]]
-        return actor == "administrator" or (actor == "reader" and requirements[0][0] == "@viewer")
+        assert requirements in [[("@read", IDENTIFIER)], [("@full", IDENTIFIER)]]
+        return actor == "administrator" or (actor == "reader" and requirements[0][0] == "@read")
     monkeypatch.setattr(permission_system, "allows_roles", allowed, raising=False)
     result = ResourceService()
     knowledge_tags.install_resolver(result)
@@ -235,26 +235,34 @@ def test_real_permissions_preserve_shared_viewer_admin_and_cas(legacy, monkeypat
     from management_portal.permission_system.facts import fact_from_record
     from management_portal.resources.runtime import create_local_resource_service
     permissions = enable(monkeypatch)
+    from copy import deepcopy
+    from tests.support.permission_test_support import ACTIVE_COPY
+    # Use a narrower public policy to exercise read, write and full separately.
+    rules = deepcopy(permissions.implementation.schemes.get(ACTIVE_COPY)["rules"])
+    next(e for e in rules["entries"] if e.get("id") == "everyone_manages_public")["a"] = "@read"
+    permissions.implementation.manage("UpdatePermissionScheme", {"scheme_id": ACTIVE_COPY, "rules": rules},
+                                      actor="portal", collect_facts=lambda: [])
     permissions.users("reader", "writer", "outsider", "object_admin")
-    permissions.administrator("admin")
+    permissions.users("admin")
+    permissions.grant("admin", "@shared", "@full")
     permissions.place(fact_from_record({"resource_id": IDENTIFIER, "resource_type": "knowledge_tags",
                                         "attributes": {"singleton": True}}, "knowledge_tags"))
-    permissions.grant("writer", "@shared", a="@contributor")
-    permissions.grant("object_admin", IDENTIFIER, a="@admin")
-    permissions.deny("outsider", "@shared", a="@viewer")
+    permissions.grant("writer", IDENTIFIER, a="@write")
+    permissions.grant("object_admin", IDENTIFIER, a="@full")
+    permissions.deny("outsider", IDENTIFIER, a="@read")
     service = create_local_resource_service()
     store = get_registry_store()
     original = store.snapshot(project_registry.COLLECTION)
     with pytest.raises(PermissionError):
         service.read_content(IDENTIFIER, actor="outsider")
-    for actor in ("reader", "writer", "object_admin"):
+    for actor in ("reader", "writer"):
         with pytest.raises(PermissionError):
             service.update(IDENTIFIER, {"content": "[]", "expected_version": project_registry.tags_version(TAGS)}, actor=actor)
     assert store.snapshot(project_registry.COLLECTION) == original
     data, _, resolved = service.read_content(IDENTIFIER, actor="reader")
     assert json.loads(data) == TAGS
     version = resolved["record"]["version"]
-    record = service.update(IDENTIFIER, {"content": "[]", "expected_version": version}, actor="admin")
+    record = service.update(IDENTIFIER, {"content": "[]", "expected_version": version}, actor="object_admin")
     assert record["version"] == project_registry.tags_version([])
     with pytest.raises(ResourceVersionConflict):
         service.update(IDENTIFIER, {"content": json.dumps(TAGS), "expected_version": version}, actor="admin")

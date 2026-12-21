@@ -39,7 +39,7 @@ def request_perm(grants, resources=RESOURCES, **changes):
         bound_input_message_id=MESSAGE,
         execution_id="execution_current",
         source_resident_id=RESIDENT,
-        credentials=[{"a": "@contributor", "resource_id": r} for r in resources],
+        credentials=[{"a": "@write", "resource_id": r} for r in resources],
         source_digest="original-source-digest",
     )
     args.update(changes)
@@ -51,32 +51,36 @@ def test_receipt_reports_only_effective_denials_and_rechecks_on_replay(grants):
     deny = grants.deny(RESIDENT, RESOURCES[0], "@actions")
     first = request_perm(grants)
     assert first["blocked_by_deny"] == [
-        {"a": "@contributor", "resource_id": RESOURCES[0], "deny_entry_id": deny.entry_id}
+        {"a": "@write", "resource_id": RESOURCES[0], "deny_entry_id": deny.entry_id}
     ]
-    assert grants.holds(RESIDENT, "@contributor", RESOURCES[1])
+    assert not grants.holds(RESIDENT, "@write", RESOURCES[0])
+    assert grants.holds(RESIDENT, "@write", RESOURCES[1])
     with grants.store.transaction() as connection:
         grants.store.delete(connection, where="entry_id=%s", parameters=(deny.entry_id,))
     again = request_perm(grants)
     assert again["replayed"] and "blocked_by_deny" not in again
+    assert grants.holds(RESIDENT, "@write", RESOURCES[0])
 
 
 def test_lineage_member_uses_the_same_belongs_permission_for_delegation(grants):
     lineage = "lineage_abcdef123456"
-    grants.place(Fact("lineage", lineage), Fact("resident", SENDER_RESIDENT, {"lineage": lineage}))
-    assert grants.holds(SENDER_RESIDENT, "@admin", lineage)
-    assert not grants.holds(RESIDENT, "@contributor", lineage)
+    grants.place(Fact("lineage", lineage, {"project": "AuthorizationFixture"}),
+                 Fact("resident", SENDER_RESIDENT, {"lineage": lineage}))
+    assert grants.holds(SENDER_RESIDENT, "@full", lineage)
+    assert not grants.holds(RESIDENT, "@write", lineage)
     request_perm(grants, [lineage], issuer=SENDER_RESIDENT)
-    assert grants.holds(RESIDENT, "@contributor", lineage)
+    assert grants.holds(RESIDENT, "@write", lineage)
+    assert not grants.holds(RESIDENT, "@full", lineage)
     grants.deny(SENDER_RESIDENT, lineage, "@actions")
-    assert not grants.holds(SENDER_RESIDENT, "@admin", lineage)
+    assert not grants.holds(SENDER_RESIDENT, "@full", lineage)
     with pytest.raises(PermissionError):
         request_perm(grants, [lineage], issuer=SENDER_RESIDENT, message_id="msg_changed", bound_input_message_id="msg_changed")
 
 
 def test_requested_grants_are_immediate_and_replay_does_not_renew(grants):
-    assert not grants.holds(RESIDENT, "@contributor", RESOURCES[0])
+    assert not grants.holds(RESIDENT, "@write", RESOURCES[0])
     first = request_perm(grants, RESOURCES[:1])
-    assert grants.holds(RESIDENT, "@contributor", RESOURCES[0])
+    assert grants.holds(RESIDENT, "@write", RESOURCES[0])
     again = request_perm(grants, RESOURCES[:1])
     assert again == {**first, "replayed": True}
     expanded = request_perm(grants)
@@ -96,13 +100,13 @@ def test_ama_sender_is_checked_as_owner(grants, monkeypatch):
     grants.deny(SENDER_RESIDENT, RESOURCES[0], "@actions")
     result = request_perm(grants, RESOURCES[:1], issuer=SENDER_RESIDENT)
     assert result["credentials"][0]["issued_by"] == SENDER_RESIDENT
-    assert grants.holds(RESIDENT, "@contributor", RESOURCES[0])
+    assert grants.holds(RESIDENT, "@write", RESOURCES[0])
 
 
 def test_resident_sender_issues_and_records_resident_issuer(grants):
-    assert not grants.holds(RESIDENT, "@contributor", RESOURCES[0])
+    assert not grants.holds(RESIDENT, "@write", RESOURCES[0])
     result = request_perm(grants, RESOURCES[:1], issuer=SENDER_RESIDENT)
-    assert grants.holds(RESIDENT, "@contributor", RESOURCES[0])
+    assert grants.holds(RESIDENT, "@write", RESOURCES[0])
     assert result["credentials"][0]["issued_by"] == SENDER_RESIDENT
     with grants.store.read() as connection:
         receipts = grants.store.user_authorizations(connection, RESIDENT, MESSAGE)
@@ -165,8 +169,8 @@ def test_source_changes_and_scheme_changes_refuse_replay(grants):
 
 
 def test_unheld_right_rolls_back_entire_credential_batch_and_receipt(grants):
-    grants.deny("lender", RESOURCES[1], "@contributor")
-    with pytest.raises(temporary.LoanRefused, match=f"lender.*{RESOURCES[1]}.*@contributor"):
+    grants.deny("lender", RESOURCES[1], "@write")
+    with pytest.raises(temporary.LoanRefused, match=f"lender.*{RESOURCES[1]}.*@write"):
         request_perm(grants)
     with grants.store.read() as connection:
         assert grants.store.user_authorizations(connection, RESIDENT, MESSAGE) == []
@@ -175,8 +179,8 @@ def test_unheld_right_rolls_back_entire_credential_batch_and_receipt(grants):
 
 @pytest.mark.parametrize("requests", [
     [],
-    [{"a": "@viewer", "resource_id": RESOURCES[0], "issuer": "forged"}],
-    [{"a": "@viewer", "resource_id": RESOURCES[0]}] * 2,
+    [{"a": "@read", "resource_id": RESOURCES[0], "issuer": "forged"}],
+    [{"a": "@read", "resource_id": RESOURCES[0]}] * 2,
 ])
 def test_invalid_batches_never_issue(grants, requests):
     with pytest.raises(ValueError):
@@ -190,7 +194,7 @@ def test_explicit_duration_survives_task_but_cannot_be_changed_by_replay(grants)
     assert all("message_id" not in c and c["expires_at"] - c["issued_at"] == 120 for c in result["credentials"])
     with grants.store.transaction() as connection:
         permission_system.end_task_credentials(connection, RESIDENT, MESSAGE)
-    assert all(grants.holds(RESIDENT, "@contributor", r) for r in RESOURCES)
+    assert all(grants.holds(RESIDENT, "@write", r) for r in RESOURCES)
     with pytest.raises(temporary.LoanRefused):
         request_perm(grants, expires_in_seconds=240)
 
@@ -234,7 +238,7 @@ def test_consumed_source_is_bound_to_primary_task_and_cannot_cross_tasks(grants)
         request_perm(grants, bound_input_message_id="msg_next", execution_id="execution_next")
     with grants.store.transaction() as connection:
         permission_system.end_task_credentials(connection, RESIDENT, "msg_primary")
-    assert all(not grants.holds(RESIDENT, "@contributor", r) for r in RESOURCES)
+    assert all(not grants.holds(RESIDENT, "@write", r) for r in RESOURCES)
 
 
 def test_disabled_user_cannot_issue(grants):
@@ -250,13 +254,13 @@ def test_question_card_approval_shares_receipt_and_prevents_resurrection_via_req
 
     _scheme, engine, _instance = permission_system.active().current()
     staged = temp.issue_prepared(
-        engine, _scheme, issuer="lender", recipient=RESIDENT, a="@contributor", resource=RESOURCES[0],
+        engine, _scheme, issuer="lender", recipient=RESIDENT, a="@write", resource=RESOURCES[0],
         message_id=MESSAGE, input_prepared=lambda r, m, i, connection: (r, m, i) == (RESIDENT, MESSAGE, "lender"),
     )
     with grants.store.transaction() as connection:
         activated = permission_system.activate_approved_task_credentials(
             connection, issuer="lender", resident_id=RESIDENT, message_id=MESSAGE,
-            credentials=[{"a": "@contributor", "resource_id": RESOURCES[0]}],
+            credentials=[{"a": "@write", "resource_id": RESOURCES[0]}],
             source_resident_id=RESIDENT, source_digest="original-source-digest",
         )
     assert activated == 1

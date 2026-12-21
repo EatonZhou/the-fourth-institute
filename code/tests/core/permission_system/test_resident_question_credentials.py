@@ -21,7 +21,7 @@ from tests.support.isa_test_support import run
 from tests.support.prepared_family_approval_test_support import approval, delivery_resident, future_creation_store  # noqa: F401
 
 RESIDENT = "resident_aaaaaaaaaaaa"
-LEND = {"a": "@contributor", "resource_id": "workbench_0123456789ab"}
+LEND = {"a": "@write", "resource_id": "workbench_0123456789ab"}
 
 
 
@@ -43,8 +43,8 @@ def test_permission_request_has_fixed_options_and_exact_permissions():
 
 
 @pytest.mark.parametrize("credentials", [
-    [], [{"a": "@contributor"}], [{"a": "@contributor", "resource_id": ""}],
-    [{"a": "@contributor", "resource_id": "workbench x"}], [{**LEND, "expires_in_seconds": 60}], "@contributor",
+    [], [{"a": "@write"}], [{"a": "@write", "resource_id": ""}],
+    [{"a": "@write", "resource_id": "workbench x"}], [{**LEND, "expires_in_seconds": 60}], "@write",
     [LEND] * 21,
 ])
 def test_malformed_permission_request_stays_text(credentials):
@@ -91,7 +91,7 @@ def test_answer_lends_exactly_what_it_approves(approval):
     assert run("CreateTemporaryCredential", grant, actor=user).raise_for_error()["state"] == "pending"
     for invalid, error in [
         ([], LoanRefused),
-        ([scope, {**scope, "a": "@viewer"}], LoanRefused),
+        ([scope, {**scope, "a": "@read"}], LoanRefused),
         ([scope, scope], ValueError),
     ]:
         with pytest.raises(error), permissions.store.transaction() as connection:

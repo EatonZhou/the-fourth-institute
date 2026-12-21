@@ -337,6 +337,8 @@ def test_knowledge_mutations_sync_canonical_project_and_creator_permissions(
     permissions.place(Fact("project", other_project))
     permissions.place(Fact("lineage", "lineage_bbbbbbbbbbbb", {"project": other_project}))
     permissions.place(Fact("resident", actor, {"lineage": "lineage_bbbbbbbbbbbb"}))
+    permissions.grant(member, "AI员工", "@full")
+    permissions.grant(actor, "AI员工", "@read")
     store = permissions.store
 
     def placed(resource_id):
@@ -356,8 +358,8 @@ def test_knowledge_mutations_sync_canonical_project_and_creator_permissions(
     assert created["project_ids"] == ["AI员工"]
     path = Path(created["path"])
     assert placed(resource_id) == ["AI员工", resource_id]
-    assert permissions.holds(member, "@admin", resource_id)
-    assert permissions.holds(actor, "@viewer", resource_id) and not permissions.holds(actor, "@contributor", resource_id)
+    assert permissions.holds(member, "@full", resource_id)
+    assert permissions.holds(actor, "@read", resource_id) and not permissions.holds(actor, "@write", resource_id)
 
     # The resolved root record is authoritative for subsequent mutations.
     record = {"kb_id": resource_id, "type": resource_type, "project": "AI员工",
@@ -372,7 +374,7 @@ def test_knowledge_mutations_sync_canonical_project_and_creator_permissions(
     assert updated["project_ids"] == created["project_ids"]
     assert knowledge_source._yaml_front_matter(path.read_text(encoding="utf-8"))["version"]["number"] == 2
     assert placed(resource_id) == ["AI员工", resource_id]
-    assert permissions.holds(member, "@admin", resource_id)
+    assert permissions.holds(member, "@full", resource_id)
 
     deleted = service.unregister(resource_id, actor=actor)
     index.project_unregistered.assert_called_once_with(resource_type, resource_id)
@@ -383,8 +385,8 @@ def test_knowledge_mutations_sync_canonical_project_and_creator_permissions(
     run_directory_tasks(get_directory_cleanup_store())
     assert not path.exists()
     assert placed(resource_id) is None
-    # Only the everyone-viewer on 共享 is left; the Project's admin left with the element.
-    assert permissions.holds(member, "@viewer", resource_id) and not permissions.holds(member, "@contributor", resource_id)
+    # After removal the project grant no longer supplies write access.
+    assert permissions.holds(member, "@read", resource_id) and not permissions.holds(member, "@write", resource_id)
     index.project_updated.assert_called_once_with(resource_type, updated)
 
 

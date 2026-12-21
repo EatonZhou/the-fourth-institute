@@ -1,4 +1,4 @@
-"""The registrant of a Workspace holds its @admin (default scheme relation rule "Workspace 登记人").
+"""The registrant of a Workspace holds its @full (default scheme relation rule "Workspace 登记人").
 
 :module: security.identity-access
 :design: decision_600ae27b0538
@@ -65,7 +65,7 @@ def test_personal_ama_registrant_is_judged_as_its_owner(monkeypatch):
 
 
 def test_registrant_gets_admin_on_the_workspace_and_portal_workspaces_give_none():
-    """默认方案给 Workspace 登记人该 Workspace 的 @admin；没有登记人（Portal 创建）时不产生权限"""
+    """默认方案给 Workspace 登记人该 Workspace 的 @full；没有登记人（Portal 创建）时不产生权限"""
     from management_portal.permission_system.scheme.compiler import compile_scheme, declared_decisions
     from management_portal.permission_system.scheme.repository import builtin_documents, installed
 
@@ -75,14 +75,14 @@ def test_registrant_gets_admin_on_the_workspace_and_portal_workspaces_give_none(
                                    "attributes": {"created_by": "resident_0123456789ab", "created_for": "alice"}},
                                   "workspace")
     rows = instance.derive(registered)
-    assert ("permit", "resident_0123456789ab", "@admin", "workspace_0123456789ab") in rows
-    assert ("permit", "alice", "@admin", "workspace_0123456789ab") in rows
+    assert ("permit", "resident_0123456789ab", "@full", "workspace_0123456789ab") in rows
+    assert ("permit", "alice", "@full", "workspace_0123456789ab") in rows
     portal = fact_from_record({"resource_id": "workspace_ba9876543210", "status": "active", "attributes": {}}, "workspace")
-    assert not [row for row in instance.derive(portal) if row[2] == "@admin"]
+    assert not instance.derive(portal)
 
 
 def test_a_registration_enters_the_permission_instance_with_its_registrant(tmp_path, service, monkeypatch):
-    """登记即把 Workspace 和登记人的 @admin 同步进权限实例；Portal 自己的登记不同步"""
+    """登记即把 Workspace 和登记人的 @full 同步进权限实例；Portal 自己的登记不同步"""
     from management_portal import permission_system
 
     synced = []
