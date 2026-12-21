@@ -200,4 +200,9 @@ def migrate(connection, *, society_schema):
             updated = {**original, "body": body}
             connection.execute("UPDATE builtin_template_sources SET declaration=%s,content_hash=%s WHERE template_id=%s",
                                (Jsonb(updated), content_hash(updated), identity))
+    if report["templates"] and connection.execute(
+        "SELECT to_regclass(current_schema() || '.template_versions') AS t"
+    ).fetchone()["t"]:
+        from management_portal.society_service.templates.versions import backfill
+        backfill(connection)
     return report

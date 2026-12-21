@@ -624,6 +624,24 @@ class _ExportScope:
     def _collect_templates_and_permissions(self):
         template_ids = {item["id"] for item in self.selection.get("society_templates", {}).get("selected", [])}
         self.rows[("templates", "templates")] = self.source.rows("templates", "templates", predicates={"template_id": template_ids})
+        # Export the exact selected revisions and their transitive pins. A referenced
+        # role need not have a current head; never include unrelated private revisions.
+        if ("templates", "template_versions") in self.source.tables:
+            pending = {(r["template_id"],r["version"]) for r in self.rows[("templates","templates")]}
+            seen = set()
+            snapshots, edges = [], []
+            while pending:
+                seen.update(pending)
+                ids = {key for key,_ in pending}
+                snapshots.extend(row for row in self.source.rows("templates", "template_versions",
+                    predicates={"template_id":ids}) if (row["template_id"],row["version"]) in pending)
+                batch = [row for row in self.source.rows("templates","template_dependencies",
+                    predicates={"template_id":ids}) if (row["template_id"],row["template_version"]) in pending]
+                edges.extend(batch)
+                pending = {(r["dependency_id"],r["dependency_version"]) for r in batch
+                           if r["dependency_version"] is not None} - seen
+            self.rows[("templates","template_versions")] = snapshots
+            self.rows[("templates","template_dependencies")] = edges
         # Deleted/retired builtins retain the published restore source too.
         self.rows[("templates", "builtin_template_sources")] = self.source.rows("templates", "builtin_template_sources")
         self.ids.update(template_ids)

@@ -426,6 +426,7 @@ class StructureKind:
         if "organization" in ctx.template["body"]:
             return standalone(ctx,dry_run=False)
         from ..graph import block_domain as function_block_domain
+        from ..graph.template_instances import capture
         from . import structure_layout
 
         body = ctx.template["body"]
@@ -480,6 +481,9 @@ class StructureKind:
                     *(item["id"] for item in components),
                     *(item["id"] for item in wires),
                 ]
+                bindings = [(key, node["id"], "resident") for key,node in roles.items()]
+                bindings.extend((keys[item["id"]], item["id"], kind)
+                                for items,kind in ((components,"component"),(wires,"wire")) for item in items)
                 if body["function_block"] and (ids or body.get("duty", {}).get("memory")):
                     block = function_block_domain.functionalize(
                         ctx.lineage_id,
@@ -492,12 +496,14 @@ class StructureKind:
                         x=ctx.target.get("x"),
                         y=ctx.target.get("y"),
                         duty=_duty(ctx, target, roles),
+                        record_application=capture(ctx.template, ctx.parameters, ctx.actor, elements=bindings),
                         placement_request=placement_request,
                     )
                     outcome["function_block_ids"].append(block["id"])
                 else:
                     lineage_graph_edits().commit_lineage_edit(
-                        ctx.lineage_id, ctx.actor, edit, reason="施加结构模板", placement_request=placement_request
+                        ctx.lineage_id, ctx.actor, edit, reason="施加结构模板", placement_request=placement_request,
+                        record_application=capture(ctx.template, ctx.parameters, ctx.actor, elements=bindings, ungrouped=True)
                     )
                 outcome["created"]["resident_ids"].extend(created)
                 outcome["created"]["component_ids"].extend(
@@ -757,8 +763,10 @@ def standalone(ctx, *, dry_run):
         return block['id']
 
     from ..lineage.member_staging import MemberStaging
+    from ..graph.template_instances import capture
     with MemberStaging(ctx.actor, preview=dry_run) as members:
         _,bid=lineage_graph_edits.commit_lineage_edit(ctx.lineage_id,ctx.actor,edit,
-            reason='施加组织相对职责',dry_run=dry_run,members=members)
+            reason='施加组织相对职责',dry_run=dry_run,members=members,
+            record_application=capture(ctx.template, ctx.parameters, ctx.actor))
     return result('预览施加职责' if dry_run else '已施加职责',function_block_ids=[] if dry_run else [bid],
                   preview=[{'title':source['title'],'summary':task}] if dry_run else [])

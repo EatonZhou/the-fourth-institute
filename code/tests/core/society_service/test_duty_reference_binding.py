@@ -133,5 +133,54 @@ def test_organization_overrides_and_confirmed_dependency_removal(lineage,charter
     assert ids=={templates['family']['template_id'],source['template_id']}
     assert run('DeleteTemplate',{'template_id':identity}).error
     ok('DeleteTemplate',{'template_id':identity,'confirmed_reference_ids':sorted(ids)})
-    assert identity in str(run('GetTemplateApplyPreview',{'lineage_id':lineage,
-        'template_id':source['template_id'],'target':selection}).error)
+    # Deleting the editable head cannot invalidate a saved Family revision.
+    ok('GetTemplateApplyPreview',{'lineage_id':lineage,
+        'template_id':source['template_id'],'target':selection})
+
+
+def test_pinned_family_across_edits_publication_deletion_and_install(lineage, charters):
+    recipes = catalog()
+    role = ok("CreateTemplate", {"template":payload(recipes["family_role_router"])})["template"]
+    rid = role["template_id"]
+    spec = payload(recipes["family"])
+    spec["body"]["role_templates"]["router"] = rid
+    family = ok("CreateTemplate", {"template":spec})["template"]
+    fid = family["template_id"]
+    item = ok("PublishTemplate", {"template_id":fid})["item"]
+    assert item["dependency_versions"]["router"] == 1
+    edit = deepcopy(role["body"])
+    edit["duties"][0]["title"] = "new title"
+    ok("UpdateTemplate", {"template_id":rid, "body":edit}, version=1)
+    assert run("UpdateTemplate", {"template_id":rid, "title":"stale"}, version=1).error["code"] == "instruction.version_conflict"
+    assert ok("GetTemplate", {"template_id":rid, "version":1})["template"]["body"] == role["body"]
+    assert ok("GetTemplate", {"template_id":fid})["template"]["dependency_versions"]["router"] == 1
+    updated = ok("UpdateTemplate", {"template_id":fid, "refresh_dependencies":True})["template"]
+    assert updated["dependency_versions"]["router"] == 2
+    assert item["content_hash"] == updated["saved_versions"][1]["content_hash"]
+    assert item["content_hash"] != updated["saved_versions"][0]["content_hash"]
+    assert [x["version"] for x in updated["saved_versions"]] == [2, 1]
+    assert ok("GetTemplate", {"template_id":fid, "version":1})["template"]["dependency_versions"]["router"] == 1
+    ok("DeleteTemplate", {"template_id":rid, "confirmed_reference_ids":[fid]})
+    installed = ok("InstallStoreTemplate", {"store_id":item["store_id"]})["template"]
+    assert not installed["store_status"]["locally_modified"]
+    assert installed["dependency_versions"]["router"] == 1
+    latest = ok("PublishTemplate", {"template_id":fid})["item"]
+    assert latest["dependency_versions"]["router"] == 2
+    old = ok("GetTemplateStoreItem", {"store_id":item["store_id"], "version":1})["item"]
+    assert old["dependency_versions"]["router"] == 1
+    target = {"kind":"resident", "resident_ids":[resident(lineage, "worker")]}
+    args = {"template_id":installed["template_id"],"lineage_id":lineage,"target":target}
+    ok("GetTemplateApplyPreview", args)
+    ok("GetTemplateApplyPreview", {**args,"template_id":fid,"template_version":1})
+    applied = ok("ApplyTemplate", args)
+    from management_portal.society_service.state_store import get_lineage_data_store
+    with get_lineage_data_store().database.read() as c:
+        rows = c.execute("SELECT * FROM template_instances WHERE template_id=%s",
+                         (installed["template_id"],)).fetchall()
+        instance, = rows
+        assert instance["root_function_block_id"] == applied["function_block_id"]
+        assert instance["template_version"] == 1
+        assert c.execute("SELECT count(*) AS n FROM template_instance_elements WHERE instance_id=%s",
+                         (instance["instance_id"],)).fetchone()["n"] > 3
+        assert c.execute("SELECT role_json->'source'->>'version' AS v FROM function_blocks "
+                         "WHERE template_id=%s AND role_json IS NOT NULL",(rid,)).fetchone()["v"] == "1"

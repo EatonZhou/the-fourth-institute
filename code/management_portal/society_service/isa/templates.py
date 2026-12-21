@@ -42,7 +42,8 @@ def update(inv, *, operation):
             operation,
             inv.argument("template_id"),
             changes,
-            inv.caller,
+            inv.caller, base_version=inv.expected_version_for(inv.argument("template_id")),
+            refresh_dependencies=inv.argument("refresh_dependencies") or False,
         )
     }
 
@@ -55,6 +56,7 @@ def apply(inv, *, operation):
         inv.argument("target"),
         inv.caller,
         parameters=inv.argument("parameters"),
+        template_version=inv.argument("template_version"),
         title=inv.argument("title") or "",
         resident_settings=inv.argument("resident_settings"),
     )
@@ -67,7 +69,7 @@ HANDLERS = {
     "ConfirmTemplateScript": lambda inv: effect_script_authoring.review(inv, decision="confirm", template=True),
     "CancelTemplateScriptDraft": lambda inv: effect_script_authoring.review(inv, decision="cancel", template=True),
     "ListTemplateStore": lambda inv: {"items": _call(marketplace.listing, inv.caller, search=inv.argument("search") or "", group=inv.argument("group"))},
-    "GetTemplateStoreItem": lambda inv: {"item": _call(marketplace.get_item, inv.argument("store_id"), inv.caller)},
+    "GetTemplateStoreItem": lambda inv: {"item": _call(marketplace.get_item, inv.argument("store_id"), inv.caller, inv.argument("version"))},
     "PublishTemplate": lambda inv: _call(marketplace.publish, inv.argument("template_id"), inv.caller, inv.argument("release_note") or ""),
     "InstallStoreTemplate": lambda inv: _call(marketplace.install, inv.argument("store_id"), inv.caller),
     "UpdateInstalledTemplate": lambda inv: _call(marketplace.update_installed, inv.argument("store_id"), inv.caller, target_template_id=inv.argument("target_template_id")),
@@ -78,7 +80,7 @@ HANDLERS = {
         "kinds": kinds.available(),
     },
     "GetTemplate": lambda inv: {
-        "template": _call(templates.get, inv.argument("template_id"))
+        "template": _call(templates.get, inv.argument("template_id"), inv.argument("version"))
     },
     "CreateTemplate": lambda inv: create(inv, operation=templates.create),
     "GetTemplateCreatePreview": lambda inv: create(inv, operation=templates.create_preview),

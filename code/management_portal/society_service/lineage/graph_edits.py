@@ -135,6 +135,7 @@ def commit_lineage_edit(
     members=None,
     initial_completions: dict[str, dict] | None = None,
     observe_candidate: Callable[[dict[str, Any]], None] | None = None,
+    record_application=None,
 ) -> tuple[dict[str, Any], Any]:
     """Apply ``edit(body)`` to a copy of the definition and commit it once.
 
@@ -204,10 +205,13 @@ def commit_lineage_edit(
             invariant_locks.resident_deletion_locks(deleted, operation="lineage.edit"),
         ):
             store = lineage_aggregate.lineage_catalog_store().state_store
-            if members is not None and members.publishers:
+            if record_application or (members is not None and members.publishers):
                 def publish(connection):
-                    members.publish(connection)
+                    if members is not None and members.publishers:
+                        members.publish(connection)
                     commit()
+                    if record_application:
+                        record_application(connection, lineage, outcome)
                 store.database.write(publish)
             else:
                 store.transaction(commit)

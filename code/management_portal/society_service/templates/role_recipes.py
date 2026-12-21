@@ -26,7 +26,7 @@ def definition(key):
 
 
 
-def resolve(refs, orders=None, lookup=None):
+def resolve(refs, orders=None, lookup=None, *, versions=None):
     if set(refs) - set(KEYS):
         raise TemplateError('Family 仅接受 Router 和 Steward 角色引用')
     orders = orders or {}
@@ -35,7 +35,11 @@ def resolve(refs, orders=None, lookup=None):
     resolved = {}
     for key, identity in refs.items():
         try:
-            item = (lookup or get_persisted)(identity)
+            if versions is not None and key in versions:
+                from .persistence import get_dependency
+                item = get_dependency(identity, versions[key])
+            else:
+                item = (lookup or get_persisted)(identity)
         except KeyError as error:
             raise TemplateError('引用的角色模板不存在：'+identity) from error
         if item['kind'] != 'role' or item['body']['role_key'] != key:

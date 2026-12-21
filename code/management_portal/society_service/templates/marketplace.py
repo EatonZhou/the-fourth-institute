@@ -7,7 +7,7 @@ import secrets
 from management_common.database.time import decode_times
 
 from ..graph.script_candidate import require_publishable
-from . import kinds, store
+from . import kinds, store, versions
 from .persistence import STORE_FIELDS as FIELDS, STORE_TIMES as TIMES, store_items as items, write_store_items as _write
 from .registry import TemplateError, now
 
@@ -64,7 +64,7 @@ def annotate(templates, records=None):
                       "latest_release_note": source["release_note"] if source else "",
                       "store_active": bool(source and source["active"]),
                       "has_update": bool(source and source["active"] and source["version"] > template["installed_store_version"]),
-                      "locally_modified": store.content_hash(template) != template["installed_store_hash"]}
+                      "locally_modified": versions.recipe_hash(template, template.get("dependency_versions")) != template["installed_store_hash"]}
         result.append({**template, "store_status": status,
                        "published_store": {key: published[key] for key in ("store_id", "version", "active", "published_at")} if published else None})
     return result
@@ -79,8 +79,8 @@ def describe(template, *, editor_graph=True):
             "application_parameters": kinds.application_parameters(template)}
 
 
-def get_template(template_id):
-    annotated=annotate([store.get(template_id)])[0]
+def get_template(template_id, version=None):
+    annotated=annotate([store.get_persisted(template_id, version)])[0]
     try:
         value=describe(annotated)
     except TemplateError as error:
@@ -88,7 +88,11 @@ def get_template(template_id):
             raise
         value=describe(annotated,editor_graph=False)
         value['editor']['graph_error']=str(error)
-    return {**value, 'referenced_by':store.references(annotated['template_id'])}
+    with store.database().read() as connection:
+        history = [dict(r) for r in connection.execute(
+            "SELECT version,content_hash,origin FROM template_versions WHERE template_id=%s AND version<=%s "
+            "ORDER BY version DESC", (annotated['template_id'], annotated["version"]))]
+    return {**value, 'referenced_by':store.references(annotated['template_id']), 'saved_versions':history}
 
 
 def _installation_order(row):
@@ -97,7 +101,7 @@ def _installation_order(row):
 
 def _store_inventory(connection, actor, records):
     templates = sorted(
-        store.read_rows(connection, "templates"),
+        store.current_recipes(connection, actor),
         key=lambda row: (row["category"], row["title"], row["template_id"]),
     )
     annotated = annotate(templates, records)
@@ -142,56 +146,73 @@ def listing(actor, *, search="", group=None):
     return sorted(result, key=lambda item: (item["title"], item["store_id"]))
 
 
-def get_item(store_id, actor):
+def get_item(store_id, actor, version=None):
     with store.database().read() as connection:
         row = connection.execute(
-            "SELECT * FROM template_store_items WHERE store_id=%s AND active", (store_id,)
+            "SELECT t.*, v.snapshot->'dependency_versions' AS dependency_versions FROM template_store_items t "
+            "JOIN template_store_versions v USING(store_id,version) WHERE store_id=%s AND active", (store_id,)
         ).fetchone()
         if row is None:
             raise KeyError(store_id)
         item = decode_times(row, TIMES)
+        if version is not None:
+            saved = connection.execute("SELECT snapshot FROM template_store_versions WHERE store_id=%s AND version=%s",
+                                       (store_id,version)).fetchone()
+            if not saved:
+                raise KeyError(f'{store_id} v{version}')
+            item = {**saved["snapshot"], "versions":item["versions"], "active":True}
         own, installed = _store_inventory(connection, actor, [item])
     return _describe_item(item, actor, own, installed)
 
 
 def publish(template_id, actor, release_note=""):
     with store.database().transaction("templates") as connection:
-        catalogue = {row["template_id"]:row for row in store.read_rows(connection,"templates")}
-        template = catalogue.get(template_id)
+        template = connection.execute("SELECT * FROM templates WHERE template_id=%s",(template_id,)).fetchone()
         if template is None:
             raise KeyError(template_id)
+        from .persistence import with_pins
+        template = with_pins(connection, template)
         if template.get("builtin_key"):
             raise TemplateError("内置模板不能发布到商店")
         require_publishable(template)
+        bound = template.get("dependency_versions", {})
+        for key, identity in versions.references(template).items():
+            require_publishable(versions.snapshot(connection, identity, bound[key]))
         creator = str(template.get("created_by") or "")
-        rows = {row["source_template_id"]: row for row in items(connection)}
-        previous = rows.get(template_id)
+        previous = connection.execute("SELECT * FROM template_store_items WHERE source_template_id=%s",
+                                      (template_id,)).fetchone()
         version = previous["version"] + 1 if previous else 1
         item = {key: deepcopy(template[key]) for key in store.CONTENT}
-        stamp, digest = now(), store.content_hash(item)
+        stamp, digest = now(), versions.recipe_hash(item, bound)
         item.update(store_id=previous["store_id"] if previous else "store-" + secrets.token_hex(6),
                     source_template_id=template_id, publisher=previous["publisher"] if previous else creator,
                     version=version, release_note=release_note,
                     content_hash=digest, active=True, published_at=stamp, updated_at=stamp, unpublished_at=None,
                     versions=[*(previous["versions"] if previous else []),
                               {"version": version, "release_note": release_note, "content_hash": digest, "published_at": stamp}])
-        rows[template_id] = item
-        _write(connection, rows.values())
-        records = list(rows.values())
+        item["dependency_versions"] = bound
+        _write(connection, [item])
+        versions.record_release(connection, {**item, "source_version":template["version"]})
+        records = [item]
         own, installed = _store_inventory(connection, actor, records)
     return {"item": _describe_item(item, actor, own, installed),
             "template": describe(annotate([template], records)[0])}
 
 
 @contextmanager
-def _installation(store_id):
+def _installation(store_id, actor, target=None):
     with store.database().transaction("templates") as connection:
-        records = items(connection)
-        item = next((row for row in records if row["store_id"] == store_id and row["active"]), None)
-        if item is None:
+        row = connection.execute(
+            "SELECT t.*, v.snapshot->'dependency_versions' AS dependency_versions FROM template_store_items t "
+            "JOIN template_store_versions v USING(store_id,version) WHERE store_id=%s AND active", (store_id,)).fetchone()
+        if row is None:
             raise TemplateError("商店模板不存在或已下架")
-        rows = {row["template_id"]: row for row in store.read_rows(connection, "templates")}
-        yield connection, item, rows, records
+        item = decode_times(row, TIMES)
+        selected = connection.execute("SELECT * FROM templates WHERE template_id=%s", (target,)) if target else connection.execute(
+            "SELECT * FROM templates WHERE created_by=%s AND installed_from_store_id=%s", (actor,store_id))
+        from .persistence import with_pins
+        rows = {row["template_id"]: with_pins(connection, row) for row in selected.fetchall()}
+        yield connection, item, rows, [item]
 
 
 def _matching_installation(item, rows, target_template_id):
@@ -201,58 +222,55 @@ def _matching_installation(item, rows, target_template_id):
     return previous
 
 
-def _installed_snapshot(item, actor, rows, *, previous=None):
+def _installed_snapshot(item, actor, *, previous=None):
 
     stamp = now()
     value = {key: deepcopy(item[key]) for key in store.CONTENT}
     value.update(
+        dependency_versions=item["dependency_versions"],
         template_id=previous["template_id"] if previous else "template_" + secrets.token_hex(6),
         builtin_key=None, builtin_source=None,
         created_by=previous["created_by"] if previous else actor, created_at=previous["created_at"] if previous else stamp,
         updated_by=actor, updated_at=stamp, version=previous["version"] + 1 if previous else 1,
         installed_from_store_id=item["store_id"], installed_store_version=item["version"],
-        installed_store_hash=store.content_hash(value),
+        installed_store_hash=versions.recipe_hash(value, item["dependency_versions"]),
     )
     return value
 
 
 def install(store_id, actor):
-    with _installation(store_id) as (connection, item, rows, records):
+    with _installation(store_id, actor) as (connection, item, rows, records):
         value = min((row for row in rows.values()
                      if row["created_by"] == actor and row["installed_from_store_id"] == store_id),
                     key=_installation_order, default=None)
         if value is None:
-            value = _installed_snapshot(item, actor, rows)
-            rows[value["template_id"]] = value
-            store._write(connection, rows.values())
+            value = _installed_snapshot(item, actor)
+            store._write(connection, [value])
     return {"template": describe(annotate([value], records)[0])}
 
 
 def update_installed(store_id, actor, *, target_template_id):
-    with _installation(store_id) as (connection, item, rows, records):
+    with _installation(store_id, actor, target_template_id) as (connection, item, rows, records):
         previous = _matching_installation(item, rows, target_template_id)
-        value = _installed_snapshot(item, actor, rows, previous=previous)
-        rows[target_template_id] = value
-        store._write(connection, rows.values())
+        value = _installed_snapshot(item, actor, previous=previous)
+        store._write(connection, [value])
     return {"template": describe(annotate([value], records)[0])}
 
 
 def install_as_new(store_id, actor, *, target_template_id):
-    with _installation(store_id) as (connection, item, rows, records):
+    with _installation(store_id, actor, target_template_id) as (connection, item, rows, records):
         previous = _matching_installation(item, rows, target_template_id)
-        previous.update({key: None for key in INSTALL})
-        value = _installed_snapshot(item, actor, rows)
-        rows[value["template_id"]] = value
-        store._write(connection, rows.values())
+        connection.execute("UPDATE templates SET installed_from_store_id=NULL,installed_store_version=NULL,"
+                           "installed_store_hash=NULL WHERE template_id=%s", (target_template_id,))
+        value = _installed_snapshot(item, actor)
+        store._write(connection, [value])
     return {"template": describe(annotate([value], records)[0]), "detached_template_id": target_template_id}
 
 
 def unpublish(store_id, actor):
     with store.database().transaction("templates") as connection:
-        rows = items(connection)
-        item = next((row for row in rows if row["store_id"] == store_id), None)
-        if item is None:
+        stamp = now()
+        if not connection.execute("UPDATE template_store_items SET active=false, unpublished_at=%s, updated_at=%s "
+                                  "WHERE store_id=%s RETURNING store_id", (stamp,stamp,store_id)).fetchone():
             raise KeyError(store_id)
-        item.update(active=False, unpublished_at=now(), updated_at=now())
-        _write(connection, rows)
     return {"store_id": store_id, "active": False}

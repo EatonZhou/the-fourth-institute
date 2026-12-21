@@ -91,9 +91,11 @@ class RoleKind:
         if ctx.template['body']['resident']:
             raise TemplateError('已有 Resident 的后端配置请通过节点设置显式修改；角色配置用于新 Family 起始节点')
         from ..lineage.member_staging import MemberStaging
+        from ..graph.template_instances import capture
         with MemberStaging(ctx.actor, preview=dry_run) as members:
             _, bid = lineage_graph_edits.commit_lineage_edit(ctx.lineage_id, ctx.actor, edit,
-                reason='安装 Family 角色', dry_run=dry_run, members=members)
+                reason='安装 Family 角色', dry_run=dry_run, members=members,
+                record_application=capture(ctx.template, ctx.parameters, ctx.actor))
         return result('预览安装角色' if dry_run else '已安装角色',
             function_block_ids=[] if dry_run else [bid],
             preview=[{'title': ctx.template['title'], 'summary': '复用对应 Resident，添加角色记忆与职责；不覆盖其他职责或记忆'}] if dry_run else [])

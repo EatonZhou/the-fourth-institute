@@ -2623,6 +2623,7 @@ modules:
   - management_portal/society_service/graph/block_authoring.py
   - management_portal/society_service/graph/block_domain.py
   - management_portal/society_service/graph/graph_storage.py
+  - management_portal/society_service/graph/template_instances.py
   - management_portal/society_service/isa/definition.py
   - management_portal/society_service/isa/residents.py
   - management_portal/society_service/isa/templates.py
@@ -2675,6 +2676,7 @@ modules:
   - management_portal/society_service/templates/role.py
   - management_portal/society_service/templates/role_recipes.py
   - management_portal/society_service/templates/store.py
+  - management_portal/society_service/templates/versions.py
   - management_portal/society_service/templates/structure.py
   - management_portal/society_service/templates/structure_layout.py
   - management_portal/society_service/templates/values.py

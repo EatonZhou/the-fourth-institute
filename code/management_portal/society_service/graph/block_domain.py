@@ -8,7 +8,7 @@ from . import block_authoring as function_block_authoring; from ..lineage import
 
 
 def functionalize(lineage_id, element_ids, actor, *, title="", x=None, y=None,
-                template_id=None, element_keys=None, edit=None, function_block_id=None, duty=None, placement_request=None):
+                template_id=None, element_keys=None, edit=None, function_block_id=None, duty=None, placement_request=None, record_application=None):
     from ..lineage import graph_edits as lineage_graph_edits
 
     def apply(body):
@@ -18,7 +18,7 @@ def functionalize(lineage_id, element_ids, actor, *, title="", x=None, y=None,
                                    template_id=template_id, element_keys=element_keys,
                                    function_block_id=function_block_id, duty=duty)
     _, block = lineage_graph_edits.commit_lineage_edit(lineage_id, actor, apply, reason="Functionalize", full_view=False,
-                                                     placement_request=placement_request)
+                                                     placement_request=placement_request, record_application=record_application)
     return block
 
 

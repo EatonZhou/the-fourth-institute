@@ -92,11 +92,9 @@ def _capture_installed_review(lineage, block, *, normalize):
             or structure["organization"]["holder"] != "steward"):
         raise TemplateError("回顾职责必须属于当前 Family 的 Steward 角色")
     try:
-        source = get_persisted(parameters["source"]["template_id"])
+        source = get_persisted(parameters["source"]["template_id"], parameters["source"]["version"])
     except KeyError as exc:
         raise TemplateError("职责来源不可用，无法无损捕获原参数声明") from exc
-    if source["version"] != parameters["source"]["version"]:
-        raise TemplateError("职责来源版本已变化，无法无损捕获原参数声明")
     if key := parameters["source"].get("duty_key"):
         source = next((entry for entry in source['body']['duties'] if entry['key'] == key), None)
         if source is None:

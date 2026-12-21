@@ -102,7 +102,8 @@ def test_publication_migrates_catalogue_and_applied_source_atomically(lineage, c
             )
         rows[old_id]["body"] = deepcopy(old["body"])
         rows[old_id]["body"]["duty"]["memory"]["prompt"] = "用户修改过的指南"
-        store._write(connection, rows.values())
+        rows[role["template_id"]]["version"] += 1
+        store._write(connection, [rows[role["template_id"]], rows[old_id]])
     old_params = {**block["duty"]["parameters"], "source": {"template_id": old_id, "version": 1}}
     with portal_database(schema="society").transaction() as connection:
         connection.execute(

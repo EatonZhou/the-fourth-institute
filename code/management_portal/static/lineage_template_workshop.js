@@ -134,7 +134,7 @@ export const LineageTemplateWorkshop = (() => {
       const name = id && !copy ? 'UpdateTemplate' : 'CreateTemplate';
       const args = name === 'UpdateTemplate' ? {template_id: id, template: payload} : {template: payload};
       await execute(name === 'UpdateTemplate' ? 'GetTemplateUpdatePreview' : 'GetTemplateCreatePreview', args);
-      const result = await execute(name, args);
+      const result = await execute(name, args, name === 'UpdateTemplate' ? {expectedVersion: runtime.draft.version} : {});
       if (copy) documentRevision += 1;
       templateId = result.template.template_id;
       storeId = ''; previewItem = null;

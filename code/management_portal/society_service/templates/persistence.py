@@ -6,16 +6,18 @@ from management_common.runtime_configuration import configuration
 
 from management_common.canonical_json import canonical_json_digest
 from functools import lru_cache
+from psycopg.types.json import Jsonb
+from . import versions
 
 from management_common.domain_database import DomainDatabase
-from management_common.relational_rows import read_rows as sql_rows, sync_rows
+from management_common.relational_rows import read_rows as sql_rows
 from management_common.database.time import encode_times, decode_times
 
 
 def read_rows(connection, table):
     return [decode_times(row, ('created_at', 'updated_at', 'installed_at')) for row in sql_rows(connection, table)]
 
-CONTENT = ("kind", "category", "title", "description", "targets", "parameters", "body")
+CONTENT = versions.CONTENT
 FIELDS = (
     *CONTENT,
     "installed_from_store_id",
@@ -57,9 +59,16 @@ CREATE TABLE IF NOT EXISTS template_store_items (
 """
 
 
+class TemplateDatabase(DomainDatabase):
+    def install(self):
+        with self.database.install_schema() as c:
+            c.executescript(self.ddl)
+            versions.backfill(c)
+
+
 @lru_cache(maxsize=8)
 def _database(dsn, namespace):
-    return DomainDatabase("templates", "templates", DDL)
+    return TemplateDatabase("templates", "templates", DDL + versions.DDL)
 
 
 def database():
@@ -72,25 +81,31 @@ def content_hash(template):
     return canonical_json_digest({key: template[key] for key in CONTENT})
 
 
+def upsert(c, table, key, fields, row, times):
+    columns = (key, *fields)
+    encoded = encode_times(row, times)
+    values = [Jsonb(encoded[k]) if k in ('targets','parameters','body','versions') else encoded.get(k)
+              for k in columns]
+    c.execute(f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join(['%s']*len(columns))}) "
+              f"ON CONFLICT ({key}) DO UPDATE SET " + ','.join(f"{k}=excluded.{k}" for k in fields), values)
+
+
 def write_rows(connection, rows):
-    sync_rows(
-        connection,
-        "templates",
-        ("template_id",),
-        FIELDS,
-        [encode_times({key: row.get(key) for key in ("template_id", *FIELDS)}, ('created_at', 'updated_at')) for row in rows],
-        json_columns=("targets", "parameters", "body"),
-    )
+    # Resolve dependencies only after every child in this batch exists.
+    for row in sorted(rows, key=lambda r: r['kind']=='familize'):
+        upsert(connection, 'templates', 'template_id', FIELDS, row, ('created_at','updated_at'))
+        versions.record(connection, row)
 
 
 def store_items(connection):
-    return [decode_times(row, STORE_TIMES) for row in connection.execute("SELECT * FROM template_store_items")]
+    return [decode_times(row, STORE_TIMES) for row in connection.execute(
+        "SELECT t.*, v.snapshot->'dependency_versions' AS dependency_versions "
+        "FROM template_store_items t JOIN template_store_versions v USING(store_id,version)")]
 
 
 def write_store_items(connection, rows):
-    sync_rows(connection, "template_store_items", ("store_id",), STORE_FIELDS,
-              [encode_times(row, STORE_TIMES) for row in rows],
-              json_columns=("targets", "parameters", "body", "versions"))
+    for row in rows:
+        upsert(connection, 'template_store_items', 'store_id', STORE_FIELDS, row, STORE_TIMES)
 
 
 def resolve_id(connection, identity):
@@ -98,7 +113,7 @@ def resolve_id(connection, identity):
     return row['template_id'] if row else identity
 
 
-def get_persisted(template_id):
+def get_persisted(template_id, version=None):
     """Read the installed recipe without refreshing or installing builtins."""
     with database().read() as connection:
         template_id = resolve_id(connection, template_id)
@@ -107,4 +122,35 @@ def get_persisted(template_id):
         ).fetchone()
         if row is None:
             raise KeyError(template_id)
-        return decode_times(row, ('created_at', 'updated_at'))
+        if version is not None:
+            return versions.snapshot(connection, template_id, version)
+        return with_pins(connection, row)
+
+
+def current_recipes(connection, actor=None):
+    # Use one snapshot for both the catalogue and the dependency set of each head.
+    query = """
+        SELECT t.*, COALESCE((
+            SELECT jsonb_object_agg(d.slot_key, d.dependency_version)
+              FROM template_dependencies d
+             WHERE d.template_id=t.template_id AND d.template_version=t.version
+        ), '{}'::jsonb) AS dependency_versions
+        FROM templates t
+    """
+    if actor is not None:
+        query += " WHERE t.created_by=%s"
+    return [decode_times(row, ("created_at", "updated_at"))
+            for row in connection.execute(query, (actor,) if actor is not None else ())]
+
+
+def with_pins(connection, row):
+    item = decode_times(row, ('created_at','updated_at'))
+    if versions.references(item):
+        item["dependency_versions"] = versions.pins(connection, item["template_id"], item["version"])
+    return item
+
+
+def get_dependency(identity, version):
+    # A removed catalogue entry still has immutable revisions referenced by other recipes.
+    with database().read() as c:
+        return versions.snapshot(c, identity, version)

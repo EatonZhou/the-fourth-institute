@@ -41,10 +41,10 @@ def list_templates(target_kind=None):
     ]
 
 
-def get(template_id):
+def get(template_id, version=None):
     from .marketplace import get_template
 
-    return get_template(template_id)
+    return get_template(template_id, version)
 
 
 def _prepare_creation(template, actor, from_selection):
@@ -63,6 +63,7 @@ def _prepare_creation(template, actor, from_selection):
             **(template or {}),
         }
     template = deepcopy(template)
+    template.pop("dependency_versions", None)
     reconcile(template_items(template), [], actor, key='key')
     return kinds.normalize(template)
 
@@ -78,7 +79,7 @@ def create(template, actor, *, from_selection=None):
     return get(store.save(normalized, actor)["template_id"])
 
 
-def _prepare_update(previous, changes, actor):
+def _prepare_update(previous, changes, actor, refresh_dependencies=False):
     from . import store
 
     unknown = set(changes) - set(store.CONTENT)
@@ -88,22 +89,31 @@ def _prepare_update(previous, changes, actor):
     if changes.get("kind", previous["kind"]) != previous["kind"]:
         raise TemplateError("模板 kind 不可修改；请另存为副本")
     candidate = deepcopy({**previous, **changes})
+    from .versions import references
+    old, new = references(previous), references(candidate)
+    candidate["dependency_versions"] = {
+        k: v for k, v in previous.get("dependency_versions", {}).items()
+        if not refresh_dependencies and k in new and old.get(k) == new[k] and v is not None
+    }
     reconcile(template_items(candidate), template_items(previous), actor, key='key')
     return kinds.normalize(candidate)
 
 
-def update_preview(template_id, changes, actor):
+def update_preview(template_id, changes, actor, *, base_version=None, refresh_dependencies=False):
     from . import store
 
-    return describe(_prepare_update(store.get_persisted(template_id), changes, actor))
+    previous = store.get_persisted(template_id)
+    if base_version is not None and str(previous["version"]) != str(base_version):
+        raise TemplateError("模板已变化，请刷新后重试")
+    return describe(_prepare_update(previous, changes, actor, refresh_dependencies))
 
 
-def update(template_id, changes, actor):
+def update(template_id, changes, actor, *, base_version=None, refresh_dependencies=False):
     from . import store
 
     store.save(
         {}, actor, template_id=template_id,
-        transform=lambda previous: _prepare_update(previous, changes, actor),
+        base_version=base_version, transform=lambda previous: _prepare_update(previous, changes, actor, refresh_dependencies),
     )
     return get(template_id)
 
@@ -212,12 +222,12 @@ def _application(
 
 def apply(
     lineage_id, template_id, target, actor, *, parameters=None, title="",
-    resident_settings=None,
+    resident_settings=None, template_version=None,
 ):
     from . import store
 
     kind, ctx = _application(
-        lineage_id, store.get(template_id), target, actor, parameters=parameters,
+        lineage_id, store.get_persisted(template_id, template_version), target, actor, parameters=parameters,
         title=title, resident_settings=resident_settings,
     )
     return kind.apply(ctx)
@@ -225,12 +235,12 @@ def apply(
 
 def apply_preview(
     lineage_id, template_id, target, actor, *, parameters=None, title="",
-    resident_settings=None,
+    resident_settings=None, template_version=None,
 ):
     from . import store
 
     kind, ctx = _application(
-        lineage_id, store.get_persisted(template_id), target, actor, parameters=parameters,
+        lineage_id, store.get_persisted(template_id, template_version), target, actor, parameters=parameters,
         title=title, resident_settings=resident_settings,
     )
     if not hasattr(kind, "preview"):

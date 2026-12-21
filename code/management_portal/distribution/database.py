@@ -310,6 +310,8 @@ class DatabaseSnapshot:
         }
         for name in ("function_block_elements", "function_block_duties"):
             take(name, function_block_id=blocks)
+        instances = take("template_instances", lineage_id=lineage_ids)
+        take("template_instance_elements", instance_id={row['instance_id'] for row in instances})
         take("family_residents", family_id=identities("families", "family_id"), resident_id=active)
 
         for key, rows in output.items():

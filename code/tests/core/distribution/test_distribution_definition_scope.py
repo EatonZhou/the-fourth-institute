@@ -41,3 +41,31 @@ def test_project_reference_does_not_export_sibling_node_details(monkeypatch):
             assert len(rows['society', 'lineage_node_references']) == 2
         finally:
             connection.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))
+
+
+def test_template_export_only_follows_pinned_versions(monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.distribution.selection import _ExportScope
+
+    head = dict(template_id="family", version=2)
+    role = dict(template_id="removed-role", version=1)
+    edge = dict(template_id="family", template_version=2, slot_key="router",
+                dependency_id="removed-role", dependency_version=1)
+    data = {
+        "templates": [head],
+        "template_versions": [head, role, dict(role, version=2), dict(head, version=1)],
+        "template_dependencies": [edge, dict(edge, template_version=1, dependency_version=2)],
+        "builtin_template_sources": [],
+    }
+
+    def rows(schema, table, predicates=None):
+        return [r for r in data[table] if not predicates or r["template_id"] in predicates["template_id"]]
+
+    monkeypatch.setattr("management_portal.distribution.permissions.selected_permissions", lambda *args: {})
+    scope = SimpleNamespace(selection={"society_templates": {"selected": [{"id": "family"}]}},
+                            rows={}, ids=set(), projection_tables={},
+                            source=SimpleNamespace(rows=rows, tables={("templates", k) for k in data}))
+    _ExportScope._collect_templates_and_permissions(scope)
+    assert scope.rows["templates", "templates"] == [head]
+    assert scope.rows["templates", "template_versions"] == [head, role]
+    assert scope.rows["templates", "template_dependencies"] == [edge]

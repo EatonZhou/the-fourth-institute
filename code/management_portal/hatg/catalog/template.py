@@ -63,12 +63,14 @@ CREATE_TEMPLATE_ARGS = (
 )
 UPDATE_TEMPLATE_ARGS = (
     R("template_id", description="要修改的模板"),
+    P("refresh_dependencies", "boolean", "为新版本重新选择各依赖的当前版本，默认保留已有绑定"),
     P("template", "object", "变更字段，也可以使用同级字段"),
     *CONTENT,
 )
 APPLY_TEMPLATE_ARGS = (
     R("lineage_id", description="施加模板的 Lineage"),
     R("template_id", description="要施加的模板"),
+    P("template_version", "integer", "选择已保存的模板版本，未指定则按当前版本执行"),
     R(
         "target",
         "object",
@@ -107,7 +109,7 @@ DECLARATIONS = (
         P("group", description="模板分组", enum=("duty", "role", "organization", "task"))),
        (R("items", "array", "发布快照、施加指令、版本历史与安装状态"),), target=""),
     _d("GetTemplateStoreItem", FIXED, "读取已上架的单个模板及当前调用者的安装状态。",
-       (R("store_id", description="商店条目 store-<12hex>"),),
+       (R("store_id", description="商店条目 store-<12hex>"), P("version", "integer", "读取已保存的发布版本")),
        (R("item", "object", "发布快照、施加指令、版本历史与安装状态"),), target="store_id"),
     _d("PublishTemplate", FIXED, "按 PAR 发布非内置模板快照，保留原发布者归属；再次发布递增版本并恢复上架。",
        (R("template_id", description="非内置源模板"), P("release_note", description="可选的一句版本说明")),
@@ -143,7 +145,7 @@ DECLARATIONS = (
         "GetTemplate",
         FIXED,
         "读取模板内容与施加行为。",
-        (R("template_id", description="要读取的模板"),),
+        (R("template_id", description="要读取的模板"), P("version", "integer", "已保存的版本号，省略读取当前版本")),
         TEMPLATE,
     ),
     _d("CreateTemplate", TEMPLATE_CREATE_SCOPE, "新建模板；from_selection 从选区生成结构模板。", CREATE_TEMPLATE_ARGS, TEMPLATE, mutates=True, target=""),

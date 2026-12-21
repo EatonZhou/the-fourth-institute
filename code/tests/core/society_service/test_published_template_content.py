@@ -36,7 +36,6 @@ def test_empty_reads_and_ordinary_writes_never_install(monkeypatch):
         templates.get("template_000000000001")
     with pytest.raises(TemplateError, match="已发布安装"):
         templates.restore("template_000000000001", "author")
-    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     item = templates.create({"kind": "prompt", "title": "Mine", "body": {"message": "hello"}}, "author")
     identity = item["template_id"]
     templates.update(identity, {"title": "My edit"}, "author")

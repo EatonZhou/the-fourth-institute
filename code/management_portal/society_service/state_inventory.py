@@ -29,6 +29,8 @@ STATE = replace(
         Table("society.family_residents", "business", "keep"),
         Table("society.function_block_duties", "business", "keep"),
         Table("society.function_block_elements", "business", "keep"),
+        Table("society.template_instances", "business", "keep"),
+        Table("society.template_instance_elements", "business", "keep"),
         Table("society.function_blocks", "business", "keep"),
         Table("society.lineage_components", "business", "keep"),
         Table("society.lineage_edges", "business", "keep"),
@@ -68,6 +70,9 @@ STATE = replace(
         Table("society.workspace_handoff_work", "runtime", "clear"),
         Table("society.workspace_move_scopes", "runtime", "clear"),
         Table("society.lineage_resource_projection", "cache", "clear"),
+        Table("templates.template_versions", "business", "keep"),
+        Table("templates.template_dependencies", "business", "keep"),
+        Table("templates.template_store_versions", "business", "keep"),
         Table("templates.templates", "business", "keep"),
         Table("templates.builtin_template_sources", "business", "keep"),
         Table("templates.template_store_items", "business", "keep"),
@@ -118,6 +123,7 @@ STATE = replace(
         )) for kind in ("node", "blackboard")),
         ObjectKind("function_block", "society.function_blocks", cascade=(
             "society.function_block_duties", "society.function_block_elements",
+            "society.template_instances", "society.template_instance_elements",
         )),
         ObjectKind("edge", "society.lineage_edges", cascade=(
             "society.lineage_edges", "society.lineage_handoff_invocations", "society.lineage_handoff_items",

@@ -50,7 +50,8 @@ def generate(recipe, *, resolve_roles=False, source=None):
     roles = {key: 'resident_' + str(index).zfill(12)
              for index, key in enumerate(('facade', 'steward', 'router', 'member'), 1)}
     from .family_duty_sources import family_choices, validate_composition
-    sources=role_recipes.resolve(recipe.get('role_templates',{}), recipe.get('role_duty_orders')) if resolve_roles else {}
+    sources=role_recipes.resolve(recipe.get('role_templates',{}), recipe.get('role_duty_orders'),
+                                 versions=(source or {}).get('dependency_versions')) if resolve_roles else {}
     organization=recipe.get('duties',[]) if resolve_roles else []
     values,duty_arguments=family_choices(recipe if resolve_roles else {**recipe,'duty_parameters':{}},sources,organization)
     block = {'id': 'fbi_000000000001', 'title': 'Family', 'elements': [],
@@ -78,9 +79,9 @@ def local_key(key, roles):
     return key
 
 
-def placement(recipe, destination):
+def placement(recipe, destination, *, source=None):
     from . import structure_layout
-    return structure_layout.placed(project({'kind': 'familize', 'body': recipe})['body'], destination)
+    return structure_layout.placed(project({**(source or {}), 'kind': 'familize', 'body': recipe})['body'], destination)
 
 
 def place_generated(body, block, layout):

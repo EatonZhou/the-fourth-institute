@@ -312,6 +312,8 @@ class LineageDataStore:
         if has_any_table:
             relay_storage.install(connection)
         family_storage.install_membership_versions(connection)
+        from .graph import template_instances
+        template_instances.install(connection)
         workspace_dependencies.install_workspace_binding_fence(connection)
         workspace_dependencies.install_workspace_move_fence(connection)
         # Blackboards joined the store after installation; their tables are created when absent.
