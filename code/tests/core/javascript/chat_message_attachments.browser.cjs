@@ -8,7 +8,7 @@ const { chromium } = require("../../../management_portal/features/test_framework
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { pageScript } = require('./chat_workspace_bundle.cjs');
-const { routeScript, projectedMessages = [] } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { routeScript, projectedMessages = [], visual, visualPath } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const root = path.resolve(__dirname, '../../../management_portal/static');
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -132,6 +132,22 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     })]));
     assert.equal(await chips.count(), 0, 'a current text-only projection does not resurrect stale attachment metadata');
     assert.equal(await page.locator('.messageContent').textContent(), '[file: /tmp/literal.tex] [[portal-file:x]]');
+    if (visual) {
+      for (const wire of [visual, {...visual, chat_text_projection: undefined}]) {
+        await page.evaluate(message => {
+          workspace.setMessages([]);
+          previews.length = 0;
+          workspace.setMessages([PortalChatWorkspace.residentProtocolMessageToWorkspace(message)]);
+        }, wire);
+        const body = page.locator('.messageContent');
+        const link = body.getByRole('button', {name: /article-library\.html/});
+        assert.match(await body.innerText(), /🌐 交互示意/);
+        assert.doesNotMatch(await body.innerText(), /visualize|\/share\/|resident_|wide|[\uE000-\uF8FF]/);
+        assert.equal(await page.evaluate(() => previews.length), 0, 'do not open a file on render');
+        await link.click({timeout: 3000});
+        assert.deepEqual(await page.evaluate(() => previews.map(request => request.path || request.href)), [visualPath]);
+      }
+    }
     await page.evaluate(() => {
       workspace.destroy();
       document.getElementById('chat').replaceChildren();

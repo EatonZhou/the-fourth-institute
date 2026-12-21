@@ -314,14 +314,14 @@ const fresh = (name, extra = {}) => {
     }
     {
       const widget = '\uE200genui\uE202{"display_automation":{"automation_id":"Automation_1234"}}\uE201';
-      const quote = {message_id: 'old', author_id: 'resident_0123456789ab', text: 'Original reply\n' + widget};
+      const quote = {message_id: 'old', author_id: 'resident_0123456789ab', text: 'Original reply\n' + widget + '\n\uE200visualize\uE202{"path":"/private/demo.html"}\uE201'};
       const key = JSON.stringify(['portal.chat.pins.v1', 'viewer', 'old-pins']);
       w.localStorage.setItem(key, JSON.stringify([quote]));
       const old = fresh('old-pins', {pinMessages: true});
       old.workspace.setMessages([agent('old', quote.text, {message_id: 'old'}), human('ref', 'Thanks', {quote})]);
       assert.equal(old.workspace.messageQuoteTarget('old').text, 'Original reply');
       assert.equal(old.one('.messageQuoteText').textContent, 'Original reply');
-      assert.doesNotMatch(old.one('.workspacePinnedMessages').textContent, /genui|Automation_1234/);
+      assert.doesNotMatch(old.one('.workspacePinnedMessages').textContent, /genui|Automation_1234|visualize|private/);
       old.one('[data-pinned-action="quote"]').click();
       assert.equal(old.one('.composerQuoteText').textContent, 'Original reply');
       assert.equal(JSON.parse(w.localStorage.getItem(key))[0].text, quote.text);

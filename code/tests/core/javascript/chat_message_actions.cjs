@@ -217,8 +217,23 @@ const pressEscape = () => w.document.dispatchEvent(new w.KeyboardEvent('keydown'
         workspace.setRuntime([{kind: 'assistant_preview', content: 'Working\n' + widget.slice(0, length)}], true);
         assert.equal(body('__assistant_preview__').textContent.trim(), 'Working');
       }
+      const preview = '\uE200visualize\uE202{"path":"/share/Projects/示意.html","mode":"wide"}\uE201';
+      for (let i = 1; i <= preview.length; i++) {
+        workspace.setRuntime([{kind: 'assistant_preview', content: 'Working\n' + preview.slice(0, i)}], true);
+        assert.equal(body('__assistant_preview__').textContent.trim(), 'Working', 'preview split at ' + i);
+      }
       workspace.setRuntime([{kind: 'update', content: 'done\n' + widget}], true);
       assert.ok(!row('__runtime__').textContent.includes('Automation_1234'));
+      workspace.setRuntime([], false);
+      workspace.setMessages([agent('v1', '正文\n' + preview), human('h1', preview),
+        agent('v2', '正文\n' + preview.replace('/share/Projects/示意.html', 'https://example.org/demo.html'))]);
+      assert.equal(body('h1').textContent, preview);
+      assert.doesNotMatch(body('v1').textContent, /visualize|share|wide/);
+      assert.equal(body('v2').querySelector('button'), null);
+      rightClick(body('v1'));
+      click(menuOf('v1').querySelector('[data-portal-message-copy="markdown"]'));
+      await settle();
+      assert.deepEqual(copied.splice(0), ['正文']);
       assert.equal(toWorkspace({...raw, content_parts: [{type: 'text', text: widget}]}).content, '此处无法显示自动化卡片。');
     }
     {

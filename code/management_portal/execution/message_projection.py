@@ -223,12 +223,14 @@ def content_text(content: Any) -> str:
     return str(content or "")
 
 
-_CARD_START = re.compile(r"[\ue000-\uf8ff]genui")
-_CARD_OR_CODE = re.compile(r"(`+).*?\1|[\ue000-\uf8ff]genui[\ue000-\uf8ff]([^\ue000-\uf8ff]*)[\ue000-\uf8ff]")
+_CARD_START = re.compile(r"[\ue000-\uf8ff](?:genui|visualize)")
+_CARD_OR_CODE = re.compile(
+    r"(`+).*?\1|[\ue000-\uf8ff](genui|visualize)[\ue000-\uf8ff]([^\ue000-\uf8ff]*)[\ue000-\uf8ff]"
+)
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
-_CARD_FALLBACKS = {"automation": "此处无法显示自动化卡片。", "card": "此处无法显示这张卡片。"}
+_CARD_FALLBACKS = {"automation": "此处无法显示自动化卡片。", "card": "此处无法显示这张卡片。", "visualize": "预览"}
 
 
 def _card_kind(payload: str) -> str:
@@ -255,6 +257,7 @@ def _project_agent_text(text: str) -> dict | None:
     if not _CARD_START.search(text):
         return None
     spans = []
+    previews = []
     fallback = fence = ""
     offset = 0
     had_line = False
@@ -271,9 +274,17 @@ def _project_agent_text(text: str) -> dict | None:
                 fence = ""
         else:
             for match in _CARD_OR_CODE.finditer(line):
-                if match[1] or not (kind := _card_kind(match[2])):
+                if match[1]:
                     continue
-                fallback = kind
+                if match[2] == "visualize":
+                    # The client can offer a file preview. Search, quotes and
+                    # forwards only consume the visible text, never the path.
+                    previews.append([base + match.start(3), base + match.end(3)])
+                    fallback = "visualize"
+                elif kind := _card_kind(match[3]):
+                    fallback = kind
+                else:
+                    continue
                 kept.append((cursor, match.start()))
                 cursor = match.end()
         kept.append((cursor, len(line)))
@@ -286,15 +297,16 @@ def _project_agent_text(text: str) -> dict | None:
         had_line = True
     if not fallback:
         return None
+    extra = {"visualizations": previews} if previews else {}
     if not any(text[a:b].strip() for a, b in spans):
-        return {"fallback": fallback}
+        return {"fallback": fallback, **extra}
     compact = []
     for a, b in spans:
         if compact and compact[-1][1] == a:
             compact[-1][1] = b
         else:
             compact.append([a, b])
-    return {"keep": compact}
+    return {"keep": compact, **extra}
 
 
 def chat_text_projection(parts, role):

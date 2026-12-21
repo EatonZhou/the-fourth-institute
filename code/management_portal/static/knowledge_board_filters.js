@@ -79,7 +79,8 @@ function applyKnowledgeUiState() {
   if (typeof saved.query === "string") state.query = saved.query;
   if (saved.view === "map") state.knowledgeMap.open = true;
   if (typeof saved.activeSemanticSearchId === "string") state.activeSemanticSearchId = saved.activeSemanticSearchId;
-  if (["collapsed", "three", "expanded"].includes(saved.projectDisplay)) state.projectDisplayDefault = saved.projectDisplay;
+  const display = saved.projectDisplayDefault ?? saved.projectDisplay;
+  if (["collapsed", "three", "expanded"].includes(display)) state.projectDisplayDefault = display;
   if (saved.projectDisplays && typeof saved.projectDisplays === "object" && !Array.isArray(saved.projectDisplays)) {
     state.projectDisplays = Object.fromEntries(
       Object.entries(saved.projectDisplays).filter(([, display]) => ["collapsed", "three", "expanded"].includes(display)),

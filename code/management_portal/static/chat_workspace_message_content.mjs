@@ -16,10 +16,12 @@ export default (() => {
   // Receipt/pending state covers the gap before the authoritative snapshot arrives.
   const handoffDeliveries = new Map();
 
-  // Provider UI envelopes are not Markdown. Only omit card handles,
-  // never plain JSON, literal code examples, or text provided by a user.
-  const WIDGET_OR_CODE = /(`+)[^\n]*?\1|[\uE000-\uF8FF]genui[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/g;
+  // Keep provider envelopes out of plain text. Preview actions belong to
+  // the rendered message only, never to quotes, copied Markdown or forwards.
+  const visualizationFiles = Symbol("visualizationFiles");
+  const WIDGET_OR_CODE = /(`+)[^\n]*?\1|[\uE000-\uF8FF](genui|visualize)[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/g;
   function cardFallback(kind) {
+    if (kind === "visualize") return window.PortalI18n.t("预览");
     return kind === "automation" ? window.PortalI18n.t("此处无法显示自动化卡片。")
       : window.PortalI18n.t("此处无法显示这张卡片。");
   }
@@ -42,8 +44,20 @@ export default (() => {
     }
   }
 
-  function agentDisplayText(text, streaming = false) {
-    if (typeof text !== "string" || !(streaming ? /[\uE000-\uF8FF]/ : /[\uE000-\uF8FF]genui/).test(text)) return text;
+  function collectVisualization(files, payload) {
+    if (!files) return;
+    try {
+      const path = JSON.parse(payload)?.path;
+      if (typeof path !== "string" || !/^(?:\/(?![\\/])|[a-z]:[\\/])/i.test(path)
+          || /[\x00-\x1f?#]/.test(path) || !/\.html?$/i.test(path)) return;
+      files.add(path);
+    } catch {
+      // Malformed envelopes cannot provide a file action.
+    }
+  }
+
+  function agentDisplayText(text, streaming = false, files = null) {
+    if (typeof text !== "string" || !(streaming ? /[\uE000-\uF8FF]/ : /[\uE000-\uF8FF](?:genui|visualize)/).test(text)) return text;
     const lines = text.split("\n");
     let fence = null;
     let label = "";
@@ -56,15 +70,23 @@ export default (() => {
         visible.push(line);
         continue;
       }
-      let cleaned = line.replace(WIDGET_OR_CODE, (value, code, payload) => {
-        const card = !code && cardLabel(payload);
+      let cleaned = line.replace(WIDGET_OR_CODE, (value, code, kind, payload) => {
+        if (code) return value;
+        if (kind === "visualize") {
+          collectVisualization(files, payload);
+          label = cardFallback(kind);
+          return "";
+        }
+        const card = cardLabel(payload);
         if (!card) return value;
         label = card;
         return "";
       });
       // A preview can stop anywhere inside the final envelope.
       if (streaming && index === lines.length - 1) {
-        cleaned = cleaned.replace(/[\uE000-\uF8FF]genui[\uE000-\uF8FF][^\uE000-\uF8FF]*$|\uE200(?:g|ge|gen|genu|genui)?$/, "");
+        cleaned = cleaned.replace(/[\uE000-\uF8FF](?:genui|visualize)[\uE000-\uF8FF][^\uE000-\uF8FF]*$/, "")
+          .replace(/\uE200([a-z]{0,9})$/, (value, prefix) =>
+            "genui".startsWith(prefix) || "visualize".startsWith(prefix) ? "" : value);
       }
       if (cleaned === line || cleaned.trim()) visible.push(cleaned);
     }
@@ -82,8 +104,10 @@ export default (() => {
   function agentDisplayMessage(item) {
     if (item?.role !== "agent" && item?.role !== "assistant") return item;
     const parts = item.content_parts;
-    const content = agentDisplayText(item.content);
-    const text = agentDisplayText(item.text);
+    let files;
+    const targets = raw => typeof raw === "string" && raw.includes("visualize") ? (files ||= new Set()) : null;
+    const content = agentDisplayText(item.content, false, targets(item.content));
+    const text = agentDisplayText(item.text, false, targets(item.text));
     let updated = parts;
     if (Array.isArray(parts) && parts.some(part => part?.type === "text" && /[\uE000-\uF8FF]/.test(part.text))) {
       const result = [];
@@ -98,15 +122,17 @@ export default (() => {
         while (parts[i + 1]?.type === "text") raw += parts[++i].text;
         const replacement = projection?.[run];
         let value = raw;
-        if (!Array.isArray(projection)) value = agentDisplayText(raw);
-        else if (replacement?.start === start && replacement.end === i + 1) {
-          if (replacement.fallback) value = cardFallback(replacement.fallback);
-          else {
-            // The wire indexes Unicode code points, including astral characters.
-            const points = Array.from(raw);
-            value = replacement.keep.map(([a, b]) => points.slice(a, b).join("")).join("");
-          }
+        if (replacement?.start === start && replacement.end === i + 1) {
+          // The wire indexes Unicode code points, including astral characters.
+          const points = Array.from(raw);
+          const slice = ([a, b]) => points.slice(a, b).join("");
+          value = replacement.fallback ? cardFallback(replacement.fallback) : replacement.keep.map(slice).join("");
+          for (const span of replacement.visualizations || []) collectVisualization(targets(raw), slice(span));
           run++;
+        }
+        // Older servers projected only genui, sometimes in the same run.
+        if (!Array.isArray(projection) || value.includes("visualize")) {
+          value = agentDisplayText(value, false, targets(value));
         }
         if (value === raw) result.push(...parts.slice(start, i + 1));
         else {
@@ -117,6 +143,7 @@ export default (() => {
     }
     if (content === item.content && text === item.text && updated === parts) return item;
     const displayed = { ...item };
+    if (files?.size) displayed[visualizationFiles] = [...files];
     if (content !== item.content) displayed.content = content;
     if (text !== item.text) displayed.text = text;
     if (updated !== parts) {
@@ -722,6 +749,18 @@ export default (() => {
     }
 
     function renderMessageContent(item, options = {}) {
+      const body = renderMessageBody(item, options);
+      const files = item?.[visualizationFiles];
+      if (!files?.length) return body;
+      // File attachments also work in panels with Markdown link previews off.
+      const links = files.map(path => {
+        const name = path.split(/[\\/]/).pop();
+        return messageAttachmentRefHtml("file", path, { label: name, title: name });
+      });
+      return body + `<div>${links.join(" ")}</div>`;
+    }
+
+    function renderMessageBody(item, options) {
       const parts = orderedMessageParts(item);
       if (!parts) return renderMarkdownWithAttachmentRefs(item?.content || item?.text || "", options);
       // Keep Markdown continuous across text/media boundaries. Slots carry the

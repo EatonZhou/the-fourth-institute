@@ -51,6 +51,12 @@ def test_provider_card_handles_do_not_enter_search_quotes_or_forwards(monkeypatc
     assert not chat_text_matches(parts, "automation_1234", role="agent")
     assert not chat_text_matches(parts, "report_1234", role="agent")
     assert "".join(part["text"] for part in parts) == "Before\n" + widget + "\n" + card + "\nAfter"
+    preview = '\ue200visualize\ue202{"path":"/workspace/demo.html","mode":"wide"}\ue201'
+    parts[:] = [{"type": "text", "text": "正文\n" + preview[:8]}, {"type": "text", "text": preview[8:]}]
+    forwarded, = message_forwarding.read_sources("viewer", [{"resident_id": "resident_0123456789ab", "message_id": "a"}])
+    assert forwarded["content"] == message_quotes.quote_text(source) == "正文"
+    assert not chat_text_matches(parts, "demo.html", role="agent")
+    assert not chat_text_matches(parts, "visualize", role="agent")
     for role, text in [("user", widget), ("agent", "~~~json\n" + widget + "\n~~~"),
                        ("agent", "`" + card + "`"), ("agent", widget[7:-1]),
                        ("agent", '\ue200genui\ue202{"display_report":{"title":"example"}}\ue201')]:
@@ -481,6 +487,7 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
 
     card = '\ue200genui\ue202{"display_report":{"report_id":"one"}}\ue201'
     automation = '\ue200genui\ue202{"display_automation":{"automation_id":"two"}}\ue201'
+    preview = '\ue200visualize\ue202{"path":"/workspace/示意.html","mode":"wide"}\ue201'
     example = '\ue200genui\ue202{"display_report":{"title":"test"}}\ue201'
     cases = [
         ("agent", [card], "此处无法显示这张卡片。"),
@@ -488,6 +495,13 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
         ("agent", ["前\r\n" + card[:4], card[4:] + "\r\n后"], "前\r\n后"),
         ("agent", ["正文" + card + automation], "正文"),
         ("agent", ["🌐" + card + "末尾"], "🌐末尾"),
+        ("agent", [preview], "预览"),
+        ("agent", ["🌐正文\n" + preview[:7], preview[7:] + "\n" + card + "\n末尾"], "🌐正文\n末尾"),
+        ("agent", ["前" + preview + "后"], "前后"),
+        ("user", [preview], preview),
+        ("agent", ["~~~json\n" + preview + "\n~~~"], "~~~json\n" + preview + "\n~~~"),
+        ("agent", ["`" + preview + "`"], "`" + preview + "`"),
+        ("agent", [preview[11:-1]], preview[11:-1]),
         ("agent", ["\n" + card + "\n\n尾行\n" + automation], "\n\n尾行"),
         ("agent", [card[:-1]], card[:-1]),
         ("agent", [example], example),

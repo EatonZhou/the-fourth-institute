@@ -480,6 +480,29 @@ document.getElementById("fpImportance").addEventListener("change", (e) => {
   if (e.target.name === "fp_imp") { filter.importance = parseInt(e.target.value, 10); saveKnowledgeUiState(); renderAll(); knowledgeBoardShell.syncFilterState(); }
 });
 
+function knowledgeReadingPane() {
+  for (let node = el.mText; node && node !== el.modal; node = node.parentElement) {
+    if (["auto", "scroll"].includes(getComputedStyle(node).overflowY)) return node;
+  }
+  return null;
+}
+
+function trackKnowledgeLocation() {
+  if (portalUsername === "anonymous" || detailResourceGuest.embedded()) return {};
+  const store = window.PortalPageState.create("knowledge-location-" + knowledgeDetailKind(), { user: portalUsername });
+  const remember = () => {
+    if (state.detailReadOnly) return;
+    store.write({
+      item: state.detailFileId,
+      scroll: window.scrollY,
+      readingScroll: state.detailFileId ? knowledgeReadingPane()?.scrollTop || 0 : 0,
+    });
+  };
+  window.addEventListener("pagehide", remember);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) remember(); });
+  return location.search || location.hash ? {} : store.read();
+}
+
 async function init() {
   initDetailDocumentSession();
   initDetailResourceGuest();
@@ -509,8 +532,25 @@ async function init() {
   semanticSearchReady = true;
   await loadIndex();
   document.body.classList.remove("knowledgeInitializing");
-  if (targetItemId) openDetail(targetItemId, { updateHistory: false }).catch(alertError);
-  else detailHistory.restoreReturnPosition();
+  const saved = trackKnowledgeLocation();
+  if (targetItemId) {
+    openDetail(targetItemId, { updateHistory: false }).catch(alertError);
+    return;
+  }
+  detailHistory.restoreReturnPosition(saved.scroll);
+  if (saved.item) {
+    detailHistory.replace({ item: saved.item });
+    try {
+      await openDetail(saved.item, { updateHistory: false });
+      if (state.detailFileId === saved.item && saved.readingScroll) {
+        const pane = knowledgeReadingPane();
+        if (pane) pane.scrollTop = saved.readingScroll;
+      }
+    } catch (error) {
+      if (state.detailFileId === saved.item) await closeModal();
+      alertError(error);
+    }
+  }
 }
 
 init();
