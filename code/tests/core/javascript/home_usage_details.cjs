@@ -28,6 +28,8 @@ async function exercise(anonymousOnly = false) {
   const snapshot = {snapshot_version: 1, updated_at: 'fixture', windows: variant(1).windows,
     filters: {backends: ['codex'], accounts: [{provider: 'codex', account_id: 'fixture'}]}, variants: variants(1),
     scopes: [{provider: 'codex', account_id: 'fixture', variants: variants(3)}]};
+  snapshot.variants.including_cached_input.status = 'partial';
+  snapshot.warning = '部分账号的原生用量未更新：codex_zero（stale）；其余数据已刷新';
   let reads = 0, stops = 0, visible = true, fetchUsage;
   // Exercise both a cold page and an existing local snapshot.
   const cached = anonymousOnly;
@@ -88,6 +90,7 @@ async function exercise(anonymousOnly = false) {
       setAccount(account);
       for (const cached of [false, true]) {
         const input = panel.querySelector('[data-agent-status-cache-hits]'); input.checked = cached; input.dispatchEvent(new w.Event('change'));
+        assert.doesNotMatch(panel.textContent, /部分账号的原生用量未更新|codex_zero|Usage data incomplete/);
         for (const group of Object.keys(dimensions)) {
           panel.querySelector(`[data-agent-status-grouping="${group}"]`).click();
           for (const [j, range] of ranges.entries()) {

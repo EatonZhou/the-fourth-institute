@@ -114,12 +114,12 @@
       }).join("");
     }
 
-    function usageChartNote(tokenUsage) {
+    function usageChartNote(tokenUsage, accountWarning) {
       if (tokenUsage?.status === "error") {
         return "Usage unavailable.";
       }
       if (tokenUsage?.status === "partial") {
-        return "Usage data incomplete.";
+        return accountWarning ? "" : "Usage data incomplete.";
       }
       if (tokenUsage?.status === "loading") {
         return "Loading usage…";
@@ -212,9 +212,7 @@
       const detailWindow = windows[detailRange] || {};
       const detailTotal = usageWindowValue(detailWindow, "total_tokens");
       const detailSummary = window.PortalI18n.text`Total ${formatTokens(detailTotal)}`;
-      // A partial summary names the accounts whose native usage could not be
-      // read; everything else in it is current.
-      const statusNote = tokenUsage?.status === "partial" && data.warning ? data.warning : usageChartNote(tokenUsage);
+      const statusNote = usageChartNote(tokenUsage, data.warning);
       const legend = [...legendMap.entries()].map(([key, label], index) => window.PortalI18n.html`
     <span class="agent-status-legend-item"><span class="agent-status-swatch agent-status-segment-color" style="--agent-status-segment-color:${agentStatusColor(key, index, colorMap)}"></span><span class="agent-status-legend-label">${esc(label)}</span></span>
   `).join("");

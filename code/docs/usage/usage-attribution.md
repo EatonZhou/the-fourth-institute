@@ -21,7 +21,7 @@ Usage Attribution 是 Home 页 Agent Status 区域中的一个子面板（Home �
 - **四个周期总量**：Today、Week、Month、Year 各一个，只显示周期名称和 token 总量，始终同时可见。
 - **堆叠柱状图**：按所选时间范围显示用量随时间的变化。Today 固定为 24 根柱，每小时一根；Week 从本周一到今天、Month 从本月 1 日到今天，每天一根；Year 从 1 月到本月，每月一根。每根柱按分组对象分成不同颜色的色段。鼠标悬停或用键盘聚焦一根柱时，提示显示时间、总量以及每个色段的名称和数值。
 - **图例**：说明每种颜色代表哪个 Project、Lineage 或 Resident。
-- **状态提示**：只在读取中（“Loading usage…”）、读取失败（“Usage unavailable.”）或数据不完整时显示；仅含缓存视图在原生用量不完整时点名没有更新的账号，例如“部分账号的原生用量未更新：codex_alpha（stale，CodexTurnAuthenticationError）；其余数据已刷新”，服务器没有给出账号时显示“Usage data incomplete.”；刷新失败时显示“Usage refresh failed: <原因>”。选中某个账号且这个 Provider 有部分历史记录没有账号信息时，显示“部分历史用量未记录账号，可在“未记录账号”中查看。”不勾选 Include cache 且所选范围有 Codex 补差时，显示“账号自报的日用量含缓存且无法拆分，此视图不计入；勾选 Include cache 后计入。”
+- **状态提示**在读取中显示“Loading usage…”，读取失败时显示“Usage unavailable.”，刷新失败时显示“Usage refresh failed: <原因>”。部分账号的原生用量未更新时，图例下方不显示账号告警，图表照常显示可用数据。其他没有账号告警的部分结果显示“Usage data incomplete.”。选中某个账号且这个 Provider 有部分历史记录没有账号信息时，显示“部分历史用量未记录账号，可在“未记录账号”中查看。”不勾选 Include cache 且所选范围有 Codex 补差时，显示“账号自报的日用量含缓存且无法拆分，此视图不计入；勾选 Include cache 后计入。”
 - **Details**：点击展开，按当前分组列出所选周期中用量最多的前 20 个 Project、Lineage 或 Resident，以及周期总量和数据更新时间。
 
 数字按 K（千）、M（百万）、B（十亿）缩写，保留一位小数。
