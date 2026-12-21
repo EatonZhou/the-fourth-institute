@@ -6,18 +6,20 @@ from functools import cache
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from management_common.resource.identity import get_resource_type_registry
+from management_portal.resource_pages import RESOURCE_PAGES
 
-# Knowledge entries open in the shared knowledge page; Experiment has its own page.
-KNOWLEDGE_ENTRY_TYPES = frozenset(
-    kind for kind, declaration in get_resource_type_registry().declarations.items()
-    if declaration["category"] == "knowledge_entry" and kind != "experiment"
-)
+# A type and its catalog section need not have the same name.
+_PAGE_BY_TYPE = {
+    kind: RESOURCE_PAGES[declaration["catalog_section"]]
+    for kind, declaration in get_resource_type_registry().declarations.items()
+    if declaration["catalog_section"] in RESOURCE_PAGES
+}
+KNOWLEDGE_ENTRY_TYPES = frozenset(kind for kind, page in _PAGE_BY_TYPE.items() if page.section == "knowledge")
 # The core pages of each type.  An installed feature with its own page for a
 # type replaces the entry (``resource.portal_routes``): with the Projects page a
 # Project opens there instead of in the knowledge filtered by it.
 RESOURCE_PORTAL_ROUTES = {
-    **{kind: ("/resource/knowledge", "item") for kind in KNOWLEDGE_ENTRY_TYPES},
-    **{kind: (f"/resource/{kind}", "item") for kind in ("skill", "repo", "article", "experiment", "device", "tool")},
+    **{kind: (page.path, "item") for kind, page in _PAGE_BY_TYPE.items() if not page.contributed_route},
     "paper": ("/paper", "paper"),
     "test": ("/wall", "case"),
     "resident": ("/lineage", "resident"),
@@ -27,7 +29,7 @@ RESOURCE_PORTAL_ROUTES = {
     "chatroom": ("/lineage", "chatroom"),
     "workbench": ("/workbenches/view", "id"),
     "template": ("/template-workshop", "template"),
-    "project": ("/resource/knowledge", "project"),
+    "project": (RESOURCE_PAGES["knowledge"].path, "project"),
 }
 RESOURCE_PORTAL_CONTEXT = {"resident": {"lineage": "lineage"},
                            "family": {"lineage": "lineage"}}
@@ -55,6 +57,7 @@ def portal_routes() -> dict[str, tuple[str, str]]:
 
 def portal_route_contract() -> dict:
     routes = portal_routes()
+    sections = {page.section for kind, page in _PAGE_BY_TYPE.items() if kind in routes}
     identity_parameters = {
         parameter for _, parameter in routes.values()
     } | {
@@ -62,18 +65,19 @@ def portal_route_contract() -> dict:
     } | {"semantic"}
     return {
         "schema": "tfi.resource-portal-routes",
+        "pages": {
+            key: {"path": page.path, "detail": page.detail, "project_filter": page.project_filter,
+                  "semantic_search": page.semantic_search}
+            for key, page in RESOURCE_PAGES.items() if key in sections
+        },
         "routes": [
             {
                 "resource_type": kind,
                 "path": path,
                 "parameter": parameter,
                 "context": RESOURCE_PORTAL_CONTEXT.get(kind, {}),
-                "detail_kind": "knowledge" if kind in KNOWLEDGE_ENTRY_TYPES else kind,
-                "embed_parameter": (
-                    "embedded"
-                    if kind in KNOWLEDGE_ENTRY_TYPES | {"skill", "repo", "article", "experiment", "device"}
-                    else ""
-                ),
+                "detail_kind": _PAGE_BY_TYPE[kind].section if kind in _PAGE_BY_TYPE else kind,
+                "embed_parameter": "embedded" if kind in _PAGE_BY_TYPE and _PAGE_BY_TYPE[kind].embedded else "",
             }
             for kind, (path, parameter) in sorted(routes.items())
         ],

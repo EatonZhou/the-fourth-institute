@@ -140,6 +140,7 @@
   }
 
   window.PortalMotion = Object.freeze({
+    normalize: normalizeMotionMode,
     apply: applyMotionMode,
     mode: () => normalizeMotionMode(document.documentElement.dataset.portalMotion),
     modes: MOTION_MODES.slice(),

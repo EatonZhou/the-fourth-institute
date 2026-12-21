@@ -14,7 +14,7 @@ import re
 import time
 from datetime import date
 from pathlib import Path
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 
 import yaml
 
@@ -30,6 +30,7 @@ from management_common.text_values import strip_quotes
 from management_portal.resources import get_resource_service
 from management_portal.resources.knowledge_move_locks import knowledge_identity_lock
 from management_portal.resources import resource_views
+from management_portal.resources.portal import portal_url_for_address
 
 from knowledge_board_lan.knowledge_details import _article_item_record, _indexed_item_files
 from knowledge_board_lan.knowledge_source import (
@@ -807,7 +808,6 @@ def resolve_knowledge_address(address: str, *, actor: str = "") -> dict:
     )
     kb_id = str(item.get("kb_id") or "")
     resource_type = str(item.get("type") or "knowledge")
-    resource_category = resource_type if resource_type in {"skill", "article", "experiment"} else "knowledge"
     selected_path = Path(str(item.get("selected_path") or ""))
     clean_address = str(item.get("address") or kb_id)
     public_item = public_item_record(item)
@@ -825,7 +825,7 @@ def resolve_knowledge_address(address: str, *, actor: str = "") -> dict:
         "content_language": _file_language(selected_path),
         "filename": selected_path.name,
         "resolved_path": str(selected_path),
-        "portal_url": f"/resource/{resource_category}?item={quote(kb_id, safe='')}",
+        "portal_url": portal_url_for_address(kb_id, resource_type),
         "exists": filesystem_path(selected_path).is_file(),
     }
 

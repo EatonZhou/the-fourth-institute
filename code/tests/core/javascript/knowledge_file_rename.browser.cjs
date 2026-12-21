@@ -102,6 +102,7 @@ const html = fs.readFileSync(path.join(root, htmlPath), 'utf8')
       el.modal.hidden = false; el.modal.style.display = 'flex';
       window.resetDetailChat = () => { throw Error('Rename must not reset private chat'); };
     });
+    await page.addScriptTag({ content: fs.readFileSync(0, 'utf8') });
     for (const name of scripts) await page.addScriptTag({ content: source(name) });
     await page.evaluate(() => {
       // Identity can announce itself before knowledge_board.js initializes state.
@@ -220,6 +221,7 @@ const html = fs.readFileSync(path.join(root, htmlPath), 'utf8')
     for (const type of ['skill', 'article', 'experiment']) {
       await page.evaluate(type => { state.selected.type = type; syncDetailButtons(); }, type);
       assert.equal(await page.locator('#mRename').isVisible(), false);
+      assert.equal(await page.evaluate(() => usesPackageStyleEditor()), type !== 'article');
     }
     await page.evaluate(() => {
       state.selected.type = 'concept'; detailDocumentSession.snapshot().payload.can_edit = false; syncDetailButtons();

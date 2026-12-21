@@ -127,8 +127,7 @@
           : {};
         return capabilities.edit === true && capabilities.save === true;
       }
-      const kind = window.PortalPreviewContract.normalizeKind(document);
-      if (!["markdown", "json", "jsonl", "text", "code"].includes(kind) || document.binary || document.truncated) return false;
+      if (document.truncated || !window.PortalPreviewContract.isTextDocument(document)) return false;
       // The save button runs UpdateWorkspaceFile; the preview says whether this caller may run it on this file.
       return Boolean(workspaceFileAddress(document)) && document.allows?.UpdateWorkspaceFile === true;
     }

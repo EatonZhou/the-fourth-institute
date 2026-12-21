@@ -132,6 +132,7 @@ def test_portal_operations_ui():
 @pytest.mark.parametrize("device_access", [True, False])
 def test_colab_device_uses_configured_run_script(device_access):
     import re
+    from management_portal.resources.portal import portal_route_script
 
     from playwright.sync_api import expect, sync_playwright
 
@@ -200,6 +201,7 @@ def test_colab_device_uses_configured_run_script(device_access):
             page.evaluate("allowed => { window.deviceAccess = allowed; }", device_access)
             page_errors = []
             page.on("pageerror", lambda error: page_errors.append(str(error)))
+            page.add_script_tag(content=portal_route_script().decode())
             page.add_script_tag(url="http://portal.test/static/resource_catalog.js")
             assert not page_errors, page_errors
             page.evaluate("dispatchEvent(new PopStateEvent('popstate'))")

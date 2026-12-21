@@ -88,8 +88,8 @@ async function check(name) {
       },
     };
   }
+  w.eval(fs.readFileSync(0, 'utf8'));
   if (queryActions) {
-    w.PortalResourceRoutes = {routes: []};
     w.eval(fs.readFileSync(path.join(root, 'management_portal/static/portal_resource_detail.js'), 'utf8'));
   }
   w.PortalResourceDetail = {

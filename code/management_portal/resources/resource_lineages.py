@@ -1,10 +1,11 @@
 """Resolve ordinary shared Lineages using the Resource page taxonomy."""
 from __future__ import annotations
 
+from management_portal.resource_pages import CHAT_TYPES
 from .service_ports import service_ports
 from .portal import KNOWLEDGE_ENTRY_TYPES
 
-RESOURCE_PAGE_TYPES = frozenset({"article", "repo", "skill", "experiment", "device"})
+RESOURCE_PAGE_TYPES = frozenset(CHAT_TYPES) - {"knowledge"}
 
 
 def resource_lineage_scope(resource_type: str) -> str:

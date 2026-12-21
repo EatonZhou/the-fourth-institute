@@ -1,35 +1,39 @@
 (function () {
   "use strict";
 
-  const CATEGORIES = Object.freeze({
+  const PAGE_OPTIONS = Object.freeze({
     tool: {
       label: window.PortalI18n.t("工具"),
       search: "工具标题 / 预览 / ID",
       pageSize: 50,
+      groupByLabel: true,
     },
     skill: {
       label: window.PortalI18n.t("Skill"),
-      plural: "Skills",
       search: "Skill 标题 / 预览 / ID",
     },
     experiment: {
       label: window.PortalI18n.t("Experiment"),
-      plural: "Experiments",
       search: "Experiment 标题 / 预览 / ID",
     },
     device: {
       label: window.PortalI18n.t("Device"),
-      plural: "Devices",
       search: "设备标题 / 预览 / ID",
     },
     report: {
       label: window.PortalI18n.t("Report"),
-      plural: "Reports",
       search: "汇报标题 / 预览 / ID",
+      groupByLabel: true,
     },
   });
-  const SHARED_DETAIL_CATEGORIES = new Set(["skill", "experiment"]);
-  const SEMANTIC_CATEGORIES = new Set(["skill", "experiment"]);
+  const CATEGORIES = Object.freeze(Object.fromEntries(
+    Object.entries(window.PortalResourceRoutes.pages)
+      .filter(([, page]) => page.detail !== "native")
+      .map(([key, page]) => [key, {
+        label: window.PortalI18n.t(key), search: "标题 / 预览 / ID",
+        ...PAGE_OPTIONS[key], ...page,
+      }]),
+  ));
   const resourceStateHtml = (message, options = {}) => window.PortalUIPrimitives.asyncStateHtml({
     state: options.state || "empty",
     title: options.title || "",
@@ -111,8 +115,7 @@
     owner: `resource-catalog:${state.category}`,
     parameter: "item",
   });
-  let frameDetailHost = null;
-  let localDetailHost = null;
+  let detailHost = null;
   let projectFilterDropdown = null;
   const resourceServiceControls = () => document.querySelectorAll([
     "[data-portal-board-toolbar] button",
@@ -149,9 +152,9 @@
   function currentCategory() {
     const pathMatch = window.location.pathname.match(/^\/resource\/([^/]+)/);
     const fromPath = String(pathMatch?.[1] || "").toLowerCase();
-    if (CATEGORIES[fromPath]) return fromPath;
+    if (Object.hasOwn(CATEGORIES, fromPath)) return fromPath;
     const fromQuery = String(new URLSearchParams(window.location.search).get("category") || "").toLowerCase();
-    return CATEGORIES[fromQuery] ? fromQuery : "skill";
+    return Object.hasOwn(CATEGORIES, fromQuery) ? fromQuery : "skill";
   }
 
   const esc = value => window.PortalUIPrimitives.escapeHtml(value);
@@ -203,6 +206,7 @@
     idempotencyKey: `resource:${name}:${globalThis.PortalUIPrimitives.randomUUID()}`,
   }));
 
+  const page = CATEGORIES[state.category];
   const isTool = state.category === "tool";
   if (isTool) elements.detailPanel.removeAttribute("data-portal-detail-size");
   const toolCatalog = isTool ? window.PortalCatalogTools.mount({
@@ -261,7 +265,7 @@
   function openFrameDetail(id, options = {}) {
     const category = state.category;
     setFilterOpen(false);
-    return frameDetailHost.open({
+    return detailHost.open({
       resourceId: id,
       resourceType: category,
       detailKind: category,
@@ -273,10 +277,6 @@
     });
   }
 
-  function closeFrameDetail(options = {}) {
-    return frameDetailHost.close(options);
-  }
-
   function configurePage() {
     const config = CATEGORIES[state.category];
     document.body.dataset.resourceCategory = state.category;
@@ -285,14 +285,16 @@
     elements.query.setAttribute("data-portal-i18n-attrs", JSON.stringify({ placeholder: config.search }));
     elements.query.placeholder = window.PortalI18n.t(config.search);
     elements.deviceRegisterOpen.hidden = state.category !== "device";
-    if (isTool) {
+    if (!page.project_filter) {
       elements.filterToggle.closest("[data-portal-board-filter]").hidden = true;
       elements.filterSummary.hidden = true;
+    }
+    if (isTool) {
       elements.toolRegister.hidden = false;
       elements.toolRegister.disabled = true;
     }
-    elements.semanticButton.hidden = !SEMANTIC_CATEGORIES.has(state.category);
-    elements.semanticPanel.hidden = !SEMANTIC_CATEGORIES.has(state.category);
+    elements.semanticButton.hidden = !page.semantic_search;
+    elements.semanticPanel.hidden = !page.semantic_search;
     if (state.category === "device" && new URLSearchParams(window.location.search).has("device_view")) {
       writeQuery({ device_view: "" });
     }
@@ -304,7 +306,7 @@
   }
 
   function initializeSemanticSearch() {
-    if (!SEMANTIC_CATEGORIES.has(state.category)) return;
+    if (!page.semantic_search) return;
     state.semanticSearch = window.PortalSemanticSearch?.create({
       input: elements.query,
       button: elements.semanticButton,
@@ -406,7 +408,7 @@
     const selected = queryState().project;
     if (selected && projects.includes(selected)) return selected;
     if (projects.length) return projects[0];
-    if (state.category === "tool" || state.category === "report") return CATEGORIES[state.category].label;
+    if (page.groupByLabel) return page.label;
     return "Unassigned";
   }
 
@@ -947,7 +949,7 @@
     state.lastPayload = payload;
     const allRecords = Array.isArray(payload.resources) ? payload.resources : [];
     state.records = allRecords;
-    if (!isTool) renderProjectOptions(allRecords);
+    if (page.project_filter) renderProjectOptions(allRecords);
     const records = state.semanticSearch
       ? state.semanticSearch.filterAndSort(
           allRecords,
@@ -1017,7 +1019,7 @@
     const filters = { resource_types: [state.category], include_attributes: true, limit: CATEGORIES[state.category].pageSize || RESOURCE_QUERY_LIMIT };
     if (cursor) filters.cursor = cursor;
     if (current.q) filters.q = current.q;
-    if (current.project && !isTool) filters.projects = [current.project];
+    if (current.project && page.project_filter) filters.projects = [current.project];
     try {
       let payload = await catalogRead("QueryResourceCatalog", filters, {signal: controller.signal});
       if (requestSequence !== state.requestSequence) return;
@@ -1645,119 +1647,121 @@
     elements.count.textContent = state.category === "device"
       ? window.PortalI18n.text`${state.records.length} 个设备`
       : window.PortalI18n.text`${state.records.length} 项`;
-    if (frameDetailHost.snapshot().resourceId === id) frameDetailHost.close();
-    if (localDetailHost.snapshot().resourceId === id) localDetailHost.close({ force: true });
+    if (detailHost?.snapshot().resourceId === id) detailHost.close({ force: true });
   }
 
-  function initDetailHosts() {
-    frameDetailHost = window.PortalResourceDetail.createFrameHost({
-      overlay: elements.frameDetail,
-      frame: elements.frameDetailFrame,
-      loading: elements.frameDetailLoading,
-      title: resource => `${CATEGORIES[resource.detailKind]?.label || window.PortalI18n.t("Resource")} detail`,
-      loadingText: resource => window.PortalI18n.text`正在打开 ${CATEGORIES[resource.detailKind]?.label || window.PortalI18n.t("Resource")}…`,
-      updateLocation: resourceId => {
-        if (resourceId) detailHistory.open(resourceId);
-        else if (queryState().item) detailHistory.close();
-      },
-      onStateChange: (snapshot, reason) => {
-        if (reason !== "loading") return;
-        state.selectedId = snapshot.resourceId;
-        state.detailSequence += 1;
-        detailHistory.acceptCurrent();
-      },
-      onChanged: refreshDetailCard,
-      onDeleted: removeDetailCard,
-      onClose: () => {
-        destroyDetailWorkbench();
-        state.selectedId = "";
-        state.detailSequence += 1;
-      },
-      onCloseTimeout: () => {
-        detailHistory.restoreAccepted();
-        window.PortalUI.toast(window.PortalI18n.t("资源详情暂未响应关闭请求，请稍后重试。"), "error");
-      },
-      onCloseBlocked: () => {
-        detailHistory.restoreAccepted();
-      },
-    });
-    localDetailHost = window.PortalResourceDetail.createLocalHost({
-      modal: elements.detail,
-      initialFocus: elements.detailPanel,
-      updateLocation: resourceId => {
-        if (resourceId) detailHistory.open(resourceId);
-        else if (queryState().item) detailHistory.close();
-      },
-      onLoading: resource => {
-        state.selectedId = resource.resourceId;
-        state.detailSequence += 1;
-        setFilterOpen(false);
-        if (isTool) toolCatalog.loading(resource.payload);
-        else renderDeviceDetailLoading(resource.payload);
-      },
-      load: async (resource, {signal} = {}) => {
-        if (isTool) {
-          const [result] = await Promise.all([
-            window.PortalInstructionClient.execute("ReadResource", {address: resource.resourceId}, {signal}),
-            toolCatalog.loadType().catch(() => null),
-          ]);
-          const document = JSON.parse(result.text);
-          if (document.resource_type !== "tool" || document.resource_id !== resource.resourceId) {
-            throw new Error(window.PortalI18n.t("无法读取工具。"));
-          }
-          return {document};
+  // Local details share history, cancellation and focus. Each provider supplies
+  // the parts that depend on its own read contract and presentation.
+  const localDetails = {
+    tool: {
+      loading: record => toolCatalog.loading(record),
+      async load(resource, {signal} = {}) {
+        const [result] = await Promise.all([
+          window.PortalInstructionClient.execute("ReadResource", {address: resource.resourceId}, {signal}),
+          toolCatalog.loadType().catch(() => null),
+        ]);
+        const document = JSON.parse(result.text);
+        if (document.resource_type !== resource.resourceType || document.resource_id !== resource.resourceId) {
+          throw new Error(window.PortalI18n.t("无法读取工具。"));
         }
-        const resolutionResult = await resolveDevice(resource.resourceId, {signal}, resource.payload?.attributes).catch(error => ({ __error: error }));
-        return {
-          record: resource.payload,
-          resolution: resolutionResult?.__error ? null : resolutionResult,
-          warning: resolutionResult?.__error?.message || String(resolutionResult?.__error || ""),
-        };
+        return {document};
       },
-      present: payload => {
-        if (isTool) toolCatalog.renderDetail(payload);
-        else renderDeviceDetail(payload.record, payload.resolution, payload.warning);
+      present: payload => toolCatalog.renderDetail(payload),
+      error: (error, resource) => toolCatalog.error(error, resource.resourceId),
+      close: () => toolCatalog.close(),
+    },
+    device: {
+      loading: renderDeviceDetailLoading,
+      async load(resource, {signal} = {}) {
+        const record = resource.payload;
+        try {
+          return {record, resolution: await resolveDevice(resource.resourceId, {signal}, record?.attributes), warning: ""};
+        } catch (error) {
+          return {record, resolution: null, warning: error?.message || String(error)};
+        }
       },
-      onError: (error, resource) => {
-        if (isTool) toolCatalog.error(error, resource.resourceId);
-        else renderDeviceDetail(resource.payload, null, error.message || String(error));
+      present: payload => renderDeviceDetail(payload.record, payload.resolution, payload.warning),
+      error: (error, resource) => renderDeviceDetail(resource.payload, null, error.message || String(error)),
+    },
+  };
+
+  function initDetailHost() {
+    const provider = localDetails[state.category];
+    const shared = {
+      updateLocation: resourceId => {
+        if (resourceId) detailHistory.open(resourceId);
+        else if (queryState().item) detailHistory.close();
       },
       onChanged: refreshDetailCard,
       onDeleted: removeDetailCard,
       onClose: () => {
-        toolCatalog?.close();
+        provider?.close?.();
         destroyDetailWorkbench();
         state.selectedId = "";
         state.detailSequence += 1;
       },
-    });
+    };
+    if (page.detail === "knowledge") {
+      detailHost = window.PortalResourceDetail.createFrameHost({
+        ...shared,
+        overlay: elements.frameDetail,
+        frame: elements.frameDetailFrame,
+        loading: elements.frameDetailLoading,
+        title: () => `${page.label} detail`,
+        loadingText: () => window.PortalI18n.text`正在打开 ${page.label}…`,
+        onStateChange: (snapshot, reason) => {
+          if (reason !== "loading") return;
+          state.selectedId = snapshot.resourceId;
+          state.detailSequence += 1;
+          detailHistory.acceptCurrent();
+        },
+        onCloseTimeout: () => {
+          detailHistory.restoreAccepted();
+          window.PortalUI.toast(window.PortalI18n.t("资源详情暂未响应关闭请求，请稍后重试。"), "error");
+        },
+        onCloseBlocked: () => detailHistory.restoreAccepted(),
+      });
+    } else if (page.detail === "local") {
+      detailHost = window.PortalResourceDetail.createLocalHost({
+        ...shared,
+        modal: elements.detail,
+        initialFocus: elements.detailPanel,
+        onLoading: resource => {
+          state.selectedId = resource.resourceId;
+          state.detailSequence += 1;
+          setFilterOpen(false);
+          provider.loading(resource.payload);
+        },
+        load: provider.load,
+        present: provider.present,
+        onError: provider.error,
+      });
+    }
   }
 
   function closeDetail({ updateUrl = true } = {}) {
     state.detailSequence += 1;
-    if (SHARED_DETAIL_CATEGORIES.has(state.category) && frameDetailHost?.snapshot().status !== "empty") {
-      closeFrameDetail({ updateLocation: updateUrl });
-      return;
+    if (detailHost && detailHost.snapshot().status !== "empty") {
+      detailHost.close({ updateLocation: updateUrl });
     }
-    localDetailHost?.close({ updateLocation: updateUrl });
   }
 
   async function openDetail(record, options = {}) {
     if (!record) return;
     state.detailSequence += 1;
     const id = String(record.resource_id || "");
-    if (state.category === "report") {
-      const route = window.PortalResourceRoutes.routes.find(item => item.resource_type === "report");
+    if (page.detail === "reader") {
+      const route = window.PortalResourceRoutes.routes.find(item => item.resource_type === state.category);
       const url = new URL(route.path, window.location.origin);
       url.searchParams.set(route.parameter, id);
       window.location.assign(url.href);
       return;
     }
-    if (SHARED_DETAIL_CATEGORIES.has(state.category)) {
+    if (page.detail === "knowledge") {
       openFrameDetail(id, options);
       return;
     }
-    return localDetailHost.open({
+    return detailHost.open({
       resourceId: id,
       resourceType: state.category,
       detailKind: state.category,
@@ -1958,7 +1962,7 @@
       onSuccess: async () => {
         input.value = "";
         await refreshSelectedDeviceDetail().catch(() => {});
-        localDetailHost.markChanged({ operation: "ssh.credential.save" });
+        detailHost.markChanged({ operation: "ssh.credential.save" });
       },
       onError: error => {
         if (message) {
@@ -1979,7 +1983,7 @@
       run: () => resourceInstruction("DeleteDeviceSshCredential", { resource_id: deviceId }),
       onSuccess: async () => {
         await refreshSelectedDeviceDetail().catch(() => {});
-        localDetailHost.markChanged({ operation: "ssh.credential.delete" });
+        detailHost.markChanged({ operation: "ssh.credential.delete" });
       },
       successMessage: "SSH 密码已删除。",
     });
@@ -2187,7 +2191,7 @@
     closeDetail({ updateUrl: false });
   });
 
-  initDetailHosts();
+  initDetailHost();
   configurePage();
   initializeSemanticSearch();
   window.PortalUI?.loadCurrentUser?.().then(user => {

@@ -8,6 +8,11 @@ from unittest import mock
 
 import pytest
 
+from management_common.resource.identity import get_resource_type_registry
+from management_portal.resource_pages import RESOURCE_PAGES
+from management_portal.resources.resource_lineages import resource_lineage_scope
+from management_portal.tools.application_targets import CORE_APPLICATIONS
+from management_portal.tools.search_scopes import RESOURCE_SCOPES
 from management_portal.resources.portal import (
     RESOURCE_PORTAL_ROUTES,
     canonical_portal_location,
@@ -19,6 +24,36 @@ from management_portal.resources.portal import (
 from management_portal.resources.resource_index_records import resource_record
 from management_portal.resources import ResourceService
 from management_portal.resources.access import ResourceAccessPolicy
+
+
+def test_declared_sections_share_page_routes_and_application_scopes():
+    """资源类别、浏览器入口、私有讨论和语义检索沿用同一页的能力声明。"""
+    contract = portal_route_contract()
+    routes = {route["resource_type"]: route for route in contract["routes"]}
+    for kind, declaration in get_resource_type_registry().declarations.items():
+        section = declaration["catalog_section"]
+        if not section:
+            continue
+        page = RESOURCE_PAGES[section]
+        if page.contributed_route and kind not in routes:
+            assert section not in contract["pages"]
+            continue
+        public = contract["pages"][section]
+        route = routes[kind]
+        assert route["detail_kind"] == section
+        assert bool(route["embed_parameter"]) == page.embedded
+        assert public["path"] == f"/resource/{section}"
+        if page.detail != "reader":
+            assert route["path"] == public["path"]
+        assert public["project_filter"] == page.project_filter
+        assert public["semantic_search"] == (section in RESOURCE_SCOPES)
+        assert ("semantic_search:" + section in CORE_APPLICATIONS) == page.semantic_search
+        assert ("resource_chat:" + section in CORE_APPLICATIONS) == page.chat
+        if page.chat:
+            assert resource_lineage_scope(kind) == "resource-chat:" + section
+        else:
+            with pytest.raises(ValueError):
+                resource_lineage_scope(kind)
 
 
 @pytest.mark.parametrize("kind", sorted(set(RESOURCE_PORTAL_ROUTES) - {"project"}))

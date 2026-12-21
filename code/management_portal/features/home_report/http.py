@@ -211,16 +211,13 @@ def _page(request, parsed, actor):
     return _serve_bytes(request, 200, page.encode(), "text/html; charset=utf-8")
 
 
-def _catalog_page(request, parsed, actor):
-    from management_portal.web import frontend_assets
-    from management_portal.web.http_documents import _serve_bytes
-    return _serve_bytes(request, 200, frontend_assets.template("resource_catalog.html"), "text/html; charset=utf-8")
-
-
 def routes(_shell=None):
+    from management_portal.resource_pages import RESOURCE_PAGES
+    from management_portal.web.http_resources import catalog_page_routes
+
     route = http_auth._principal_route
-    return (route("GET", "/resource/report", _catalog_page, "home-report", page=True),
-            route("GET", "/resource/report/", _catalog_page, "home-report", page=True),
+    return (*catalog_page_routes(RESOURCE_PAGES["report"], route=route, group="home-report",
+                                 cache_control=http_responses._SENSITIVE_RESPONSE_CACHE_CONTROL),
             route("GET", "/api/home-report", _get, "home-report"),
             route('GET','/api/home-report/explanations',_explanations,'home-report'),
             route('POST','/api/home-report/explanations',_explanations,'home-report'),

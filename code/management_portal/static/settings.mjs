@@ -272,9 +272,7 @@ export default (function () {
     const renderPreferences = () => {
       const languageSelect = root.querySelector("[data-portal-language]");
       if (languageSelect) languageSelect.value = window.PortalI18n.preference();
-      const motion = ["system", "full", "reduced"].includes(state.preferences?.appearance?.motion)
-        ? state.preferences.appearance.motion
-        : "system";
+      const motion = window.PortalMotion.normalize(state.preferences?.appearance?.motion);
       motionInputs.forEach(input => { input.checked = input.value === motion; });
     };
     const colorPreview = root.querySelector("[data-portal-auto-preview]");

@@ -1,6 +1,7 @@
 """Knowledge projections for the signed-in native page."""
 from knowledge_board_lan import knowledge_backend
 from management_portal.hatg.contracts import InstructionError
+from management_portal.resource_pages import KNOWLEDGE_DETAILS
 from management_portal.hatg.declarations import page_arguments, offset_cursor
 from management_portal.resources import get_resource_service, resource_views
 from . import knowledge_item_chat_backend, web_resources
@@ -11,7 +12,7 @@ def index(inv):
     result = resource_views.knowledge_index(
         active_only=inv.argument("active_only", True), semantic_search_id=inv.argument("semantic", ""),
         offset=args.get("offset", 0), limit=inv.argument("limit"), refresh=inv.argument("refresh", False),
-        excluded_resource_types=("skill", "experiment") if inv.argument("exclude_specialized") else (),
+        excluded_resource_types=KNOWLEDGE_DETAILS if inv.argument("exclude_specialized") else (),
         actor=inv.caller, service=get_resource_service())
     page = result["page"]
     if page["has_more"]:

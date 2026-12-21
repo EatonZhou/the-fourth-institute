@@ -2382,6 +2382,7 @@ modules:
   - management_portal/resources/index.py
   - management_portal/resources/index_runtime.py
   - management_portal/resources/indexed_content.py
+  - management_portal/resources/registered_content.py
   - management_portal/resource_pages.py
   - management_portal/resources/portal.py
   - management_portal/resources/query.py

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {chromium} = require('../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
 
+const routeScript = require('node:fs').readFileSync(0, 'utf8');
 const items = Array.from({length: 13}, (_, i) => ({
   kb_id: 'decision_' + (i + 1).toString(16).padStart(12, '0'),
   title: i === 12 ? 'Unrelated' : 'HATG ISA ' + i,
@@ -20,7 +21,7 @@ const items = Array.from({length: 13}, (_, i) => ({
     await page.route('**/*', async route => {
       const pathname = new URL(route.request().url()).pathname;
       if (pathname === '/resource/knowledge') return route.fulfill({path: process.argv[2]});
-      if (pathname === '/static/portal_resource_routes.js') return route.fulfill({contentType: 'application/javascript', body: 'window.PortalResourceRoutes = {routes: [], text_resource_types: [], identity_parameters: []};'});
+      if (pathname === '/static/portal_resource_routes.js') return route.fulfill({contentType: 'application/javascript', body: routeScript});
       if (pathname.startsWith('/static/')) return route.fulfill({path: staticPath(pathname)});
       if (pathname === '/api/instructions/execute') {
         const {instruction, arguments: args} = route.request().postDataJSON();

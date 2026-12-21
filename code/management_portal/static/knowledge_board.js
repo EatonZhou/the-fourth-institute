@@ -74,11 +74,6 @@ const state = {
     positions: {},
     basePositions: null,
   },
-  detailChat: {
-    fileId: "",
-    loading: false,
-    attachments: [],
-  },
   knowledgeMap: {
     open: false,
     project: "",

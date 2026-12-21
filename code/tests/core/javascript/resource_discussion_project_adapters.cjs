@@ -53,9 +53,17 @@ async function checkAdapter(file) {
       const deps = Object.fromEntries(host.dependencies.map(key => [key, noop]));
       await host.createChat({...deps, state: {selectedId: 'fixture'}, $: () => root}).loadArticleChat();
     } else if (file === 'knowledge_board_chat.js') {
-      Object.assign(w, {el: {}, state: {detailChat: {}}, alertError: noop, createArchiveWorkspace: noop,
+      Object.assign(w, {el: {}, state: {}, alertError: noop, createArchiveWorkspace: noop,
         PortalRefreshCoordinator: {create: noop, portalSubscription: noop}});
       w.initChatWorkspaces();
+      let updates = 0;
+      panel.updateControls = () => { updates += 1; };
+      panel.snapshot = () => { throw Error('The chat panel owns status and queue state'); };
+      panel.openSurface = async target => { assert.equal(target.kb_id, 'fixture'); };
+      await w.loadDetailChat('fixture');
+      w.resetDetailChat();
+      assert.equal(updates, 2);
+      assert.equal(w.state.detailChat, undefined);
     } else {
       w.PortalCommandRegistry = {root: {register: noop}};
       w.PortalRefreshCoordinator = {watchContent: () => noop};

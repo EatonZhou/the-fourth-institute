@@ -8,6 +8,8 @@ import subprocess
 
 import pytest
 
+from management_portal.resources.portal import portal_route_script
+
 
 @pytest.mark.parametrize('case', [
     'close', 'filter', 'latest', 'stale-error', 'failure-retry',
@@ -18,6 +20,6 @@ import pytest
 def test_resource_catalog_detail_lookup_follows_current_navigation(case):
     result = subprocess.run(
         ['node', str(Path(__file__).with_name('javascript') / 'resource_catalog_navigation.cjs'), case],
-        text=True, capture_output=True, timeout=30,
+        input=portal_route_script().decode(), text=True, capture_output=True, timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr

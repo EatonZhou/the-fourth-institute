@@ -5,6 +5,7 @@ import re
 
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.principal.principal_core import validate_user_id
+from management_portal.resource_pages import KNOWLEDGE_DETAILS
 from management_portal.resources import semantic_search_jobs
 from management_portal.tools.semantic_search_surfaces import canonical_surface
 from management_portal.resources.semantic_search_runs import SearchRunSuperseded, require_current_run, run_generation
@@ -93,7 +94,7 @@ def authorized_catalog(job: dict) -> list[dict]:
 
         payload = knowledge_backend.resource_index_snapshot(active_only=False, actor=actor)
         records = [row for row in payload.get('items') or []
-                   if row.get('type') not in {'skill', 'experiment'}]
+                   if row.get('type') not in KNOWLEDGE_DETAILS]
     else:
         from management_portal.resources import resource_views
         from management_portal.resources import get_resource_service

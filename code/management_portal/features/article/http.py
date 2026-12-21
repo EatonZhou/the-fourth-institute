@@ -9,6 +9,7 @@ from management_portal.features.article import build as article_build, build_pro
 from management_portal.features.article import workspace as article_workspace, actions as article_actions
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 from management_portal.resources.git.git import GitAuthenticationRequired, GitOperationError
+from management_portal.resource_pages import RESOURCE_PAGES
 from management_portal.resources import get_resource_service
 from management_portal.features.article import comments as article_comments; from management_portal import permission_system
 
@@ -390,5 +391,5 @@ def routes(_portal):
         *(RouteDefinition(method, f"/api/articles/{{article_id}}/{path}", handler, "portal-articles", match="template")
           for method, path, handler in templates),
         *(RouteDefinition("GET", path, page, "portal-pages-get", page=True)
-          for path in ("/resource/article", "/resource/article/")),
+          for path in RESOURCE_PAGES["article"].paths),
     )

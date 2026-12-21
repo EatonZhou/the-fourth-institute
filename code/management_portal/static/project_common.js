@@ -21,8 +21,6 @@
     article: "文章", workbench: "工作台", device: "设备", dataset: "数据集", model: "模型", test: "测试",
     document: "文档", chatroom: "讨论组", direction: "研究方向",
   });
-  // Resource pages that filter by Project.
-  const CATALOG_TYPES = new Set(["skill", "repo", "experiment", "device", "report"]);
   const DAY = 86_400_000;
 
   function knowledgeTypes() {
@@ -107,8 +105,13 @@
   // The page listing a Project's resources of one type, or "" when no page filters by Project.
   function resourcesHref(type, projectId) {
     const project = encodeURIComponent(projectId);
-    if (knowledgeTypes().has(type)) return `/resource/knowledge?type=${encodeURIComponent(type)}&project=${project}`;
-    if (CATALOG_TYPES.has(type)) return `/resource/${type}?project=${project}`;
+    const routes = window.PortalResourceRoutes;
+    const kind = routes?.routes?.find(route => route.resource_type === type)?.detail_kind;
+    const page = routes?.pages?.[kind];
+    if (page?.project_filter) {
+      const scope = kind === "knowledge" ? `type=${encodeURIComponent(type)}&` : "";
+      return `${page.path}?${scope}project=${project}`;
+    }
     if (type === "workbench") return `/workbenches?project=${project}`;
     return "";
   }

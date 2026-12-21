@@ -10,6 +10,7 @@ import subprocess
 
 import pytest
 
+from management_portal.resources.portal import portal_route_script
 from management_portal.web.page_bootstrap import inject_site_name
 from management_portal.web.page_renderers import render_knowledge_html
 
@@ -70,4 +71,4 @@ def test_fixed_index_collection_return(tmp_path):
     document = tmp_path / "knowledge.html"
     document.write_bytes(inject_site_name(render_knowledge_html()))
     script = ROOT / "tests/core/javascript/knowledge_fixed_index_return.browser.cjs"
-    subprocess.run(["node", str(script), str(document)], cwd=ROOT, check=True, timeout=60)
+    subprocess.run(["node", str(script), str(document)], input=portal_route_script(), cwd=ROOT, check=True, timeout=60)

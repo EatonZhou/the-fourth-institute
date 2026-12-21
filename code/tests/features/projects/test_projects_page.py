@@ -23,7 +23,8 @@ def test_projects_page_lists_opens_and_changes_projects():
     :profiles: local.fixture
     """
     script = Path(__file__).with_name("javascript") / "projects_page.cjs"
-    result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=120)
+    result = subprocess.run(["node", str(script)], input=resource_portal.portal_route_script().decode(),
+                            capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

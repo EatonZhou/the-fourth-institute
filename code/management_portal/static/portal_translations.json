@@ -5151,14 +5151,6 @@
     "en": "Codex {p0} must be an array",
     "zh-CN": "Codex {p0} 必须是数组"
   },
-  "Codex 正在停止": {
-    "en": "Codex is stopping",
-    "zh-CN": "Codex 正在停止"
-  },
-  "Codex 正在处理": {
-    "en": "Codex is processing",
-    "zh-CN": "Codex 正在处理"
-  },
   "Collect": {
     "en": "Collect",
     "zh-CN": "收集"
@@ -34634,10 +34626,6 @@
   "等待": {
     "en": "Waiting",
     "zh-CN": "等待"
-  },
-  "等待 Codex 启动": {
-    "en": "Waiting for Codex to start",
-    "zh-CN": "等待 Codex 启动"
   },
   "等待 Worker/账号并发容量": {
     "en": "Waiting for Worker/account concurrency capacity",

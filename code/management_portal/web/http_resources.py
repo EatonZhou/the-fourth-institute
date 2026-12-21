@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
 from management_portal import resources
+from management_portal.resource_pages import RESOURCE_PAGES, ResourcePage
 from management_portal.resources.content_payload import resolved_media_type
 from management_portal.society_service import SocietyServiceUnavailable
 from management_portal.web import (
@@ -18,6 +19,22 @@ from management_portal.web import (
     web_resources,
 )
 from management_portal.web.http_routes import RouteDefinition
+
+
+def catalog_page_routes(page: ResourcePage, *, route=RouteDefinition, group="portal-pages-get",
+                        cache_control=http_responses._AUTHENTICATED_DOCUMENT_CACHE_CONTROL):
+    """One collection shell and embedded dispatch, with the caller's route and cache policy."""
+    def serve(request, parsed, actor):
+        if page.detail == "knowledge":
+            query = parse_qs(parsed.query)
+            if query.get("item", [""])[0].strip() and query.get("embedded", [""])[0].strip() == "1":
+                return http_documents._serve_authenticated_document(
+                    request, 200, http_documents._prepare_knowledge_html(resource_category=page.section))
+        from management_portal.web import frontend_assets
+        return http_documents._serve_bytes(request, 200, frontend_assets.template("resource_catalog.html"),
+                                           "text/html; charset=utf-8", cache_control=cache_control)
+
+    return tuple(route("GET", path, serve, group, page=True) for path in page.paths)
 
 
 class ResourceHttp:
@@ -165,20 +182,6 @@ class ResourceHttp:
     def knowledge_page(self, request, parsed, actor):
         return http_documents._serve_authenticated_document(request, 200, http_documents._prepare_knowledge_html())
 
-    def skill_page(self, request, parsed, actor, resource_category):
-        qs = parse_qs(parsed.query)
-        item_id = str((qs.get('item') or [''])[0]).strip()
-        embedded_detail = str((qs.get('embedded') or [''])[0]).strip() == '1'
-        if item_id and embedded_detail:
-            return http_documents._serve_authenticated_document(request, 200, http_documents._prepare_knowledge_html(resource_category=resource_category, hide_detail_graph=resource_category == 'article'))
-        return http_documents.serve_template(request, 'resource_catalog.html')
-
-    def device_page(self, request, parsed, actor):
-        return self.catalog_page(request, parsed, actor)
-
-    def catalog_page(self, request, parsed, actor):
-        return http_documents.serve_template(request, 'resource_catalog.html')
-
     def semantic_search(self, request, parsed, actor, operation):
         payload = http_request_body._read_request_json(request)
         actor = actor or ''
@@ -232,16 +235,10 @@ class ResourceHttp:
             http_auth._principal_route("GET", "/api/resources/favorites", self.favorites, "portal-resources"),
             http_auth._principal_route("POST", "/api/resources/favorites", self.favorite, "portal-resources-post"),
             http_auth._principal_route("GET", "/api/resources/content", self.content, "portal-resources"),
-            RouteDefinition("GET", "/resource/knowledge", self.knowledge_page, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/knowledge/", self.knowledge_page, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/skill", (lambda request, parsed, actor: self.skill_page(request, parsed, actor, resource_category="skill")), "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/skill/", (lambda request, parsed, actor: self.skill_page(request, parsed, actor, resource_category="skill")), "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/experiment", (lambda request, parsed, actor: self.skill_page(request, parsed, actor, resource_category="experiment")), "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/experiment/", (lambda request, parsed, actor: self.skill_page(request, parsed, actor, resource_category="experiment")), "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/device", self.device_page, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/device/", self.device_page, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/tool", self.catalog_page, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/tool/", self.catalog_page, "portal-pages-get", page=True),
+            *(RouteDefinition("GET", path, self.knowledge_page, "portal-pages-get", page=True)
+              for path in RESOURCE_PAGES["knowledge"].paths),
+            *(route for page in RESOURCE_PAGES.values() if page.catalog and not page.contributed_route
+              for route in catalog_page_routes(page)),
             http_auth._principal_route("POST", "/api/resource-semantic-search/start", (lambda request, parsed, actor: self.semantic_search(request, parsed, actor, operation="start")), "portal-terminal-post"),
             http_auth._principal_route("POST", "/api/resource-semantic-search/refresh", (lambda request, parsed, actor: self.semantic_search(request, parsed, actor, operation="refresh")), "portal-terminal-post"),
             http_auth._principal_route("POST", "/api/resource-semantic-search/delete", (lambda request, parsed, actor: self.semantic_search(request, parsed, actor, operation="delete")), "portal-terminal-post"),

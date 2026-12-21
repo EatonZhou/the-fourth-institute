@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 from html import escape
 
+from management_portal.resource_pages import KNOWLEDGE_DETAILS
+
 
 PORTAL_ROOT = Path(__file__).resolve().parents[2]
 
@@ -16,17 +18,12 @@ def render_knowledge_html(
     portal_root: Path = PORTAL_ROOT,
 ) -> bytes:
     category = str(resource_category or "knowledge").strip().lower()
-    if category not in {"knowledge", "skill", "article", "experiment"}:
+    if category not in {"knowledge", "article", *KNOWLEDGE_DETAILS}:
         raise ValueError(f"unsupported Knowledge resource category: {category}")
     html = (
         Path(portal_root) / "knowledge_board_lan" / "knowledge_board.html"
     ).read_text(encoding="utf-8")
-    title = {
-        "knowledge": "Knowledge",
-        "skill": "Skill",
-        "article": "Article",
-        "experiment": "Experiment",
-    }[category]
+    title = category.capitalize()
     html = re.sub(
         r"<title\b[^>]*>[^<]*</title>",
         f'<title data-portal-site-title=\'["{title}","Resource"]\'>{title} — Resource</title>',

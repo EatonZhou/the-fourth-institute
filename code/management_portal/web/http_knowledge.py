@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode
 
 import knowledge_board_lan.knowledge_backend as knowledge_backend
 from management_portal import resources
+from management_portal.resource_pages import KNOWLEDGE_DETAILS, RESOURCE_PAGES
 from management_portal.resources import resource_views
 from management_portal.web import (
     http_auth,
@@ -21,10 +22,10 @@ class KnowledgeHttp:
     def get_home(self, request, parsed, actor):
         query = parse_qsl(parsed.query, keep_blank_values=True)
         requested_type = next((str(value).strip() for key, value in query if key == 'type'), '')
-        category = requested_type if requested_type in {'skill', 'experiment'} else 'knowledge'
+        category = requested_type if requested_type in KNOWLEDGE_DETAILS else 'knowledge'
         if category != 'knowledge':
             query = [(key, value) for key, value in query if key != 'type']
-        location = f'/resource/{category}'
+        location = RESOURCE_PAGES[category].path
         if query:
             location += f'?{urlencode(query)}'
         request.send_response(302)
@@ -42,7 +43,7 @@ class KnowledgeHttp:
         limit = int(raw_limit) if raw_limit else None
         refresh = str(qs.get('refresh', [''])[0]).strip().lower() in {'1', 'true', 'yes', 'on'}
         try:
-            index = resource_views.knowledge_index(active_only=active_only, semantic_search_id=semantic_id, offset=offset, limit=limit, refresh=refresh, excluded_resource_types=('skill', 'experiment') if resource_surface == 'resource-knowledge' else (), actor=http_auth._get_session_username(request) or '', service=resources.get_resource_service())
+            index = resource_views.knowledge_index(active_only=active_only, semantic_search_id=semantic_id, offset=offset, limit=limit, refresh=refresh, excluded_resource_types=KNOWLEDGE_DETAILS if resource_surface == 'resource-knowledge' else (), actor=http_auth._get_session_username(request) or '', service=resources.get_resource_service())
         except KeyError:
             return http_responses._serve_json(request, 404, {'error': 'semantic search not found'})
         return http_responses._serve_json(request, 200, index)

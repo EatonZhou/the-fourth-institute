@@ -6,6 +6,7 @@ from typing import Any, Iterable
 from urllib.parse import quote
 
 
+from management_portal.resource_pages import KNOWLEDGE_DETAILS
 from management_portal.resources import get_resource_service
 from management_portal.resources.portal import KNOWLEDGE_ENTRY_TYPES
 from management_common.text_values import stripped_text
@@ -13,8 +14,8 @@ from management_common.text_values import stripped_text
 from .access import current_indexed_record
 
 
-# The general knowledge view also includes the two specialized pages.
-_KNOWLEDGE_TYPES = KNOWLEDGE_ENTRY_TYPES | {"experiment", "skill"}
+# The unfiltered knowledge index also serves specialized editors.
+_KNOWLEDGE_TYPES = KNOWLEDGE_ENTRY_TYPES.union(KNOWLEDGE_DETAILS)
 
 
 def _json_value(value: object) -> Any:

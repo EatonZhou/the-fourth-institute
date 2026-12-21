@@ -5,6 +5,7 @@ from urllib.parse import parse_qs
 
 from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, web_resources; from management_portal import permission_system; from management_portal.features.repo import workspace_ai as repo_workspace_ai, workspace_auto_commit as repo_workspace_auto_commit, workspace_descriptions as repo_workspace_descriptions, workspace_files as repo_workspace_files, workspace_operations as repo_workspace_operations, workspace_overview as repo_workspace_overview, workspace_statistics as repo_workspace_statistics, workspace_latex as repo_workspace_latex; from management_portal.resources.git import checkout as repo_workspace_checkout, git as repo_workspace_git, history as repo_workspace_history, network as repo_workspace_network
 from management_portal.web.http_routes import ROUTE_NOT_FOUND
+from management_portal.resource_pages import RESOURCE_PAGES
 from management_portal.resources import get_resource_service
 from management_portal.resources.resource_views import _query_all
 
@@ -231,5 +232,5 @@ def routes(portal):
         http_auth._principal_route('GET', '/api/repos/{repo_id}/workspace/{action}', http.workspace_get, 'portal-repo', match='template'),
         http_auth._principal_route('POST', '/api/repos/descriptions/generate', http.description_generate, 'portal-repo'),
         http_auth._principal_route('POST', '/api/repos/{repo_id}/workspace/{action}', http.workspace_post, 'portal-repo', match='template'),
-        *(http_auth._principal_route('GET', path, page, 'portal-pages-get', page=True) for path in ('/resource/repo', '/resource/repo/')),
+        *(http_auth._principal_route('GET', path, page, 'portal-pages-get', page=True) for path in RESOURCE_PAGES['repo'].paths),
     )

@@ -1,4 +1,5 @@
 'use strict';
+const routeScript = require('node:fs').readFileSync(0, 'utf8');
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
 
 const installFeatureToolFixture = require("../../../support/optional_feature_tool_fixture.cjs");
@@ -37,6 +38,7 @@ const ALPHA = {
     const page = await browser.newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('about:blank');
+    await page.addScriptTag({content: routeScript});
     await page.evaluate(({ projects, alpha }) => {
       const tag = (parts, ...values) => String.raw({ raw: parts }, ...values);
       window.PortalI18n = { t: (x, values = {}) => String(x).replace(/\{p(\d+)\}/g, (m, i) => values['p' + i] ?? m), text: tag, html: tag, locale: () => 'zh-CN' };
@@ -59,7 +61,6 @@ const ALPHA = {
       const pageStates = {};
       window.PortalPageState = { create: name => ({ read: () => ({ ...(pageStates[name] || {}) }), write: patch => { pageStates[name] = { ...(pageStates[name] || {}), ...patch }; } }) };
       window.PortalIdentity = { username: () => 'fixture' };
-      window.PortalResourceRoutes = { routes: [{ resource_type: 'decision', detail_kind: 'knowledge' }, { resource_type: 'paper', detail_kind: 'paper' }] };
       window.PortalAvatarEditor = { loadAssets: async () => {}, read: async () => null, mount: () => ({ destroy() {} }), remember() {} };
       window.MD = { render: text => `<p>${escapeHtml(text)}</p>` };
       window.PortalInstructionClient = { execute: async (name, args) => {
@@ -164,6 +165,11 @@ const ALPHA = {
     assert.equal(await page.$eval('.projectLead [data-team-state]', node => node.dataset.state), 'running');
     assert.equal(await page.$eval('.projectTeamCard', node => node.getAttribute('href')), '/lineage?lineage=lineage_bbbbbbbbbbbb');
     const tiles = await page.$$eval('.projectResourceTile', nodes => nodes.map(node => [node.textContent.trim(), node.getAttribute('href')]));
+    assert.deepEqual(await page.evaluate(() => ['report', 'device', 'article', 'tool', 'risk'].map(type =>
+      PortalProjectCommon.resourcesHref(type, 'A & B'))), [
+      '/resource/report?project=A%20%26%20B', '/resource/device?project=A%20%26%20B', '', '',
+      '/resource/knowledge?type=risk&project=A%20%26%20B',
+    ]);
     assert.deepEqual(tiles, [['5Design', '/resource/knowledge?type=decision&project=Alpha'], ['354论文', null],
       ['1文章', '/resource/article?item=article_111111111111'], ['1仓库', '/resource/repo?item=repo_222222222222']]);
     const searches = () => page.evaluate(() => f.calls.filter(([name]) => name === 'SearchResources').map(([,args]) => args));
@@ -308,6 +314,7 @@ const ALPHA = {
     const english = await browser.newPage();
     english.on('pageerror', error => errors.push(error.message));
     await english.goto('about:blank');
+    await english.addScriptTag({content: routeScript});
     await english.evaluate(() => { window.__PORTAL_LANGUAGE__ = 'en'; window.PortalCompatibility = { identifier: name => `portal-${name}` }; });
     for (const name of ['portal_text', 'portal_translations', 'portal_i18n']) {
       await english.addScriptTag({ path: fixtureStaticPath(name + '.js') });
@@ -319,7 +326,6 @@ const ALPHA = {
       const pageStates = {};
       window.PortalPageState = { create: name => ({ read: () => ({ ...(pageStates[name] || {}) }), write: patch => { pageStates[name] = { ...(pageStates[name] || {}), ...patch }; } }) };
       window.PortalIdentity = { username: () => 'fixture' };
-      window.PortalResourceRoutes = { routes: [{ resource_type: 'decision', detail_kind: 'knowledge' }, { resource_type: 'paper', detail_kind: 'paper' }] };
       window.PortalAvatarEditor = { loadAssets: async () => {}, read: async () => null, mount: () => ({ destroy() {} }), remember() {} };
       window.MD = { render: text => `<p>${escapeHtml(text)}</p>` };
       const answers = {

@@ -499,7 +499,7 @@ async function saveDetail() {
       }
       renderDetailFileTree();
       if (detailGraphEnabled()) loadDetailGraph(resourceId).catch(() => {});
-      if (detailChatPayload()) loadDetailChat(resourceId, { silent: true }).catch(() => {});
+      if (detailChatPayload()) loadDetailChat(resourceId).catch(() => {});
     },
     onError: (err, failed) => window.PortalUI.toast(window.PortalUI.errorMessage(window.PortalI18n.t("保存"), err), "error", {
       retry: () => {
@@ -702,7 +702,6 @@ async function openDetail(fileId, options = {}) {
   state.detailMetaDraft = null;
   state.detailGraph = { fileId, payload: null, loading: detailGraphEnabled(), positions: {}, basePositions: null };
   resetDetailChat();
-  state.detailChat.fileId = fileId;
   renderKnowledgeResourceIdentity(item, fileId);
   el.mSub.textContent = `${item?.project || ""} · ${item?.type || ""} · ${item?.created_at || ""} · importance ${item?.importance ?? 0}`;
   renderDetailFileTree();
@@ -717,7 +716,7 @@ async function openDetail(fileId, options = {}) {
     { skipDiscard: true },
   );
   if (state.detailFileId === fileId) {
-    loadDetailChat(fileId, { silent: true }).catch(alertError);
+    loadDetailChat(fileId).catch(alertError);
   }
   return true;
 }
