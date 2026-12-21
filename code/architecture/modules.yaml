@@ -2725,6 +2725,7 @@ modules:
   - management_portal/society_service/resident/account_policy.py
   - management_portal/society_service/resident/actual_sent_domain.py
   - management_portal/society_service/resident/api_context.py
+  - management_portal/society_service/resident/automatic_models.py
   - management_portal/society_service/resident/backend.py
   - management_portal/society_service/resident/context_evidence.py
   - management_portal/society_service/resident/conversation_activity.py
