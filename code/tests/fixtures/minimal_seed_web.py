@@ -464,6 +464,16 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                 assert not (root / 'unused-output').exists()
                 # Native installation views must not silently manufacture resources.
                 assert request('GET', '/api/workbenches').json()['workbenches'] == []
+                # The seed registers projects before there are any users.
+                # Becoming an administrator later does not confer project access.
+                from management_portal.permission_system.par import PARPermissions
+                from management_portal.permission_system.engine.model import PERMIT, Entry
+                from management_portal.permission_system.engine.store import new_entry_id
+                expected_projects = {project['id'] for project in manifest['minimal_seed']['projects']}
+                permissions = PARPermissions().current()[1].store
+                with permissions.transaction() as connection:
+                    permissions.add(connection, [Entry(new_entry_id(), PERMIT, 'seed_admin', '@read', project_id)
+                                                 for project_id in sorted(expected_projects)])
                 import yaml
                 packaged_knowledge = bundle / manifest['files']['projects'] / 'AI员工/knowledge_base'
                 documents = [yaml.safe_load(path.read_text().split('---', 2)[1])
@@ -478,7 +488,6 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                     assert result['status'] == 'committed', result
                     return result['result']
                 projects = instruction('ListProjects', {})
-                expected_projects = {project['id'] for project in manifest['minimal_seed']['projects']}
                 assert {project['project_id'] for project in projects['projects']} == expected_projects
                 assert ('元胞自动机研究' in expected_projects) is include_examples
                 assert all(project['lineage_count'] == project['resident_count'] == 0
