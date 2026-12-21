@@ -3,6 +3,8 @@
 ``apps.actor`` is the workbench's creator; who may change a workbench is the
 permission system's answer, not a stored list."""
 from __future__ import annotations
+from management_common.database.identifiers import quote_identifier
+from management_common.portal.database import _database_schema
 from management_common.tasks.kinds import TaskKind
 from datetime import timedelta
 from psycopg.types.json import Jsonb
@@ -12,6 +14,32 @@ from management_common.state.registry import ObjectKind, Reading, StateDeclarati
 
 from .derived_rows import RULES
 from .errors import ProjectionError
+
+def rename_project(connection, old_id, new_id, *, apply):
+    """Only live and published revisions are current Project references."""
+    namespace = _database_schema("workbenches")
+    schema = quote_identifier(namespace)
+    versions = f"{schema}.versions"
+    if not connection.execute("SELECT to_regclass(%s)", (versions,)).fetchone()[0]:
+        return {}
+    live = "v.app_id=a.id AND v.revision IN (a.revision,a.published) AND %s=ANY(v.project_ids)"
+    if apply:
+        # Take the same lock as Workbench deletion and lock matching apps before
+        # resolving their current and published revisions for the update.
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (namespace,))
+        connection.execute(f"""SELECT a.id FROM {schema}.apps a
+            WHERE EXISTS (SELECT 1 FROM {versions} v WHERE {live})
+            ORDER BY a.id FOR UPDATE""", (old_id,)).fetchall()
+        # Workbench stores a sorted set of IDs on each version.
+        count = connection.execute(f"""UPDATE {versions} v SET project_ids=ARRAY(
+            SELECT DISTINCT id COLLATE "C" FROM unnest(array_replace(v.project_ids,%s,%s)) AS ids(id)
+            ORDER BY 1)
+            FROM {schema}.apps a WHERE {live}""", (old_id, new_id, old_id)).rowcount
+    else:
+        count = connection.execute(f"SELECT count(*) FROM {schema}.apps a JOIN {versions} v ON {live}",
+                                   (old_id,)).fetchone()[0]
+    return {"workbenches.versions": count} if count else {}
+
 
 STATE = StateDeclaration(
     references=RULES,

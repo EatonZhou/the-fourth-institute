@@ -66,9 +66,9 @@ class ProjectExecutionControl:
         return resident_lifecycle_domain.directory_move_execution_scope(
             resident_ids=resident_ids, actor=self.actor)
 
-    def rewrite_database(self, change, rewriter, *, apply):
+    def rewrite_database(self, change, *, apply, connection=None):
         from .directory_relocation import rewrite_project_database
-        return rewrite_project_database(change, rewriter, apply=apply)
+        return rewrite_project_database(change, apply=apply, connection=connection)
 
     def reconcile_dependencies(self, source, target):
         from .directory_relocation import reconcile_dependencies

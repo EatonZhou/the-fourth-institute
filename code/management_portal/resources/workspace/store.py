@@ -81,6 +81,23 @@ def refresh_directory_dependency(connection, workspace_id, *, registration_paths
     deps.replace(connection, 'workspace', workspace_id, entries, registration_paths=registration_paths)
 
 
+def rename_project(connection, old_id, new_id, *, apply):
+    """Keep ownership, modification time and directory dependencies atomic."""
+    table = '"' + _database_schema('workspace') + '".workspaces'
+    if not connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0]:
+        return {}
+    if apply:
+        rows = connection.execute(
+            f"UPDATE {table} SET owner_id=%s, updated_at=clock_timestamp() "
+            "WHERE owner_id=%s RETURNING workspace_id", (new_id, old_id)).fetchall()
+        for row in rows:
+            refresh_directory_dependency(connection, row['workspace_id'])
+        count = len(rows)
+    else:
+        count = connection.execute(f"SELECT count(*) FROM {table} WHERE owner_id=%s", (old_id,)).fetchone()[0]
+    return {"workspace.workspaces": count} if count else {}
+
+
 def initialize_directory_owner(connection):
     store = WorkspaceStore.__new__(WorkspaceStore)
     store.database = portal_database(schema='workspace')

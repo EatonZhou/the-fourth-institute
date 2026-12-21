@@ -58,7 +58,7 @@ def test_formal_project_rename_rolls_back_repo(world,directory_owners,monkeypatc
     s=get_registry_store()
     with s.writer('repo') as w:w.put('repo',RID,{'id':RID,'project_ids':['Old'],'checkouts':[]})
     before=row()
-    monkeypatch.setattr(project_rename,'_rename_workbench',lambda *a,**k:(_ for _ in ()).throw(RuntimeError('owner failure')))
+    monkeypatch.setattr(project_rename.permission_system,'rename_element',lambda *a,**k:(_ for _ in ()).throw(RuntimeError('owner failure')))
     with pytest.raises(RuntimeError,match='owner failure'):
         project_rename.rename_project('Old','New','alice',execution_control=_Residents())
     assert row()==before and world['old_root'].exists() and not world['new_root'].exists()

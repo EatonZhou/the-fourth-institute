@@ -92,7 +92,7 @@ def test_scope_writers_follow_typed_projects_and_read_back_through_cached_projec
     indexed=[{'resource_id':r,'resource_type':'resident'} for r in (ACTIVE,MEMBER,LEADER,USER,UNKNOWN)]
     reader.attributes_for_records(indexed)
     change=project_rename.plan('Old','New')
-    preview=rewrite_project_database(change,project_rename.Rewriter(change),apply=False)
+    preview=rewrite_project_database(change,apply=False)
     assert rows(store)==before
     project_rename.rename_project('Old','New','alice',execution_control=_Residents())
     canonical=read_records([ACTIVE,MEMBER,LEADER,USER,UNKNOWN])
@@ -125,7 +125,9 @@ def test_scope_update_rolls_back_with_project_transaction(scopes,monkeypatch):
     before=rows(store)
     def fail(*args,**kwargs):
         raise RuntimeError('after-scope-owner')
-    monkeypatch.setattr(project_rename,'_rename_workbench',fail)
+    owners = project_rename.contributions
+    monkeypatch.setattr(project_rename, 'contributions', lambda hook:
+                        (*owners(hook), ('failing-owner', fail)) if hook == 'project.rename_transaction' else owners(hook))
     with pytest.raises(RuntimeError,match='after-scope-owner'):
         project_rename.rename_project('Old','New','alice',execution_control=_Residents())
     assert rows(store)==before
@@ -143,7 +145,7 @@ def test_scope_row_lock_keeps_a_concurrent_identity_edit(scopes):
             assert release.wait(10)
     def rename():
         change=project_rename.ProjectRename('Old','New',world['old_root'],world['old_root'])
-        return rewrite_project_database(change,project_rename.Rewriter(change),apply=True)
+        return rewrite_project_database(change,apply=True)
     with ThreadPoolExecutor(max_workers=2) as pool:
         writer=pool.submit(ordinary)
         assert held.wait(10)
@@ -170,7 +172,7 @@ def test_existing_resident_writer_cannot_restore_a_pre_rename_project_scope(scop
     world,store=scopes
     snapshot=read_records([ACTIVE])[ACTIVE]
     change=project_rename.ProjectRename('Old','New',world['old_root'],world['old_root'])
-    rewrite_project_database(change,project_rename.Rewriter(change),apply=True)
+    rewrite_project_database(change,apply=True)
     # The same storage entry used by save_resident_record receives a stale
     # runtime snapshot; its Project is a read projection, not new authority.
     store.put_resident_record(ACTIVE,snapshot)

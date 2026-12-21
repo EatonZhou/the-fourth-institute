@@ -56,6 +56,22 @@ def install():
     database().install()
 
 
+def rename_project(connection, old_id, new_id, *, apply):
+    """Change the access binding under the same lock as DomainDatabase.transaction('wall')."""
+    namespace = database().database.schema
+    table = f'{identifier(namespace)}.wall_projects'
+    if not connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0]:
+        return {}
+    if apply:
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                           (namespace + ":wall:wall",))
+        count = connection.execute(f"UPDATE {table} SET project_id=%s WHERE project_id=%s",
+                                   (new_id, old_id)).rowcount
+    else:
+        count = connection.execute(f"SELECT count(*) FROM {table} WHERE project_id=%s", (old_id,)).fetchone()[0]
+    return {"portal_wall.wall_projects": count} if count else {}
+
+
 def require_no_registrations(project_id):
     """A successor with the same name must never inherit old WALL registrations."""
     with database().read() as connection:

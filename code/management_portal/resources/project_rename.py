@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from management_common.portal.database import _database_schema, portal_database
+from management_common.portal.database import portal_database
+from management_common.feature_contributions import contributions
 from management_portal import permission_system; from management_portal.resources import project_registry
 
 LOGGER = logging.getLogger(__name__)
@@ -163,45 +164,28 @@ class DatabaseChanges:
         return {"tables": dict(sorted(self.tables.items())), "rows": sum(self.tables.values())}
 
 
-# These are current identity links, not text-bearing columns discovered from
-# information_schema. Keep declarations next to the rename orchestration; paths
-# and feature-owned relations continue through their existing owner callbacks.
-_ID_REFERENCES = (
-    ("workspace", "workspaces", "owner_id", "TRUE"),
-    # Wall project IDs identify a board; this separate column is its Portal
-    # Project access binding (features.wall.backend.register_project).
-    ("portal_wall", "wall_projects", "project_id", "TRUE"),
-)
-_REGISTRY_PROJECT_LISTS = ("article",)
-
-
-def _table(connection, schema, table):
-    target = f"{quote_identifier(_database_schema(schema))}.{quote_identifier(table)}"
-    return target if connection.execute("SELECT to_regclass(%s)", (target,)).fetchone()[0] else None
-
-
-def _registry_reference(collection, document_id, document, change):
-    """Only the fields the registration owners store as Project identities."""
+def _project_reference(document, old_id, new_id):
     result = copy.deepcopy(document)
-    if collection == project_registry.COLLECTION and document_id == project_registry.DOCUMENT_ID:
-        for record in result.get("projects", []):
-            if record.get("id") == change.old_id:
-                record["id"] = change.new_id
-                if (record.get("directory") or {}).get("owner_id") == change.old_id:
-                    record["directory"]["owner_id"] = change.new_id
-    elif collection in _REGISTRY_PROJECT_LISTS:
-        ids = result.get("project_ids")
-        if isinstance(ids, list):
-            result["project_ids"] = [change.new_id if value == change.old_id else value for value in ids]
+    for record in result.get("projects", []):
+        if record.get("id") == old_id:
+            record["id"] = new_id
+            if (record.get("directory") or {}).get("owner_id") == old_id:
+                record["directory"]["owner_id"] = new_id
     return result
 
 
 def _rename_registry(connection, change, changes, *, apply):
     from contextlib import nullcontext
-    from management_portal.resources.registry_store import get_registry_store, collection_tables
+    from management_portal.resources.registry_store import get_registry_store, collection_tables, feature_registry_owners
     registry = get_registry_store()
     tables = collection_tables()
-    collections = (project_registry.COLLECTION, *(kind for kind in _REGISTRY_PROJECT_LISTS if kind in tables))
+    rewrites = {project_registry.COLLECTION: _project_reference}
+    for _, owner in feature_registry_owners():
+        for kind, rewrite in owner.get("rename_project", {}).items():
+            if kind not in owner["tables"]:
+                raise ValueError(f"Unowned registry collection: {kind}")
+            rewrites[kind] = rewrite
+    collections = tuple(rewrites)
     # Use the same collection locks and revision allocator as ordinary writers;
     # re-read after acquiring them, so concurrent unrelated edits are retained.
     with (registry.writer(*collections, connection=connection) if apply else nullcontext(None)) as writer:
@@ -218,7 +202,9 @@ def _rename_registry(connection, change, changes, *, apply):
                 if any(row.get("id") == change.new_id for row in projects):
                     raise RenameBlocked("Project ID 已存在：" + change.new_id)
             for document_id, before in documents.items():
-                after = _registry_reference(collection, document_id, before, change)
+                if collection == project_registry.COLLECTION and document_id != project_registry.DOCUMENT_ID:
+                    continue
+                after = rewrites[collection](before, change.old_id, change.new_id)
                 if after == before:
                     continue
                 changes.registry.setdefault(collection, set()).add(document_id)
@@ -228,93 +214,37 @@ def _rename_registry(connection, change, changes, *, apply):
                     writer.put(collection, document_id, after)
 
 
-def _rename_workbench(connection, change, changes, *, apply):
-    versions = _table(connection, "workbenches", "versions")
-    if not versions:
-        return
-    schema = quote_identifier(_database_schema("workbenches"))
-    live = "v.app_id=a.id AND v.revision IN (a.revision,a.published) AND %s=ANY(v.project_ids)"
-    if apply:
-        # Take the same lock as Workbench deletion and lock matching apps before
-        # resolving their current and published revisions for the update.
-        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (_database_schema("workbenches"),))
-        connection.execute(f"""SELECT a.id FROM {schema}.apps a
-            WHERE EXISTS (SELECT 1 FROM {versions} v WHERE {live})
-            ORDER BY a.id FOR UPDATE""", (change.old_id,)).fetchall()
-        # Workbench stores a sorted set of IDs on each version.
-        count = connection.execute(f"""UPDATE {versions} v SET project_ids=ARRAY(
-            SELECT DISTINCT id COLLATE "C" FROM unnest(array_replace(v.project_ids,%s,%s)) AS ids(id)
-            ORDER BY 1)
-            FROM {schema}.apps a WHERE {live}""", (change.old_id, change.new_id, change.old_id)).rowcount
-    else:
-        count = connection.execute(f"SELECT count(*) FROM {schema}.apps a JOIN {versions} v ON {live}",
-                                   (change.old_id,)).fetchone()[0]
-    if count:
-        changes.tables["workbenches.versions"] = count
+def rewrite_database(connection, change: ProjectRename, *, apply: bool) -> DatabaseChanges:
+    """Join the Society snapshot or transaction, in the same lock order for every rename."""
+    from .repo_store import rename_project
+    from .workspace.store import rename_project as rename_workspaces
 
-
-def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, preserve_tables=()) -> DatabaseChanges:
-    """Enlist the finite current-reference owners in the directory transaction.
-
-    No schema discovery, arbitrary JSON recursion or whole-text replacement.
-    Permission trees and physical paths are delegated to their own owners.
-    Optional domains absent from an installation are not initialized here.
-    """
     changes = DatabaseChanges()
-    database = portal_database(schema="society")
-    with (database.transaction() if apply else database.snapshot()) as connection:
-        if apply:
-            from management_common.directory.dependencies import prepare_write
-            prepare_write(connection)
-            connection.execute("SET LOCAL lock_timeout = '60s'")
-        if change.renames_id:
-            _rename_registry(connection, change, changes, apply=apply)
-            from .repo_store import rename_project
-            repos = rename_project(connection, change.old_id, change.new_id, apply=apply)
-            if repos:
-                changes.registry['repo'] = set(repos)
-                changes.tables['resource_registry.repo_records'] = len(repos)
-            for schema, table, column, predicate in _ID_REFERENCES:
-                if (_database_schema(schema), table) in preserve_tables:
-                    continue
-                target = _table(connection, schema, table)
-                if not target:
-                    continue
-                where = f"{quote_identifier(column)}=%s AND ({predicate.format(schema=quote_identifier(_database_schema(schema)))})"
-                if apply:
-                    if schema == "portal_wall":
-                        # WallState serializes its load/edit/save under this
-                        # DomainDatabase key; take it before updating a field.
-                        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
-                                           (_database_schema(schema) + ":wall:wall",))
-                    extra = ", updated_at=clock_timestamp()" if schema == "workspace" else ""
-                    rows = connection.execute(f"UPDATE {target} t SET {quote_identifier(column)}=%s{extra} WHERE {where} RETURNING *",
-                                              (change.new_id, change.old_id)).fetchall()
-                    count = len(rows)
-                    if schema == "workspace":
-                        from management_portal.resources.workspace.store import refresh_directory_dependency
-                        for row in rows:
-                            refresh_directory_dependency(connection, row['workspace_id'])
-                else:
-                    count = connection.execute(f"SELECT count(*) FROM {target} t WHERE {where}", (change.old_id,)).fetchone()[0]
-                if count:
-                    changes.tables[f"{schema}.{table}"] = count
-            _rename_workbench(connection, change, changes, apply=apply)
-            moved = permission_system.rename_element(connection, change.old_id, change.new_id, apply=apply)
-            if moved:
-                changes.tables["permission.scheme_nodes.path"] = moved
-        if change.moves and apply:
-            from management_portal.resources.directory_move_owner import relocate_nested
-            relocate_nested(connection, change.old_root, change.new_root)
-        if change.moves and change.renames_id and apply:
-            from management_common.instance.locations import stored_location
-            from management_portal.resources.registry_store import get_registry_store
-            with get_registry_store().writer(project_registry.COLLECTION, connection=connection) as writer:
-                document = writer.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID)
-                for record in document['projects']:
-                    if record['id'] == change.new_id:
-                        record['path'] = stored_location(change.new_root)
-                writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)
+    if change.renames_id:
+        _rename_registry(connection, change, changes, apply=apply)
+        repos = rename_project(connection, change.old_id, change.new_id, apply=apply)
+        if repos:
+            changes.registry['repo'] = set(repos)
+            changes.tables['resource_registry.repo_records'] = len(repos)
+        # Registry and Repo first, then Workspace, installed features in declared
+        # order (WALL before Workbench), permissions and finally nested paths.
+        for rename in (rename_workspaces, *(owner for _, owner in contributions("project.rename_transaction"))):
+            changes.tables.update(rename(connection, change.old_id, change.new_id, apply=apply))
+        moved = permission_system.rename_element(connection, change.old_id, change.new_id, apply=apply)
+        if moved:
+            changes.tables["permission.scheme_nodes.path"] = moved
+    if change.moves and apply:
+        from management_portal.resources.directory_move_owner import relocate_nested
+        relocate_nested(connection, change.old_root, change.new_root)
+    if change.moves and change.renames_id and apply:
+        from management_common.instance.locations import stored_location
+        from management_portal.resources.registry_store import get_registry_store
+        with get_registry_store().writer(project_registry.COLLECTION, connection=connection) as writer:
+            document = writer.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID)
+            for record in document['projects']:
+                if record['id'] == change.new_id:
+                    record['path'] = stored_location(change.new_root)
+            writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)
     return changes
 
 
@@ -472,7 +402,6 @@ def rename_project(
 ) -> dict[str, Any]:
     # Papers and the other objects of a feature's shared library live outside
     # the project folder; their relations to the project follow the new ID.
-    from management_common.feature_contributions import contributions
 
     def relate(write: bool) -> dict[str, list[str]]:
         return {feature: relate_project(change.old_id, change.new_id, write=write)
@@ -511,7 +440,7 @@ def rename_project(
                             queue.check_available(path, connection=connection)
                         except FileExistsError as exc:
                             blockers.append({"kind": "directory_reservation", "path": str(path), "reason": str(exc)})
-            database = control.rewrite_database(change, rewriter, apply=False)
+            database = control.rewrite_database(change, apply=False)
             return {
                 **report,
                 "database": database.report(),
@@ -533,10 +462,11 @@ def rename_project(
                     owner_id=change.new_id, actor=actor,
                     terminate=terminate,
                     database=portal_database(schema='society'),
-                    update=lambda connection, source, target: control.rewrite_database(change, rewriter, apply=True),
+                    update=lambda connection, source, target: control.rewrite_database(
+                        change, apply=True, connection=connection),
                     dependencies=control.reconcile_dependencies)
             else:
-                database = control.rewrite_database(change, rewriter, apply=True)
+                database = control.rewrite_database(change, apply=True)
             files = FileChanges()
             relations = relate(write=True)
             from management_portal.identity.avatar_store import scope_avatar_store, scope_subject

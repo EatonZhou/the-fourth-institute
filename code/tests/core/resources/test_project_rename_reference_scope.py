@@ -11,6 +11,7 @@ import pytest
 
 from management_common.portal.database import portal_database
 from management_portal import permission_system
+from management_portal.society_service.directory_relocation import rewrite_project_database
 from management_portal.resources import project_rename, project_registry
 from management_portal.resources.registry_store import get_registry_store, collection_tables
 from tests.support.permission_test_support import permissions  # noqa: F401
@@ -19,7 +20,7 @@ from tests.support.project_rename_test_support import world, _Residents  # noqa:
 
 def rename(world):
     change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
-    return project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=True)
+    return rewrite_project_database(change, apply=True)
 
 
 def registry_rows():
@@ -47,7 +48,7 @@ def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
         w.put('tool',tool['resource_id'],tool)
     before = registry_rows()
     change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
-    preview = project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=False)
+    preview = rewrite_project_database(change, apply=False)
     assert registry_rows() == before
     result = rename(world)
     assert preview.registry == result.registry
@@ -64,7 +65,7 @@ def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
     assert result.tables['resource_registry.project_registration_records'] == 1
     assert result.tables['resource_registry.repo_records'] == 1
     change = project_rename.ProjectRename('New', 'Old', world['old_root'], world['old_root'])
-    project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=True)
+    rewrite_project_database(change, apply=True)
     assert registry.get('article', record['id']) == record
     assert tools.get('tool',tool['resource_id']) == tool
     assert stable(registry_rows()) == stable(before)
@@ -77,7 +78,7 @@ def test_rename_without_article_registry_owner(world, monkeypatch):
               if 'article' not in owner['tables']]
     monkeypatch.setattr(registry_store, 'feature_registry_owners', lambda: owners)
     change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
-    preview = project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=False)
+    preview = rewrite_project_database(change, apply=False)
     assert 'article' not in preview.registry
     assert preview.registry[project_registry.COLLECTION] == {project_registry.DOCUMENT_ID}
     assert rename(world).tables == preview.tables
@@ -101,7 +102,7 @@ def test_workbench_current_and_published_relations_leave_version_content_and_arc
                          VALUES ('app-e2',%s,'Old','Old','Old','',now(),%s)""", (rev, ids))
     before = snapshot()
     change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
-    preview = project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=False)
+    preview = rewrite_project_database(change, apply=False)
     assert preview.tables['workbenches.versions'] == 2
     assert snapshot() == before
     assert rename(world).tables == preview.tables
@@ -145,6 +146,11 @@ def test_late_failure_rolls_back_registry_permission_and_directory(world, monkey
 
     # Finish initial directory registrations before taking the whole-registry snapshot.
     assert get_resource_service()._index().wait_for_refresh(), 'initial resource indexing did not finish'
+    from management_portal.resources.workspace.store import WorkspaceStore
+    store = WorkspaceStore()
+    wid = 'workspace_eeeeeeeeeeee'
+    store.ensure(wid, str(world['old_root'] / 'owned'), owner_id='Old', title='Old')
+    original_workspace = store.rows([wid])[wid]
     before=registry_rows()
     original=permission_system.rename_element
     def fail(*args,**kwargs):
@@ -155,6 +161,9 @@ def test_late_failure_rolls_back_registry_permission_and_directory(world, monkey
     with pytest.raises(RuntimeError,match='e2-after-permission'):
         project_rename.rename_project('Old','New','alice',execution_control=_Residents())
     assert registry_rows()==before
+    assert store.rows([wid])[wid] == original_workspace
+    assert dependency_owner(wid) == 'Old'
+    assert (world['old_root'] / 'summary.md').read_text() == "# Old\n\n目标\n"
     assert world['old_root'].exists() and not world['new_root'].exists()
     assert world['permissions'].holds('alice','@admin','Old')
     assert world['permissions'].store.paths('R',['Old','New']).keys()=={'Old'}
@@ -197,13 +206,25 @@ def test_concurrent_registry_writer_is_read_after_its_commit(world):
     assert doc['projects'][0]['description']=='concurrent edit retained'
 
 
+def dependency_owner(wid):
+    with portal_database(schema='directory_lifecycle').snapshot() as connection:
+        return connection.execute(
+            "SELECT owner_id FROM directory_dependencies WHERE kind='workspace' AND object_id=%s", (wid,)
+        ).fetchone()[0]
+
+
 def test_project_owned_workspace_changes_only_its_current_owner(world):
     from management_portal.resources.workspace.store import WorkspaceStore
     store=WorkspaceStore()
     wid='workspace_eeeeeeeeeeee'
     store.ensure(wid,str(world['old_root']/'owned'),owner_id='Old',title='Old')
     before=store.rows([wid])[wid]
-    rename(world)
+    change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
+    preview = rewrite_project_database(change, apply=False)
+    assert preview.tables['workspace.workspaces'] == 1
+    assert store.rows([wid])[wid] == before and dependency_owner(wid) == 'Old'
+    assert rename(world).tables == preview.tables
+    assert dependency_owner(wid) == 'New'
     after=store.rows([wid])[wid]
     assert after['owner_id']=='New'
     assert after['title']=='Old' and after['path']==before['path']
@@ -217,7 +238,10 @@ def test_wall_access_binding_is_not_its_board_id_title_or_automation(world):
     with db.transaction('wall') as c:
         c.execute("INSERT INTO wall_projects(id,title,root,project_id,automation,schedules,deleting) VALUES ('Old','Old','/outside/Old','Old',%s::jsonb,'{}',FALSE)",
                   (json.dumps({'message':'Old','project_id':'Old'}),))
-    rename(world)
+    change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
+    preview = rewrite_project_database(change, apply=False)
+    assert preview.tables['portal_wall.wall_projects'] == 1
+    assert rename(world).tables == preview.tables
     with db.read() as c:
         row=c.execute("SELECT id,title,root,project_id,automation FROM wall_projects WHERE id='Old'").fetchone()
         assert tuple(row)==('Old','Old','/outside/Old','New',{'message':'Old','project_id':'Old'})

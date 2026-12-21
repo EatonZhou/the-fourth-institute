@@ -45,12 +45,17 @@ def recover_pending_moves():
     return DirectoryMoveStore().recover(dependencies=reconcile_dependencies)
 
 
-def rewrite_project_database(change, rewriter, *, apply):
+def rewrite_project_database(change, *, apply, connection=None):
     """Enlist Project records, Society projections and Handoff references in one transaction."""
     from .business_fact_views import rename_project_projections
     from management_portal.resources.project_rename import rewrite_database
-    database = get_lineage_data_store().database
-    with (database.transaction() if apply else database.snapshot()) as connection:
+    if connection is None:
+        database = get_lineage_data_store().database
+        scope = database.transaction() if apply else database.snapshot()
+    else:
+        from contextlib import nullcontext
+        scope = nullcontext(connection)
+    with scope as connection:
         if apply:
             from management_common.directory.dependencies import prepare_write
             # Directory moves enter with this lock. ID-only renames need the
@@ -59,8 +64,9 @@ def rewrite_project_database(change, rewriter, *, apply):
             prepare_write(connection)
         from .principal_hierarchy import rename_project_scopes
         scopes = rename_project_scopes(connection, change.old_id, change.new_id, apply=apply) if change.renames_id else []
-        result = rewrite_database(change, rewriter, apply=apply,
-            preserve_tables=handoff_location_storage.location_tables())
+        if apply:
+            connection.execute("SET LOCAL lock_timeout = '60s'")
+        result = rewrite_database(connection, change, apply=apply)
         if change.renames_id:
             if apply:
                 count = connection.execute("UPDATE lineages SET project_id=%s WHERE project_id=%s",

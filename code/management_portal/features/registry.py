@@ -126,6 +126,10 @@ Hooks:
 ``test.fixtures`` ``(root, manifest, actor, *, timeout) -> (report, errors)``
     Release what a test run created under ``root``; the report joins the
     cleanup receipt, errors keep the run's files for another attempt.
+``project.rename_transaction`` ``(connection, old_id, new_id, *, apply) -> {table: count}``
+    Inspect or rewrite current Project references on the supplied connection.
+    Owners run in feature order after Workspace and before permissions. No DDL,
+    separate transactions, external effects or writes during preview.
 ``resource.content_roots``
     A provider keyed by the indexed resource type (the feature key). Each call
     yields (resource_id, Path) pairs from its current registered directories.
@@ -224,6 +228,7 @@ CORE_AREAS = (
                        'state.cleanup.Web.workbench:resident': 'management_portal.workbench.derived_rows:cleanup_objects',
                        'state.cleanup.Web.workbench:lineage': 'management_portal.workbench.derived_rows:cleanup_objects',
                        'state.cleanup.Web.workbench:node': 'management_portal.workbench.derived_rows:cleanup_objects',
+                       'project.rename_transaction': 'management_portal.workbench.tables:rename_project',
                        'project.deletion_transaction': 'management_portal.workbench.project_deletion:prepare',
          'instance.update': 'management_portal.workbench.instance_update:update',
          'business_tasks.handlers.Web': 'management_portal.workbench.durable_tasks:register',

@@ -9,7 +9,7 @@ import pytest
 from management_common.directory.cleanup_store import DirectoryCleanupStore
 from management_common.directory.move_store import DirectoryMoveStore
 from management_common.portal.database import portal_database
-from management_portal.resources.project_rename import ProjectRename, Rewriter
+from management_portal.resources.project_rename import ProjectRename
 from management_portal.society_service.directory_relocation import rewrite_project_database
 from management_portal.workbench.store import Store
 from tests.support.registry_support import write_projects
@@ -33,7 +33,7 @@ def test_queue_serializes_page_commit(domain, first, monkeypatch, tmp_path):
     db = portal_database(schema='society')
     change = ProjectRename('Old', 'New', root, target)
     def rename():
-        return rewrite_project_database(change, Rewriter(change), apply=True)
+        return rewrite_project_database(change, apply=True)
 
     mover = DirectoryMoveStore()
     stage = local()

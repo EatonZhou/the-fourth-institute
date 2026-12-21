@@ -65,14 +65,13 @@ def test_paths_change_only_under_the_old_directory(before, after, project_change
 
 
 def test_only_owner_declared_json_fields_are_project_references(project_change):
-    from management_portal.resources.project_rename import _registry_reference
+    from management_portal.features.article.record_storage import OWNER
     doc = {"project_ids": ["ACLink", "ACLinkCoKernel"], "title": "ACLink",
            "memberships": {"ACLink": "admin"}, "config": {"project_id": "ACLink"},
            "binding_id": "portal-chat:sample_admin:project:project:ACLink"}
-    after = _registry_reference("article", "any", doc, project_change)
+    after = OWNER["rename_project"]["article"](doc, project_change.old_id, project_change.new_id)
     assert after == {**doc, "project_ids": ["ACLinkNext", "ACLinkCoKernel"]}
-    for collection in ("repo", "ssh", "tool", "unknown"):
-        assert _registry_reference(collection, 'any', doc, project_change) == doc
+    assert set(OWNER["rename_project"]) == {"article"}
 
 
 def test_rename_is_a_declared_resource_instruction():

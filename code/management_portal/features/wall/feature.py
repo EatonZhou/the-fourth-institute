@@ -21,6 +21,7 @@ FEATURE = {
         'test.design_points': 'management_portal.features.wall.documents:test_design_point_ids',
         'test.wall_project_absent': 'management_portal.features.wall.backend:test_project_absent',
         'test.release_scoped_wall': 'management_portal.features.wall.fixture_lifecycle:release',
+        'project.rename_transaction': 'management_portal.features.wall.store:rename_project',
         'project.name_available': 'management_portal.features.wall.store:require_no_registrations',
         'project.deletion_guard': 'management_portal.features.wall.store:guard_project_deletion',
         'resource.storage': 'management_portal.features.wall.store:install',

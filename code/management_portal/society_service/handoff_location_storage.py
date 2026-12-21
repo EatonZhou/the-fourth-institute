@@ -14,13 +14,6 @@ from management_common.location_records import located_record
 from management_portal.resources.workspace.store import get_workspace_store
 
 
-def location_tables():
-    """Tables exclusively rewritten by this owner, including mixed history/current JSON."""
-    schema = _database_schema('society')
-    return {(schema, table) for table in (
-        'lineage_handoff_items', 'workspace_handoff_work', 'lineage_handoff_invocations')}
-
-
 def _tables():
     schema = _database_schema('society')
     return tuple(f'"{schema}".{name}' for name in (

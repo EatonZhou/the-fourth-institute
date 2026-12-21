@@ -14,4 +14,13 @@ restore = _records.restore
 excluded_from_release = _records.excluded_from_release
 selected_rows = _records.selected_rows
 
-OWNER = {'tables': TABLES, 'initialize': initialize, 'validate': validate}
+
+def rename_project(document, old_id, new_id):
+    ids = document.get('project_ids')
+    if not isinstance(ids, list) or old_id not in ids:
+        return document
+    return {**document, 'project_ids': [new_id if value == old_id else value for value in ids]}
+
+
+OWNER = {'tables': TABLES, 'initialize': initialize, 'validate': validate,
+         'rename_project': {'article': rename_project}}
