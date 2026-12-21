@@ -630,6 +630,9 @@ def test_codex_requests_no_worker_heard_are_reported_from_the_rollouts(tmp_path:
         task_started(-120), token_count(-110, 70_000, 70_000),  # An earlier Execution's turn
         task_started(-30), token_count(-20, 80_000, 150_000),  # reported live
         token_count(-10, 90_000, 240_000),  # ended while no Worker listened
+        {"timestamp": at(-8), "type": "event_msg", "payload": {"type": "token_count", "info": None,
+         "rate_limits": {"limit_id": "codex", "primary": {"used_percent": 1,
+             "window_minutes": 10080, "resets_at": int(now.timestamp()) + 604800}}}},
     ]))
     (day / f"rollout-y-{child}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in [
         {"timestamp": at(-15), "ordinal": 0, "type": "session_meta", "payload": {
@@ -681,6 +684,9 @@ def test_codex_requests_no_worker_heard_are_reported_from_the_rollouts(tmp_path:
 
     deltas = [details for name, details in events if name == "token_usage_delta"]
     assert [delta["usage"]["last"]["inputTokens"] for delta in deltas] == [80_000, 90_000, 40_000]
+    reading, = [details for name, details in events if name == "account_quota_observation"]
+    assert reading["route_id"] == "one" and reading["quota"]["remaining_percent"] == 99
+    assert abs(reading["quota"]["observed_at"] - (now.timestamp() - 8)) < 0.002
     assert deltas[1]["occurred_at"] == at(-10)
     assert deltas[2]["event_id"].startswith(f"{child}:")
 

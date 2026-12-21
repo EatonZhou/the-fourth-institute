@@ -404,6 +404,18 @@ def test_close_switch_waits_for_work_and_eligible_peer(catalog, monkeypatch):
     assert args[2]["target_account"] == "two"
     assert kwargs["intake_transition_id"] == store.resident_record(rid)["intake_transition_id"]
 
+    # The original page still says low, but the finishing turn has just
+    # supplied a newer reading. Reopen the queue without a second restart.
+    restored = {**source, "quota_reserve": {**source["quota_reserve"], "remaining": 99,
+                                             "status": "available", "observed_at": time.time()}}
+    monkeypatch.setattr(observer.execution_port, "service", lambda: SimpleNamespace(
+        accounts=lambda: {"accounts": [restored, peer]}))
+    current = store.resident_record(rid)
+    assert not observer._migrate_closed(resident_catalog.get_catalog(), current,
+                                        current["execution_settings"], source, [source, peer])
+    assert len(calls) == 1
+    assert store.resident_record(rid)["intake_open"]
+
 
 def test_facade_registration_recovers_only_observed_quota_closures(catalog, monkeypatch):
     from tests.support.family_test_support import set_role

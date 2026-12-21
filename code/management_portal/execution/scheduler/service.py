@@ -98,6 +98,15 @@ class Scheduler:
     def binding_quota_states(self, bindings: Mapping[str, str]) -> dict[str, Any]:
         return self.settings.binding_quota_states(bindings)
 
+    def claimed_account(self, execution_id, *, worker_id, claim_token):
+        """Attribute evidence to the claimed request, never to a later Resident binding."""
+        from .rows import json_object, lock_claim
+        with self.changes.connect() as connection:
+            row = lock_claim(connection, execution_id, worker_id, claim_token,
+                             "report quota", fields="request_json")
+            request = json_object(row["request_json"])
+        return self.accounts.for_request(request)
+
     def update_account_quota(self, account_id: str, sample: dict[str, Any]) -> None:
         self.settings.update_account_quota(account_id, sample)
 

@@ -59,6 +59,8 @@ class AccountMonitor:
         from ..providers.balance_adapters import BillingObservations
         self.billing = BillingObservations()
         self._samples = {}
+        # Only serialize publication, never hold this lock across a Provider read.
+        self._quota_writes = {}
         self._usage = {}
         self._usage_store = usage_store if usage_store is not None else AccountUsageStore()
         self._observation_store = observation_store if observation_store is not None else AccountObservationStore()
@@ -165,6 +167,71 @@ class AccountMonitor:
                     logger.warning('Account refresh history write failed for %s (%s)',
                                    account.account_id, type(error).__name__)
 
+    def observe_turn(self, account, evidence):
+        """A claimed turn reports quota only. It cannot refresh login, credits or polling deadlines."""
+        from .quota import finite_number
+        from ..quota_reset_time import normalize_reset_windows
+
+        if (not account or not _subscription(account) or not account.quota_enabled
+                or account.route_id != evidence.get("route_id") or self.stopped.is_set()):
+            return False
+        quota = evidence.get("quota") or {}
+        now = time.time()
+        at = quota.get("observed_at")
+        if not finite_number(at) or not 0 <= now - at < READING_EXPIRES_SECONDS or not quota.get("complete"):
+            return False
+        windows = evidence.get("rate_limits") or []
+        if not windows or any(w.get("observed_at") != at or not finite_number(w.get("resets_at"))
+                              or w["resets_at"] <= now for w in windows):
+            return False
+        sample = normalize_reset_windows({"status": "ok", "checked_at": at,
+                                          "quota": quota, "rate_limits": windows}, now)
+        if not self._publish_sample(account, sample, turn=True):
+            return False
+        self._notify_sample()
+        return True
+
+    def _publish_sample(self, account, sample, *, turn=False):
+        aid = account.account_id
+        with self._lock:
+            writer = self._quota_writes.setdefault(aid, threading.Lock())
+        with writer:
+            with self._lock:
+                previous = self._samples.get(aid) or {}
+            if turn:
+                at = sample["checked_at"]
+                if at <= (previous.get("checked_at") or 0):
+                    return False
+                # One missing plan window must not lift the hold of another.
+                reported = {w["id"] for w in sample["rate_limits"]}
+                if any(w.get("quota_group") == account.provider and w.get("id") not in reported
+                       and (w.get("resets_at") or 0) > at for w in previous.get("rate_limits") or []):
+                    return False
+                sample = merge_windows(sample, previous, now=time.time())
+                sample["credits"] = previous.get("credits")
+            elif previous.get("quota_source") == "turn" and (
+                    (sample.get("quota") or {}).get("observed_at") or sample["checked_at"]) < previous["checked_at"]:
+                return False
+            if account.quota_enabled and self.scheduler.quota_reserve_enabled:
+                credit = sample.get("credits") or {}
+                self.scheduler.update_account_quota(aid, {
+                    **_rationed_quota(sample),
+                    "credits": {**credit, "observed_at": credit.get("observed_at") if turn else sample["checked_at"],
+                                "authenticated": sample.get("status") == "ok"
+                                and self._login_store.login_state(aid) == "logged_in"},
+                })
+            with self._lock:
+                if turn:
+                    sample.update(quota_source="turn", selection_catalog=(self._samples.get(aid) or {}).get("selection_catalog") or {})
+                self._samples[aid] = sample
+            if turn:
+                try:
+                    self._observation_store.append(account.provider, aid, sample,
+                                                   started_at=at, finished_at=time.time(), forced=False)
+                except Exception as error:
+                    logger.warning("Turn quota history write failed for %s (%s)", aid, type(error).__name__)
+        return True
+
     def _refresh_account(self, account, *, force=False, passive=False):
         observed_at = login_now()
         try:
@@ -217,16 +284,9 @@ class AccountMonitor:
                 sample["quota"] = {"status": "available" if known else "unknown", "complete": known,
                                    "remaining_balance": balance.get("amount") if known else None,
                                    "currency": balance.get("currency", ""), "observed_at": observed, "max_age_seconds": 120}
-            if account.quota_enabled and self.scheduler.quota_reserve_enabled:
-                credit = sample.get("credits") or {}
-                self.scheduler.update_account_quota(account.account_id, {
-                    **_rationed_quota(sample),
-                    "credits": {**credit, "observed_at": sample["checked_at"],
-                                "authenticated": sample.get("status") == "ok"
-                                and self._login_store.login_state(account.account_id) == "logged_in"},
-                })
             with self._lock:
                 catalog = (self._samples.get(account.account_id) or {}).get("selection_catalog") or {}
+            self._publish_sample(account, {**sample, "selection_catalog": catalog})
             if not passive:
                 try:
                     native = self.accounts.runtime_catalog(account.account_id)
@@ -247,9 +307,10 @@ class AccountMonitor:
                         logger.warning("Account catalog read failed for %s (%s): %s",
                                        account.account_id, account.provider, error_kind)
                     catalog = {"fresh": False, "checked_at": time.time(), "models": [], "error_kind": error_kind}
-            sample["selection_catalog"] = catalog
-            with self._lock:
-                self._samples[account.account_id] = sample
+                # A turn may have reported newer quota during catalog discovery.
+                with self._lock:
+                    current = self._samples.get(account.account_id) or {}
+                    self._samples[account.account_id] = {**current, "selection_catalog": catalog}
         except Exception as error:
             if self.stopped.is_set():
                 return
@@ -484,6 +545,10 @@ class AccountMonitor:
                 self._observing.discard(account_id)
             if self.stopped.is_set() or future.cancelled() or self._samples.get(account_id) is previous:
                 return
+        self._notify_sample()
+
+    @staticmethod
+    def _notify_sample():
         from management_portal.notifications import publish_projection_change
         publish_projection_change("account_quota", "current", fields=["sample"])
         publish_projection_change("home_status", "accounts", fields=["sample"])

@@ -380,7 +380,7 @@ _ROLLOUT_USAGE_KEYS = {
 
 
 def read_codex_request_usage(
-    path: Path | str, *, since: str, history_start: int = 0,
+    path: Path | str, *, since: str, history_start: int = 0, on_quota=None,
 ) -> list[tuple[str, dict[str, Any], str]] | None:
     """The model requests of the turns a thread started at or after ``since``.
 
@@ -397,6 +397,10 @@ def read_codex_request_usage(
     if not since_ms:
         return None
     requests: list[tuple[str, dict[str, Any], str]] = []
+    # Keep the most recent quota evidence separate from usage deltas. Codex
+    # can report it without token totals, including after a manual reset.
+    latest_quota = None
+    turn_quota = None
     # The requests of the turn being read backwards, until its start is seen.
     turn: list[tuple[str, dict[str, Any], str]] = []
     try:
@@ -418,6 +422,9 @@ def read_codex_request_usage(
                 # Written before ``since``: this turn and every one before it started earlier.
                 turn = []
                 break
+            if kind == "token_count" and on_quota and not latest_quota and not turn_quota:
+                from .quota import turn_quota as project_quota
+                turn_quota = project_quota(payload.get("rate_limits"), epoch_ms(written_at) / 1000)
             if kind == "token_count" and isinstance(payload.get("info"), dict):
                 info = payload["info"]
                 event_id, delta = codex_token_usage_delta({
@@ -428,11 +435,15 @@ def read_codex_request_usage(
                 if event_id:
                     turn.append((event_id, delta, written_at))
             elif kind == "task_started":
+                latest_quota = latest_quota or turn_quota
+                turn_quota = None
                 requests.extend(turn)
                 turn = []
     except (OSError, UnicodeError, json.JSONDecodeError, _ActiveHistoryScanLimit):
         return None
     requests.extend(turn)
+    if latest_quota:
+        on_quota(latest_quota)
     return list(reversed(requests))
 
 

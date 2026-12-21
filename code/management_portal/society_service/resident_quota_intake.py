@@ -267,6 +267,10 @@ def _migrate_closed(catalog, record, settings, account, accounts):
             if (current.get("family") or {}).get("role") != "steward" and not low_quota.has_work(
                     connection, rid, include_active=settings.get("switch_on_quota_close") is True):
                 return False
+    # The turn may have reported recovery after the observer took its page
+    # snapshot. Recheck outside the Resident lock before committing a switch.
+    if not transition.startswith("quota:rejected:") and recheck_quota_closed_intake(current):
+        return False
     receipt = restart_domain.restart_resident_session(rid, rid, {
         **options, "operation": "switch_account", "idempotency_key": "switch:" + transition,
     }, portal_reason="quota_switch", intake_transition_id=transition)

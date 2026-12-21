@@ -613,6 +613,9 @@ def record_event(server: Any, params: dict[str, Any], *, provider_event_number: 
     worker_id = required(params, "worker_id")
     event_type = required(params, "event_type")
     event_details = dict(details) if isinstance(details, dict) else {}
+    if event_type == "account_quota_observation":
+        account = server.scheduler.claimed_account(execution_id, **_claim(params))
+        return {"recorded": server.quota_monitor.observe_turn(account, event_details)}
     if event_type == "token_usage_delta":
         return server.scheduler.record_token_usage_delta(
             execution_id,

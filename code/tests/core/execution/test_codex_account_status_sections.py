@@ -225,3 +225,29 @@ def test_a_failed_usage_read_keeps_its_cause_and_the_usage_warning_names_the_acc
     assert [(item["account_id"], item["status"], item["error_code"]) for item in incomplete] == [("codex_zero", "stale", "TimeoutError")]
     assert agent_status_backend._incomplete_usage_message(incomplete) == (
         "部分账号的原生用量未更新：codex_zero（stale，TimeoutError）；其余数据已刷新")
+
+
+def test_codex_turn_cannot_release_an_omitted_window_or_refresh_credits(monkeypatch):
+    from management_portal.execution.providers.codex.quota import turn_quota
+
+    state, account, client, clock = monitor(monkeypatch)
+    client.request.return_value = {"rateLimits": {
+        "primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 15000},
+        "secondary": {"usedPercent": 100, "windowDurationMins": 10080, "resetsAt": 600000},
+        "credits": {"hasCredits": True, "balance": 20},
+    }}
+    state.refresh_account(account)
+    calls = client.request.call_count
+    clock[0] += 20
+    limits = {"limit_id": "codex", "primary": {
+        "used_percent": 0, "window_minutes": 300, "resets_at": 18000,
+    }}
+    def report():
+        return state.observe_turn(account, dict(turn_quota(limits, clock[0]), route_id=account.route_id))
+
+    assert not report()
+    limits["secondary"] = {"used_percent": 1, "window_minutes": 10080, "resets_at": 610000}
+    assert report()
+    reading = state.scheduler.update_account_quota.call_args.args[1]
+    assert reading["remaining_percent"] == 99 and reading["credits"]["observed_at"] == 1000
+    assert client.request.call_count == calls

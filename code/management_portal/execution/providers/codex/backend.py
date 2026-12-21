@@ -941,15 +941,19 @@ class CodexBackend:
                 (f"{child}:", path, start)
                 for child, path, start in codex_subagent_rollouts(route.codex_home, thread_id, since=since)
             )
+            samples = []
             for prefix, path, start in sources:
                 for event_id, delta, written_at in read_codex_request_usage(
                     path, since=since, history_start=start,
+                    on_quota=samples.append if not prefix and getattr(route, "kind", "") != "api_profile" else None,
                 ) or ():
                     if prefix + event_id not in reported:
                         reported.add(prefix + event_id)
                         context.emit("token_usage_delta", {
                             "event_id": prefix + event_id, "usage": delta, "occurred_at": written_at,
                         })
+            if samples:
+                context.emit("account_quota_observation", {**samples[0], "route_id": route.account_id})
         except ExecutionClaimOwnershipLost:
             return  # The next claimant uses the same rollout and usage identities.
         except Exception:  # noqa: BLE001 - usage reporting never fails a turn

@@ -348,3 +348,42 @@ def test_batch_control_states_match_scheduler_reasons_without_body_or_actor_leak
     assert scheduler.states(selected)[healthy.execution_id]['status'] == 'claimed'
     scheduler.cancel(healthy.execution_id, actor="alice")
     assert scheduler.states(selected)[healthy.execution_id]['scheduler']['cancel_requested']
+
+
+def test_finishing_turn_refreshes_claimed_account_without_active_poll(scheduler):
+    from management_portal.execution import service_rpc
+    from management_portal.execution.providers.codex.quota import turn_quota
+    from management_portal.execution.scheduler.rows import ClaimFenced
+
+    request = submit(scheduler)
+    owner = claim(scheduler)
+    monitor = AccountMonitor(scheduler.accounts, scheduler)
+    server = SimpleNamespace(scheduler=scheduler, quota_monitor=monitor)
+    now = time.time()
+
+    def reading(used, at):
+        value = turn_quota({"limit_id": "codex", "primary": {
+            "used_percent": used, "resets_at": now + 604800, "window_minutes": 10080,
+        }}, at)
+        return dict(value, route_id="one")
+
+    event = dict(worker_id="quota-worker", claim_token=owner["claim_token"], execution_id=request.execution_id,
+                 event_type="account_quota_observation")
+    before = dict(monitor._last_good_read), dict(monitor._last_read_attempt)
+    assert service_rpc.record_event(server, dict(event, details=reading(100, now - 380)))["recorded"]
+    assert scheduler.health()["capacity_partitions"]["codex:one"]["quota_reserve"]["used_up"]
+    with pytest.raises(ClaimFenced):
+        service_rpc.record_event(server, dict(event, claim_token="expired", details=reading(1, now - 1)))
+    mismatch = dict(reading(1, now - 1), route_id="two")
+    assert not service_rpc.record_event(server, dict(event, details=mismatch))["recorded"]
+    data = dict(reading(1, now - 1), account_id="codex_two")
+    assert service_rpc.record_event(server, dict(event, details=data))["recorded"]
+    assert not service_rpc.record_event(server, dict(event, details=reading(100, now - 120)))["recorded"]
+    assert not service_rpc.record_event(server, dict(event, details=reading(100, now + 120)))["recorded"]
+    partitions = scheduler.health()["capacity_partitions"]
+    quota = partitions["codex:one"]["quota_reserve"]
+    assert not quota["used_up"] and quota["remaining"] == 99
+    assert partitions["codex:two"]["quota_reserve"].get("remaining") is None
+    assert before == (monitor._last_good_read, monitor._last_read_attempt)
+    assert turn_quota({"limit_id": "other"}, now) is None
+    assert turn_quota({"limit_id": "codex", "primary": {"used_percent": 0}}, now) is None

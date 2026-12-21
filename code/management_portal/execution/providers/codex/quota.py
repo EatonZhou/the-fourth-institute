@@ -17,6 +17,31 @@ def _codex_limits(payload: dict[str, Any]) -> Any:
     return limits
 
 
+def turn_quota(limits, observed_at):
+    """Project only subscription quota fields from a Codex token_count."""
+    if not isinstance(limits, dict) or limits.get("limit_id") != "codex":
+        return None
+    native = {"limitId": "codex", "rateLimitReachedType": limits.get("rate_limit_reached_type")}
+    for key in ("primary", "secondary"):
+        window = limits.get(key)
+        if window is None:
+            continue
+        if not isinstance(window, dict):
+            return None
+        reset = reset_epoch_seconds(window.get("resets_at"))
+        duration = window.get("window_minutes")
+        used = window.get("used_percent")
+        if (not reset or reset <= observed_at or type(duration) is not int or duration <= 0
+                or type(used) not in (float, int) or not 0 <= used <= 100):
+            return None
+        native[key] = {"usedPercent": used, "windowDurationMins": duration, "resetsAt": reset}
+    payload = {"rateLimits": native}
+    quota = quota_sample(payload, observed_at=observed_at)
+    if not quota.get("complete"):
+        return None
+    return {"quota": quota, "rate_limits": rate_limit_windows(payload, observed_at=observed_at)}
+
+
 def credits(payload: dict[str, Any]) -> dict[str, Any] | None:
     """The account's Codex credits, which pay for work after the plan quota runs out."""
     limits = _codex_limits(payload)
