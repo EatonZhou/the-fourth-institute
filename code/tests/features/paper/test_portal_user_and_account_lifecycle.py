@@ -250,7 +250,8 @@ def test_terminal_close_preserves_device_credential(tmp_path, monkeypatch):
     device_id = "device_123456789abc"
     device.save_device_ssh_password(device_id, PASSWORD, secret_root=tmp_path)
     closed = []
-    monkeypatch.setattr(terminal, "_SESSIONS", {"fixture": SimpleNamespace(actor="fixture-user", session_id="fixture", credential_resource_id=device_id)})
+    monkeypatch.setattr(device, "allows_device_ssh", lambda actor, target: (actor, target) == ("fixture-user", device_id))
+    monkeypatch.setattr(terminal, "_SESSIONS", {"fixture": SimpleNamespace(actor="fixture-user", session_id="fixture", device_id=device_id, credential_resource_id=device_id)})
     monkeypatch.setattr(terminal, "_close_session", lambda session: closed.append(session.session_id))
     assert terminal.control_terminal("fixture-user", "fixture", "close")["alive"] is False
     assert closed == ["fixture"]

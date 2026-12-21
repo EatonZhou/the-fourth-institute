@@ -21,6 +21,9 @@ def bind_paper(owners, monkeypatch):
     from management_portal.permission_system.facts import collect_portal_facts
     owners.permissions = enable(monkeypatch)
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))
+    # This fixture seeds the project before registering its operator.
+    owners.permissions.users(ACTOR)
+    owners.permissions.grant(ACTOR, PROJECT, "@full")
     owners.permissions.place(Fact('workbench', 'workbench_030303030177', {'lineage':owners.lineage_id}, creator=ACTOR))
     store = Store()
     projection = service.ProjectionService(store)
@@ -48,6 +51,9 @@ def seed_legacy(owners, scope, *, migrate=True):
     store.publish(app['workbench_id'], ACTOR, updated['revision'])
     from management_portal.permission_system.facts import collect_portal_facts
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))
+    # This fixture seeds the project before registering its operator.
+    owners.permissions.users(ACTOR)
+    owners.permissions.grant(ACTOR, PROJECT, "@full")
     if migrate:
         from scripts.migrate_paper_history import migrate_conversations
         with store.database.transaction() as conn:

@@ -363,6 +363,7 @@ def test_shared_skill_graph_uses_resource_read_access(tmp_path) -> None:
         assert payload["unresolved_links"] == 1
         assert "_unresolved_links_by_source" not in payload
         service.query.assert_called_once_with(
+            resource_types=sorted(resource_views.KNOWLEDGE_ENTRY_TYPES | {"skill", "experiment"}),
             facets=["knowledge"],
             actor=actor,
             limit=5000,

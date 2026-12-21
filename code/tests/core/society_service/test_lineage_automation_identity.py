@@ -108,8 +108,8 @@ def test_registered_leader_without_permission_cannot_borrow_ambient_user(lineage
 
     permissions.administrator("sample_admin")
     leader = resident(lineage, "Restricted Leader")
-    permissions.deny(leader, lineage, "@viewer")
-    assert not permissions.holds(leader, "@viewer", lineage)
+    permissions.deny(leader, lineage, "@read")
+    assert not permissions.holds(leader, "@read", lineage)
     assert run("GetLineage", {"lineage_id": lineage}).error is None
     activation = lineage_primitives.make_event("time.reached", identity=OperationIdentity.for_actor(leader).to_dict())
     with operation_identity_scope(OperationIdentity.for_actor("sample_admin")):

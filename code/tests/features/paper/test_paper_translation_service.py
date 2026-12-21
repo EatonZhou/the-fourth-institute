@@ -36,6 +36,8 @@ def test_google_success_and_actual_source_private_cache(owner):
     assert owner.google.calls == 1 and owner.execution.submits == 0
     ask(owner, 'other', actor='b')
     assert owner.google.calls == 2
+    assert owner.get("b", first["task_id"])["task_id"] == first["task_id"]
+    owner.revoked.add("b")
     with pytest.raises(PermissionError): owner.get('b', first['task_id'])
     # Operation/body conflicts are checked at the instruction entry point.
 

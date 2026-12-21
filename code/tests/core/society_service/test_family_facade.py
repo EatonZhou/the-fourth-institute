@@ -705,7 +705,7 @@ def test_a_request_stopped_while_routed_is_withdrawn_and_reaches_no_member(facad
     facade_id = facade["resident_id"]
     permissions.users("CASE-A", "intruder")
     permissions.place(Fact("resident", facade_id))
-    permissions.grant("CASE-A", facade_id, "@admin")
+    permissions.grant("CASE-A", facade_id, "@full")
     backend.deliver_resident_message_content(facade_id, "CASE-A", "先别做了。", message_id="msg_00000000000000f7")
 
     snapshot = resident_protocol.get_resident_conversation_snapshot(facade_id, "CASE-A")

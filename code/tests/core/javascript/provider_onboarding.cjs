@@ -152,7 +152,7 @@ const openSetup = async () => {
   await flush();
 };
 (async () => {
-  await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true,
+  await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {ListProviders: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true,
     RegisterProviderAccount: true, GetProviderAccountConfiguration: true, UpdateProviderAccountConfiguration: true,
   }}}});
   versionRefreshing = true;

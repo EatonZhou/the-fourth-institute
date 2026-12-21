@@ -276,8 +276,10 @@ def test_viewers_change_only_their_own_preferences_through_isa(family_chat, perm
     facade_id = f['resident_id']
     permissions.place(Fact('resident', facade_id))
     for user in ['chat-alice', 'chat-bob']:
-        permissions.grant(user, facade_id, '@viewer')
+        permissions.grant(user, facade_id, '@read')
     args = dict(resident_id=facade_id, member_id=m, control='mute', enabled=True)
+    assert run('UpdateFamilyChatPreferences', args, actor='chat-alice').status != 'committed'
+    permissions.grant('chat-alice', facade_id, '@write')
     ok('UpdateFamilyChatPreferences', args, actor='chat-alice')
     assert ok('GetFamilyChatPreferences', {'resident_id':facade_id}, actor='chat-alice')['muted_member_ids'] == [m]
     assert ok('GetFamilyChatPreferences', {'resident_id':facade_id}, actor='chat-bob')['muted_member_ids'] == []
@@ -286,5 +288,5 @@ def test_viewers_change_only_their_own_preferences_through_isa(family_chat, perm
     assert ok('GetFamilyChatPreferences', {'resident_id':facade_id}, actor='chat-alice') == {
         'muted_member_ids':[m], 'solo_member_id':m}
     assert run('UpdateFamilyChatPreferences', {**args, 'actor':'chat-bob'}, actor='chat-alice').status != 'committed'
-    permissions.deny('chat-alice', facade_id, '@viewer')
+    permissions.deny('chat-alice', facade_id, '@write')
     assert run('UpdateFamilyChatPreferences', args, actor='chat-alice').status != 'committed'
