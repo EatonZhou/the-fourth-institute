@@ -105,3 +105,55 @@ def test_file_sources_declare_conversion_url(tmp_path, monkeypatch, name):
         assert parse_qs(preview.query) == {**parse_qs(raw.query), 'preview': ['pdf']}
         assert not preview.fragment
         assert 'preview' not in parse_qs(raw.query)
+
+
+@pytest.mark.parametrize("name,kind", [
+    ("a.mjs", "text"), ("a.cpp", "text"), ("a.CJS", "text"), ("a.rs", "text"),
+    ("a.ndjson", "jsonl"), ("a.jsonl", "jsonl"), ("a.mp4", "video"),
+    ("a.avif", "image"), ("a.bmp", "image"), ("a.zip", "binary"),
+])
+def test_directory_and_link_classify_the_same_file(tmp_path, name, kind):
+    from management_portal.resources.providers.folder_files import entry_kind
+    target = tmp_path / name
+    target.touch()
+    assert entry_kind(name, target.stat()) == workspace_domain._file_kind(target) == kind
+
+
+@pytest.mark.parametrize("data,limit,text,binary", [
+    (b"abc\xff\n", 10, "", True), (b"abc\xe2", 4, "", True),
+    (b"ab\xe2!abc", 4, "", True), (b"abc\x00", 10, "", True),
+    ("ab中".encode(), 4, "ab", False), ("abc�".encode(), 6, "abc�", False),
+    ("\ufeff文\r\n".encode(), 20, "\ufeff文\r\n", False), (b"", 8, "", False),
+])
+def test_link_and_resource_preview_share_content_and_version(tmp_path, monkeypatch, data, limit, text, binary):
+    import hashlib
+    from contextlib import contextmanager
+    from management_portal.resources import isa, service_reads
+    from management_portal.society_service.lineage import access_policy
+
+    target = tmp_path / "note.txt"
+    target.write_bytes(data)
+    address = "workspace_0123456789ab/file/note.txt"
+    monkeypatch.setattr(workspace_domain, "FILE_PREVIEW_MAX_BYTES", limit)
+    monkeypatch.setattr(workspace_domain, "_preview_root", lambda path: tmp_path)
+    monkeypatch.setattr(access_policy, "workspace_file_address", lambda path: address)
+    authorization = workspace_domain._LinkFileAuthorization(tmp_path, True, "workspace")
+    link = workspace_domain._workspace_link_file_payload(target, authorization)
+
+    @contextmanager
+    def reader(*args, **kwargs):
+        info = dict(exists=True, filename=target.name, target_kind="file", content_size=len(data))
+        yield info, None, lambda start, end: (data[start:end + 1], "text/plain", info)
+
+    monkeypatch.setattr(service_reads, "file_summary_reader", reader)
+    monkeypatch.setattr(isa, "_service", lambda: None)
+    resource = isa._read_file_summary(address, "fixture", limit, meta_only=False)
+    truncated = len(data) > limit
+    assert link["content"] == resource["text"] == text
+    assert link["binary"] == resource["binary"] == binary
+    assert link["truncated"] == resource["truncated"] == truncated
+    editable = not (binary or truncated)
+    version = hashlib.sha256(data).hexdigest() if editable else None
+    assert link.get("version") == resource.get("version") == version
+    assert link["allows"]["UpdateWorkspaceFile"] == editable
+    assert link["file_address"] == (address if editable else "")

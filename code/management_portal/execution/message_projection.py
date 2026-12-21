@@ -226,18 +226,30 @@ def content_text(content: Any) -> str:
 # Unicode White_Space, C0 information separators and BOM, for card display only.
 _CARD_CONTENT = re.compile(r"[^\s\ufeff]").search
 _CARD_START = re.compile(r"[\ue000-\uf8ff](?:genui|visualize)")
-_CARD_OR_CODE = re.compile(
-    r"(`+).*?\1|[\ue000-\uf8ff](genui|visualize)[\ue000-\uf8ff]([^\ue000-\uf8ff]*)[\ue000-\uf8ff]"
+# Newlines inside an envelope belong to its JSON. The standard terminator
+# also lets paths contain private-use glyphs outside the protocol alphabet.
+_CARD_TOKEN = re.compile(
+    r"(`+)[^\n]*?\1|\n|[\ue000-\uf8ff](genui|visualize)"
+    r"(?:\ue202(?P<payload>[^\ue200-\ue202]*)\ue201"
+    # An interrupted object can span several JSON lines. Don't take the
+    # paragraph after the closing brace or a line of ordinary prose with it.
+    r'|\ue202(?P<cut>(?:[^}\n\ue200-\ue202]*\n(?=[ \t\r]*["{}:,\n]))*[^\n\ue200-\ue202]*)'
+    r"|[\ue000-\uf8ff](?P<legacy>[^\ue000-\uf8ff]*)[\ue000-\uf8ff])"
 )
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)$")
 
 
 _CARD_FALLBACKS = {"automation": "此处无法显示自动化卡片。", "card": "此处无法显示这张卡片。", "visualize": "预览"}
 
 
+def _reject_nonfinite(token: str):
+    # Match JSON.parse in the legacy and streaming display paths.
+    raise ValueError(token)
+
+
 def _card_kind(payload: str) -> str:
     try:
-        data = json.loads(payload)
+        data = json.loads(payload, parse_constant=_reject_nonfinite)
     except (ValueError, RecursionError):
         return ""
     if not isinstance(data, dict):
@@ -248,10 +260,11 @@ def _card_kind(payload: str) -> str:
     if len(data) != 1:
         return ""
     kind, fields = next(iter(data.items()))
-    if not kind.startswith("display_") or not isinstance(fields, dict) or len(fields) != 1:
+    if not kind.startswith("display_") or not isinstance(fields, dict) or not fields:
         return ""
-    key, value = next(iter(fields.items()))
-    return "card" if key.endswith("_id") and isinstance(value, str) and value else ""
+    if all(key.endswith("_id") and isinstance(value, str) and value for key, value in fields.items()):
+        return "card"
+    return ""
 
 
 def _project_agent_text(text: str) -> dict | None:
@@ -261,13 +274,14 @@ def _project_agent_text(text: str) -> dict | None:
     spans = []
     previews = []
     fallback = fence = ""
-    offset = 0
+    base = 0
     had_line = False
-    for line in text.split("\n"):
-        base = offset
-        offset += len(line) + 1
-        marker = _FENCE.match(line)
-        cursor = 0
+    while base <= len(text):
+        end = text.find("\n", base)
+        if end < 0:
+            end = len(text)
+        marker = _FENCE.match(text, base, end)
+        cursor = base
         kept = []
         if fence or marker:
             if not fence:
@@ -275,28 +289,34 @@ def _project_agent_text(text: str) -> dict | None:
             elif marker and marker[1].startswith(fence) and not _CARD_CONTENT(marker[2]):
                 fence = ""
         else:
-            for match in _CARD_OR_CODE.finditer(line):
+            for match in _CARD_TOKEN.finditer(text, base):
+                if match[0] == "\n":
+                    end = match.start()
+                    break
                 if match[1]:
                     continue
+                payload = "payload" if match["payload"] is not None else "legacy"
                 if match[2] == "visualize":
-                    # The client can offer a file preview. Search, quotes and
-                    # forwards only consume the visible text, never the path.
-                    previews.append([base + match.start(3), base + match.end(3)])
+                    # A cut-off path cannot provide a link. Keep later lines.
+                    if match["cut"] is None:
+                        previews.append(list(match.span(payload)))
                     fallback = "visualize"
-                elif kind := _card_kind(match[3]):
+                elif match["cut"] is None and (kind := _card_kind(match[payload])):
                     fallback = kind
                 else:
                     continue
                 kept.append((cursor, match.start()))
                 cursor = match.end()
-        kept.append((cursor, len(line)))
-        if cursor and not any(_CARD_CONTENT(line, a, b) for a, b in kept):
-            continue
-        # One original LF separates consecutive visible lines even across omitted cards.
-        if had_line:
-            spans.append((base - 1, base))
-        spans.extend((base + a, base + b) for a, b in kept if b > a)
-        had_line = True
+            else:
+                end = len(text)
+        kept.append((cursor, end))
+        if cursor == base or any(_CARD_CONTENT(text, a, b) for a, b in kept):
+            # Keep one original LF even across omitted cards.
+            if had_line:
+                spans.append((base - 1, base))
+            spans.extend((a, b) for a, b in kept if b > a)
+            had_line = True
+        base = end + 1
     if not fallback:
         return None
     extra = {"visualizations": previews} if previews else {}

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
-from management_portal.resources.directory.file_policy import hidden_path
+from management_portal.resources.directory.file_policy import TEXT_KINDS, file_kind, file_preview, hidden_path
 from management_portal.resources.office_preview import supports_pdf_preview
 
 from .resident import store as resident_store
@@ -41,15 +41,6 @@ SHARED_COLLABORATION_ROOTS = (
     (portal_path('lineages')),
 )
 FILE_PREVIEW_MAX_BYTES = 120_000
-IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
-VIDEO_SUFFIXES = {".mp4", ".webm", ".mov", ".mkv"}
-TEXT_SUFFIXES = {
-    ".txt", ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
-    ".css", ".scss", ".html", ".htm", ".xml", ".yaml", ".yml",
-    ".toml", ".ini", ".cfg", ".conf", ".sh", ".bash", ".zsh",
-    ".sql", ".csv", ".log", ".tex", ".bib", ".rst",
-}
-MEDIA_KINDS = {"image", "video", "pdf"}
 
 
 @dataclass(frozen=True)
@@ -307,22 +298,7 @@ def _file_kind(path: Path) -> str:
         return "symlink"
     if path.is_dir():
         return "directory"
-    suffix = path.suffix.lower()
-    if suffix in {".md", ".mdx", ".markdown"}:
-        return "markdown"
-    if suffix == ".json":
-        return "json"
-    if suffix == ".jsonl":
-        return "jsonl"
-    if suffix in IMAGE_SUFFIXES:
-        return "image"
-    if suffix in VIDEO_SUFFIXES:
-        return "video"
-    if suffix == ".pdf":
-        return "pdf"
-    if suffix in TEXT_SUFFIXES:
-        return "text"
-    return "binary"
+    return file_kind(path.name)
 
 
 def _entry(root: Path, path: Path, depth: int = 0) -> dict[str, Any]:
@@ -392,14 +368,20 @@ def get_workspace_link_file(
                 return {"source": "workspace_link", "access_source": "hdd_index",
                         "path": str(root / name), "root_path": str(root), "rel_path": name,
                         "entry": {"name": name, "type": "markdown", "size": info.st_size},
-                        "kind": "markdown", "content": data[:FILE_PREVIEW_MAX_BYTES].decode("utf-8", "replace"),
-                        "truncated": len(data) > FILE_PREVIEW_MAX_BYTES, "allows": {"UpdateWorkspaceFile": False}}
+                        "kind": "markdown", **({"meta_only": True} if meta_only else _link_preview("markdown", data)),
+                        "allows": {"UpdateWorkspaceFile": False}}
     path, authorization = _resolve_authorized_link_file_path(raw_path, actor)
     return _workspace_link_file_payload(
         path,
         authorization,
         meta_only=meta_only,
     )
+
+
+def _link_preview(kind, data):
+    preview = file_preview(kind, data[:FILE_PREVIEW_MAX_BYTES], truncated=len(data) > FILE_PREVIEW_MAX_BYTES)
+    preview["content"] = preview.pop("text")
+    return preview
 
 
 def _workspace_link_file_payload(
@@ -421,7 +403,7 @@ def _workspace_link_file_payload(
         "entry": entry,
     }
     if meta_only:
-        return {**common, "kind": _file_kind(path), "meta_only": True}
+        return {**common, "kind": entry["type"], "meta_only": True}
     if authorization.source != "unregistered" and filesystem_path(path).is_dir():
         children = []
         for child in sorted(
@@ -434,25 +416,21 @@ def _workspace_link_file_payload(
             "kind": "directory",
             "children": children,
         }
-    kind = _file_kind(path)
+    kind = entry["type"]
     # Media and unsupported binary previews need metadata and a download URL,
     # never the full attachment. Text probing is bounded at the I/O boundary.
-    if kind == "binary" or kind in MEDIA_KINDS:
+    if kind not in TEXT_KINDS:
         data = b""
     else:
         from management_portal.resources.workspace.files import open_linked_file
 
         with open_linked_file(path) as stream:
             data = stream.read(FILE_PREVIEW_MAX_BYTES + 1)
-    truncated = len(data) > FILE_PREVIEW_MAX_BYTES
-    if truncated:
-        data = data[:FILE_PREVIEW_MAX_BYTES]
-    binary = kind == "binary" or kind in MEDIA_KINDS or b"\x00" in data[:2048]
-    editable = kind in {"markdown", "json", "jsonl", "text"} and not binary and not truncated
+    preview = _link_preview(kind, data)
     from .lineage.access_policy import workspace_file_address
 
     # UpdateWorkspaceFile takes only a Workspace address; "" when the file is in no registered Workspace.
-    file_address = workspace_file_address(str(path)) if editable and authorization.can_write else ""
+    file_address = workspace_file_address(str(path)) if "version" in preview and authorization.can_write else ""
     raw_url = f"/api/agent-workbench/link-file-raw?path={quote(str(path), safe='')}"
     return {
         **common,
@@ -460,9 +438,7 @@ def _workspace_link_file_payload(
         # ``can_write`` asked UpdateWorkspaceFile on the file's Workspace, the instruction the save button runs.
         "allows": {"UpdateWorkspaceFile": bool(file_address)},
         "kind": kind,
-        "binary": binary,
-        "truncated": truncated,
-        "content": "" if binary else data.decode("utf-8", errors="replace"),
+        **preview,
         "raw_url": raw_url,
         "preview_url": raw_url + "&preview=pdf" if supports_pdf_preview(path.name) else "",
     }

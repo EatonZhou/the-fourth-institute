@@ -286,3 +286,16 @@ def other(c):
             findings.extend((str(path.relative_to(root)), line) for line in
                             task_write_lines(path.read_text(), python=path.suffix == ".py"))
     assert not findings, findings
+
+
+def test_listener_shutdown_respects_process_owner():
+    import os
+    from management_common.state import notifications as state
+
+    listener = state._Listener("unused", start=False)
+    listener.thread = state.threading.Thread(target=listener.stopping.wait, args=(5,), daemon=True)
+    listener.thread.start()
+    state._shutdown_listener(listener, os.getpid() + 1)
+    assert not listener.stopping.is_set()
+    state._shutdown_listener(listener, os.getpid())
+    assert not listener.thread.is_alive()

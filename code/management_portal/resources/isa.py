@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-import codecs
 import hashlib
 import json
 import os
@@ -29,7 +28,7 @@ from management_portal.hatg.declarations import cursor_offset, offset_cursor, pa
 from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBinding
 from management_portal.hatg.maintenance import recover_projections
 
-from .directory.file_policy import file_kind, hidden_path
+from .directory.file_policy import TEXT_KINDS, file_kind, file_preview, hidden_path
 from .errors import ResourceVersionConflict
 from .society_ports import society
 from . import task_reads, upload_records
@@ -174,9 +173,6 @@ def read_resource(inv: Invocation) -> dict[str, Any]:
 
 # -- files inside folder resources (decision_ad3e21094f14) -----------------------------
 
-_PREVIEW_BINARY_KINDS = frozenset({"binary", "image", "pdf"})
-
-
 def _file_metadata(resolved: dict[str, Any]) -> dict[str, Any]:
     """Name, preview kind and modification time of the file a resolution names, and its Portal content address."""
     mtime_ns = int(resolved.get("content_mtime_ns") or 0)
@@ -238,9 +234,8 @@ def _read_file_summary(address: str, caller: str, limit: int, *, meta_only: bool
         if meta_only:
             return result
         result["truncated"] = size > limit
-        result["binary"] = result["kind"] in _PREVIEW_BINARY_KINDS
         data = b""
-        if not result["binary"]:
+        if result["kind"] in TEXT_KINDS:
             # The reader clamps the range to the opened file. Its size can
             # change between resolution and open even with a preserved mtime.
             data, _content_type, current = read_range(start=0, end=limit - 1)
@@ -248,17 +243,7 @@ def _read_file_summary(address: str, caller: str, limit: int, *, meta_only: bool
             if current.get("content_mtime_ns") != resolved.get("content_mtime_ns"):
                 result.update(_file_metadata({**resolved, **current}))
             result.update(size=size, truncated=size > len(data))
-    try:
-        # Only a valid, unfinished code point may straddle the preview limit.
-        text = codecs.getincrementaldecoder("utf-8")().decode(data, final=not result["truncated"])
-    except UnicodeDecodeError:
-        text = None
-    if text is None or "\x00" in text[:2048]:
-        result["binary"], text = True, ""
-    result["text"] = text
-    result["version"] = hashlib.sha256(data).hexdigest() if not result["truncated"] and not result["binary"] else ""
-    if not result["version"]:
-        result.pop("version")
+    result.update(file_preview(result["kind"], data, truncated=result["truncated"]))
     return result
 
 

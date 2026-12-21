@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
+import atexit
 import hashlib
 import logging
 import multiprocessing
@@ -366,6 +367,13 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_after_fork)
 
 
+def _shutdown_listener(listener, owner):
+    # Forked workers inherit exit callbacks, but never the parent's listener.
+    if os.getpid() == owner:
+        listener.stopping.set()
+        listener.thread.join(timeout=3)
+
+
 def _listener(dsn):
     if _read_clock is not None:
         raise RuntimeError("Read workers inherit the parent's clock")
@@ -379,6 +387,7 @@ def _listener(dsn):
         if listener is candidate:
             try:
                 listener.thread.start()
+                atexit.register(_shutdown_listener, listener, os.getpid())
             except BaseException:
                 _listeners.pop(dsn, None)
                 raise

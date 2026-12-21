@@ -21,7 +21,13 @@ export default (() => {
   const visualizationFiles = Symbol("visualizationFiles");
   // Same display contract as message_projection, including C0 separators and BOM.
   const CARD_CONTENT = /[^\p{White_Space}\u001C-\u001F\uFEFF]/u;
-  const WIDGET_OR_CODE = /(`+)[^\n]*?\1|[\uE000-\uF8FF](genui|visualize)[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/g;
+  const CARD_TOKEN = /(`+)[^\n]*?\1|\n|[\uE000-\uF8FF](genui|visualize)/.source + "(?:" + [
+    /\uE202([^\uE200-\uE202]*)\uE201/.source,
+    // A cut-off object can include JSON continuation lines, but not the next paragraph.
+    /\uE202((?:[^}\n\uE200-\uE202]*\n(?=[ \t\r]*["{}:,\n]))*[^\n\uE200-\uE202]*)/.source,
+    /[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/.source,
+  ].join("|") + ")";
+
   function cardFallback(kind) {
     if (kind === "visualize") return window.PortalI18n.t("预览");
     return kind === "automation" ? window.PortalI18n.t("此处无法显示自动化卡片。")
@@ -39,7 +45,7 @@ export default (() => {
       const [kind, fields] = entries[0];
       if (!kind.startsWith("display_")) return "";
       const ids = Object.entries(fields);
-      if (ids.length !== 1 || !ids[0][0].endsWith("_id") || typeof ids[0][1] !== "string" || !ids[0][1]) return "";
+      if (!ids.length || !ids.every(([key, id]) => key.endsWith("_id") && typeof id === "string" && id)) return "";
       return cardFallback("card");
     } catch {
       return "";
@@ -58,13 +64,19 @@ export default (() => {
     }
   }
 
-  function agentDisplayText(text, streaming = false, files = null) {
-    if (typeof text !== "string" || !(streaming ? /[\uE000-\uF8FF]/ : /[\uE000-\uF8FF](?:genui|visualize)/).test(text)) return text;
-    const lines = text.split("\n");
+  function agentDisplayText(text, streaming = false, files = null, excerpt = false) {
+    const partial = streaming || excerpt;
+    if (typeof text !== "string" || !(partial ? /[\uE000-\uF8FF]/ : /[\uE000-\uF8FF](?:genui|visualize)/).test(text)) return text;
+    // Match whole payloads before breaking at LF, as in message_projection.
+    // Only the legacy format terminates on an arbitrary private-use glyph.
+    const token = new RegExp(CARD_TOKEN, "g");
     let fence = null;
     let label = "";
     const visible = [];
-    for (const [index, line] of lines.entries()) {
+    for (let base = 0, end; base <= text.length; base = end + 1) {
+      end = text.indexOf("\n", base);
+      if (end < 0) end = text.length;
+      const line = text.slice(base, end);
       const marker = line.match(/^ {0,3}(`{3,}|~{3,})([^\n]*)$/);
       if (marker || fence) {
         if (!fence) fence = marker[1];
@@ -72,25 +84,38 @@ export default (() => {
         visible.push(line);
         continue;
       }
-      let cleaned = line.replace(WIDGET_OR_CODE, (value, code, kind, payload) => {
-        if (code) return value;
-        if (kind === "visualize") {
-          collectVisualization(files, payload);
+      let cleaned = "", cursor = base;
+      token.lastIndex = base;
+      let match;
+      while ((match = token.exec(text)) && match[0] !== "\n") {
+        const [, code, kind, standard, cut, legacy] = match;
+        if (code) continue;
+        if (cut !== undefined) {
+          // A saved excerpt or stream can be cut anywhere in multiline JSON.
+          // For a completed message, never swallow a following paragraph.
+          if (partial && !/[\uE200-\uE202]/.test(text.slice(token.lastIndex))) token.lastIndex = text.length;
+          if (kind === "genui" && !partial) continue;
           label = cardFallback(kind);
-          return "";
+        } else if (kind === "visualize") {
+          collectVisualization(files, standard ?? legacy);
+          label = cardFallback(kind);
+        } else {
+          const card = cardLabel(standard ?? legacy);
+          if (!card) continue;
+          label = card;
         }
-        const card = cardLabel(payload);
-        if (!card) return value;
-        label = card;
-        return "";
-      });
-      // A preview can stop anywhere inside the final envelope.
-      if (streaming && index === lines.length - 1) {
+        cleaned += text.slice(cursor, match.index);
+        cursor = token.lastIndex;
+      }
+      end = match?.index ?? text.length;
+      cleaned += text.slice(cursor, end);
+      // A stream or a previously saved excerpt can stop inside the name.
+      if (partial && end === text.length) {
         cleaned = cleaned.replace(/[\uE000-\uF8FF](?:genui|visualize)[\uE000-\uF8FF][^\uE000-\uF8FF]*$/, "")
           .replace(/\uE200([a-z]{0,9})$/, (value, prefix) =>
-            "genui".startsWith(prefix) || "visualize".startsWith(prefix) ? "" : value);
+          "genui".startsWith(prefix) || "visualize".startsWith(prefix) ? "" : value);
       }
-      if (cleaned === line || CARD_CONTENT.test(cleaned)) visible.push(cleaned);
+      if ((cursor === base && cleaned === line) || CARD_CONTENT.test(cleaned)) visible.push(cleaned);
     }
     const result = visible.join("\n");
     return !streaming && label && !CARD_CONTENT.test(result) ? label : result;
@@ -99,7 +124,7 @@ export default (() => {
   // Saved quotes and pins predate the current projection and carry an author ID, not a role.
   function displayQuote(quote) {
     if (!/^resident_[0-9a-f]{12}$/.test(quote?.author_id || "")) return quote;
-    const text = agentDisplayText(quote.text);
+    const text = agentDisplayText(quote.text, false, null, true);
     return text === quote.text ? quote : { ...quote, text };
   }
 

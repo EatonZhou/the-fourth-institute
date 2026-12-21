@@ -57,6 +57,12 @@ def test_provider_card_handles_do_not_enter_search_quotes_or_forwards(monkeypatc
     assert forwarded["content"] == message_quotes.quote_text(source) == "正文"
     assert not chat_text_matches(parts, "demo.html", role="agent")
     assert not chat_text_matches(parts, "visualize", role="agent")
+    multiline = preview.replace("{", "{\r\n  ").replace("}", "\r\n}") + "\n" + card.replace(":", ":\n  ")
+    parts[:] = [{"type": "text", "text": "🌐前\n" + multiline[:15]},
+                {"type": "text", "text": multiline[15:] + "\n后"}]
+    forwarded, = message_forwarding.read_sources("viewer", [{"resident_id": "resident_0123456789ab", "message_id": "a"}])
+    assert forwarded["content"] == message_quotes.quote_text(source) == "🌐前\n后"
+    assert not any(chat_text_matches(parts, key, role="agent") for key in ("demo.html", "report_1234", "visualize"))
     for role, text in [("user", widget), ("agent", "~~~json\n" + widget + "\n~~~"),
                        ("agent", "`" + card + "`"), ("agent", widget[7:-1]),
                        ("agent", '\ue200genui\ue202{"display_report":{"title":"example"}}\ue201')]:
@@ -489,6 +495,11 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
     automation = '\ue200genui\ue202{"display_automation":{"automation_id":"two"}}\ue201'
     preview = '\ue200visualize\ue202{"path":"/workspace/示意.html","mode":"wide"}\ue201'
     example = '\ue200genui\ue202{"display_report":{"title":"test"}}\ue201'
+    pretty = preview.replace("{", "{\r\n  ").replace("}", "\r\n}")
+    formatted = automation.replace(":", ":\n  ")
+    glyph = preview.replace("示意", "\uf8ff示意")
+    multiple = card.replace('"report_id"', '"project_id":"two","report_id"')
+    titled = card.replace('"report_id"', '"title":"保留","report_id"')
     cases = [
         ("agent", [card], "此处无法显示这张卡片。"),
         ("agent", [automation], "此处无法显示自动化卡片。"),
@@ -498,6 +509,19 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
         ("agent", [preview], "预览"),
         ("agent", ["🌐正文\n" + preview[:7], preview[7:] + "\n" + card + "\n末尾"], "🌐正文\n末尾"),
         ("agent", ["前" + preview + "后"], "前后"),
+        ("agent", ["🌐前\n" + pretty[:16], pretty[16:] + "\n" + formatted + "\n后"], "🌐前\n后"),
+        ("agent", ["前" + pretty + "后" + card], "前后"),
+        ("agent", [formatted], "此处无法显示自动化卡片。"),
+        ("agent", [multiple], "此处无法显示这张卡片。"),
+        ("agent", ["正文\n" + multiple + "\n" + titled], "正文\n" + titled),
+        ("agent", [glyph], "预览"),
+        ("agent", [preview[:-1] + "\n后文"], "后文"),
+        ("agent", [pretty[:-1] + '\n"后文"'], '"后文"'),
+        ("agent", [pretty[:pretty.index("示意")] + "\n后文"], "后文"),
+        ("agent", [preview[:-3] + pretty], "预览"),
+        ("agent", ["~~~\n" + pretty + "\n~~~\n" + pretty], "~~~\n" + pretty + "\n~~~"),
+        ("user", [pretty], pretty),
+        ("agent", [example.replace(":", ":\n")], example.replace(":", ":\n")),
         ("user", [preview], preview),
         ("agent", ["~~~json\n" + preview + "\n~~~"], "~~~json\n" + preview + "\n~~~"),
         ("agent", ["`" + preview + "`"], "`" + preview + "`"),
@@ -507,6 +531,10 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
         ("agent", [example], example),
         ("user", [card], card),
     ]
+    for constant in ("NaN", "Infinity", "-Infinity", '"NaN"', "null", "1"):
+        envelope = automation.replace('"two"', '"two","extra":' + constant)
+        expected = envelope if constant in {"NaN", "Infinity", "-Infinity"} else "此处无法显示自动化卡片。"
+        cases.append(("agent", [envelope], expected))
     for blank in ("\ufeff", "\x1c", "\x1d", "\x1e", "\x1f", "\x85", "\u00a0", "\u3000"):
         cases.extend([
             ("agent", [blank + card], "此处无法显示这张卡片。"),

@@ -429,3 +429,15 @@ def test_async_notification_fanout_uses_snapshot_on_ingress_overflow_contracts(s
             assert fanout.memory_diagnostics()['subscribers'] == 0
 
         asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("domain,alternative", [("execution", "activity"), ("lineage", "runtime")])
+def test_notification_kind_round_trip(domain, alternative):
+    from management_portal.notifications.subjects import ChangeSubject, decode_subject
+
+    for scope in ("", "changed", alternative):
+        subject = notification_subject(domain, "id", scope=scope)
+        assert decode_subject(subject) == ChangeSubject(domain, scope or "changed", target_id="id")
+    with pytest.raises(ValueError, match="scope"):
+        notification_subject(domain, "id", scope="unknown")
+    assert decode_subject(f"portal.{domain}.unknown.id") is None

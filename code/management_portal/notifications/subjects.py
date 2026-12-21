@@ -7,6 +7,12 @@ from dataclasses import dataclass
 _TOKEN_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 
+_EVENT_KINDS = {
+    "execution": frozenset({"activity", "changed"}),
+    "lineage": frozenset({"runtime", "changed"}),
+}
+
+
 @dataclass(frozen=True, slots=True)
 class ChangeSubject:
     """Structural address only. Visibility always depends on the receiving actor."""
@@ -29,10 +35,8 @@ def decode_subject(subject: str) -> ChangeSubject | None:
             return ChangeSubject("gateway", "reconnected")
         case ["portal", "task", "changed", "identity"]:
             return ChangeSubject("task", "changed", "identity")
-        case ["portal", "execution", ("activity" | "changed") as kind, target]:
-            return ChangeSubject("execution", kind, target_id=target)
-        case ["portal", "lineage", ("runtime" | "changed") as kind, target]:
-            return ChangeSubject("lineage", kind, target_id=target)
+        case ["portal", domain, kind, target] if kind in _EVENT_KINDS.get(domain, ()):
+            return ChangeSubject(domain, kind, target_id=target)
         case ["portal", "resident", "changed", target, scope]:
             return ChangeSubject("resident", "changed", scope, target)
         case ["portal", ("resource" | "projection") as domain, "changed", topic, target]:
@@ -59,16 +63,14 @@ def notification_subject(
     if clean_domain == "resource":
         clean_type = _token(resource_type, "resource type")
         return f"portal.resource.changed.{clean_type}.{clean_id}"
-    if clean_domain == "execution":
-        clean_scope = _token(scope or "changed", "scope")
-        return f"portal.execution.{clean_scope}.{clean_id}"
+    if clean_domain in _EVENT_KINDS:
+        kind = _token(scope or "changed", "scope")
+        if kind not in _EVENT_KINDS[clean_domain]:
+            raise ValueError(f"unsupported {clean_domain} scope: {kind}")
+        return f"portal.{clean_domain}.{kind}.{clean_id}"
     if clean_domain == "resident":
         clean_scope = _token(scope or "identity", "scope")
         return f"portal.resident.changed.{clean_id}.{clean_scope}"
-    if clean_domain == "lineage":
-        if scope == "runtime":
-            return f"portal.lineage.runtime.{clean_id}"
-        return f"portal.lineage.changed.{clean_id}"
     raise ValueError(f"unsupported notification domain: {clean_domain}")
 
 
