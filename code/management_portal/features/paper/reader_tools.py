@@ -56,7 +56,7 @@ def replay_annotation_commit(inv, references):
 
 
 def translation_operation(inv):
-    from .translation_kimi_api import TranslationConfigurationUnavailable
+    from .translation_recipes import TranslationConfigurationUnavailable
     from .translation_service import production_service
     started = time.monotonic()
     context = reader_context(inv)

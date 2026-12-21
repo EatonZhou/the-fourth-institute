@@ -7,7 +7,8 @@ import time
 from copy import deepcopy
 import pytest
 from tests.support.paper_translation_service_test_support import owner, ask, request
-from management_portal.features.paper.translation_service import SYSTEM, AUTO_RECIPE, RECIPE
+from management_portal.features.paper.translation_engines import SYSTEM
+from management_portal.features.paper.translation_recipes import AUTO_RECIPE, RECIPE
 
 
 
@@ -42,15 +43,15 @@ def test_observed_server_failure_admits_one_fallback(owner,code):
 
 @pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
 def test_fallback_requires_wire_evidence_with_optional_format_label(label):
-    from management_portal.features.paper.translation_service import ReaderTranslationService
+    from management_portal.features.paper.translation_engines import chat_rejection
 
     snapshot = failure("http_error", 503)
     transport = snapshot["result"]["error_details"]["provider_transport"]
     del transport["schema"]
     transport.update(label)
-    assert ReaderTranslationService._fallback_reason(snapshot) == "http_503"
+    assert chat_rejection(snapshot) == "http_503"
     transport["source"] = "inferred_from_error_message"
-    assert ReaderTranslationService._fallback_reason(snapshot) is None
+    assert chat_rejection(snapshot) is None
 
 
 def test_manual_deepseek_failure_never_falls_back(owner):
@@ -155,7 +156,7 @@ def test_directional_full_wire_and_fallback_payload(owner,mode,source,target,ori
 
 
 def test_direction_recipe_does_not_reuse_old_cached_prompt(owner):
-    from management_portal.features.paper.translation_service import DIRECTION_RECIPE, DIRECTION_KIMI_RECIPE, KIMI_RECIPE
+    from management_portal.features.paper.translation_recipes import DIRECTION_RECIPE, DIRECTION_KIMI_RECIPE, KIMI_RECIPE
     setup(owner)
     for mode,version,old in [('deepseek',DIRECTION_RECIPE,RECIPE),('kimi',DIRECTION_KIMI_RECIPE,KIMI_RECIPE),('auto',AUTO_RECIPE,'reader-translation-google-deepseek-kimi-v3')]:
         payload=owner.prepare('a',request(mode))
@@ -163,3 +164,86 @@ def test_direction_recipe_does_not_reuse_old_cached_prompt(owner):
         legacy=deepcopy(payload);legacy['prompt']['version']=old;legacy['prompt']['system']=SYSTEM
         # Frozen admitted material is used as-is, without injecting a new runtime prompt.
         assert 'system_prompt' not in owner._plan('a','old-'+mode,legacy)['runtime_options']
+
+
+def test_fourth_engine_is_a_recipe_step_with_its_own_binding_and_cache(owner):
+    from management_portal.features.paper.translation_engines import ChatEngine
+    from management_portal.features.paper.translation_recipes import Recipe, Step
+
+    setup(owner)
+    owner.engines['extra'] = ChatEngine('Extra', lambda _: {
+        'api_id': 'extra_api', 'model': 'extra_model', 'parameters': {'max_tokens': 800}})
+    owner.recipes['extra'] = Recipe('extra', 'fixed-extra-v1', (Step('extra'),))
+    owner.recipes['auto'] = Recipe('auto', 'four-step-v1', (
+        *owner.recipes['auto'].steps, Step('extra', 'extra_fallback', ':extra-fallback')))
+    owner.execution.status = lambda key, **kw: (
+        {'status': 'completed', 'result': {'output': {'message': '最终译文', 'response': {'model': 'actual'}}}}
+        if owner.execution.requests[key].provider == 'extra_api' else failure())
+    result = ask(owner)
+    sent = list(owner.execution.requests.values())
+    assert [r.provider for r in sent] == ['deepseek_primary', 'kimi_primary', 'extra_api']
+    assert result['fallback'] == {'from': 'kimi', 'to': 'extra', 'reason': 'connection_refused',
+                                  'previous_execution_id': sent[1].execution_id}
+    assert result['provider'] == 'extra' and result['model'] == 'actual'
+    assert result['requested_model'] == 'extra_model'
+    assert ask(owner, 'cached')['cache'] == 'hit'
+    assert ask(owner, 'fixed', mode='extra')['provider'] == 'extra'
+    assert owner.google.calls == 1 and owner.execution.submits == 4
+
+
+@pytest.mark.parametrize('version', ['v3', 'v4'])
+def test_legacy_recipe_can_finish_a_previously_bound_last_step(owner, version):
+    from psycopg.types.json import Jsonb
+    from management_portal.features.paper.job_records import tasks
+    from management_portal.features.paper.translation_recipes import admitted_recipe
+
+    setup(owner)
+    prepare = owner.cache.prepare
+
+    def legacy(context, value):
+        payload = prepare(context, value)
+        payload['prompt']['version'] = payload['model']['revision'] = (
+            'reader-translation-google-deepseek-kimi-' + version)
+        return payload
+
+    owner.cache.prepare = legacy
+    # No new third request is authorized by this version.
+    assert ask(owner)['status'] == 'failed' and owner.execution.submits == 1
+    # A saved third execution, however, must be observed without starting another.
+    task = owner.cache.request('a', operation_id='bound', request=request())['task_id']
+    payload = owner.cache.descriptor('a', task)
+    previous = owner._plan('a', task, payload)
+    step = admitted_recipe(payload, owner.recipes).resume('kimi')
+    binding = owner._plan('a', task, payload, step)
+    with owner.database.transaction() as db:
+        db.execute(f"""UPDATE {tasks()} SET progress=%s,payload=payload || %s
+                    WHERE kind='paper-translation' AND task_id=%s""", (
+            Jsonb({'phase': 'kimi', 'submitted': True}),
+            Jsonb({'previous_request': previous, 'request': binding, 'fallback_reason': 'http_429'}), task))
+    observed = []
+
+    def status(key, **kwargs):
+        observed.append(key)
+        return {'status': 'completed', 'result': {'output': {'message': '已有译文'}}}
+
+    owner.execution.status = status
+    owner.kimi_configuration = None
+    result = owner._drive('a', task, allow_start=True)
+    assert observed == [binding['execution_id']]
+    assert result['provider'] == 'kimi' and result['text'] == '已有译文'
+    assert result['fallback']['reason'] == 'http_429'
+    assert owner.google.calls == 1 and owner.execution.submits == 1
+
+
+def test_unknown_version_never_runs_current_recipe(owner):
+    setup(owner)
+    prepare = owner.cache.prepare
+
+    def future(context, value):
+        payload = prepare(context, value)
+        payload['prompt']['version'] = payload['model']['revision'] = 'future-version'
+        return payload
+
+    owner.cache.prepare = future
+    assert ask(owner)['error']['code'] == 'unknown_recipe'
+    assert owner.execution.submits == owner.google.calls == 0

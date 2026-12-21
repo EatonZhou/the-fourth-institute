@@ -14,7 +14,7 @@ from management_portal.features.paper.job_records import tasks
 from management_portal.execution.contracts import SystemInstructions
 from management_portal.features.paper.reader_annotations import Conflict
 from management_portal.features.paper.translation_google import GoogleTimeout, GoogleTransport
-from management_portal.features.paper.translation_service import MODEL, SYSTEM
+from management_portal.features.paper.translation_engines import MODEL, SYSTEM
 
 
 

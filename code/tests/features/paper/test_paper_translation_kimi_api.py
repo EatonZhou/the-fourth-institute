@@ -5,15 +5,16 @@
 from tests.support.paper_translation_kimi_api_test_support import Registry
 from types import SimpleNamespace
 import pytest
-from tests.support.paper_translation_service_test_support import owner, ask, request, FakeExecution, SYSTEM
-from management_portal.features.paper.translation_kimi_api import configuration, TranslationConfigurationUnavailable
+from tests.support.paper_translation_service_test_support import owner, ask, request, FakeExecution
+from management_portal.features.paper.translation_kimi_api import configuration
+from management_portal.features.paper.translation_recipes import TranslationConfigurationUnavailable
 
 
 
 
 def setup(owner):
     registry=Registry()
-    owner.kimi_configuration=lambda context:configuration(registry,SYSTEM)
+    owner.kimi_configuration=lambda context:configuration(registry)
     owner.execution.status=lambda *a,**k: {'status':'completed','result':{'output':{'message':'译文','response':{'model':'wire-kimi','choices':[{'finish_reason':'stop'}]}}}}
     return registry
 
@@ -93,4 +94,4 @@ def test_registry_revision_owner_does_not_read_secrets(monkeypatch):
 def test_translation_uses_registered_local_relay():
     registry = Registry()
     registry.entry['base_url'] = 'http://127.0.0.1:942/v1'
-    assert configuration(registry, SYSTEM)['base_url'] == registry.entry['base_url']
+    assert configuration(registry)['base_url'] == registry.entry['base_url']

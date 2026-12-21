@@ -4,7 +4,7 @@
 import urllib.error
 import pytest
 from tests.support.paper_translation_service_test_support import owner, ask
-from management_portal.features.paper.translation_service import ReaderTranslationService
+from management_portal.features.paper.translation_engines import chat_rejection
 from tests.support.paper_translation_auto_chain_test_support import failure
 
 @pytest.mark.parametrize('status',[402,429])
@@ -17,10 +17,10 @@ def test_google_known_rejection_uses_deepseek(owner,status):
 @pytest.mark.parametrize('status',[402,403,429])
 @pytest.mark.parametrize('code',['','insufficient_quota','quota_exceeded','rate_limit_exceeded'])
 def test_recorded_deepseek_rejection_admits_kimi(status,code):
-    assert ReaderTranslationService._fallback_reason(failure('http_error',status,code=code))=='http_'+str(status)
+    assert chat_rejection(failure('http_error',status,code=code))=='http_'+str(status)
 
 def test_unknown_response_timeout_does_not_charge_next_source():
-    assert ReaderTranslationService._fallback_reason(failure('read_timeout')) is None
+    assert chat_rejection(failure('read_timeout')) is None
 
 
 def test_google_connection_refused_falls_back(owner):
@@ -41,7 +41,7 @@ def test_all_stages_rejected_explains_each_in_chinese(owner):
 @pytest.mark.parametrize('status',[401,403])
 @pytest.mark.parametrize('code',['permission_denied','cancelled'])
 def test_portal_denial_never_bypassed_even_with_forged_http_status(status,code):
-    assert ReaderTranslationService._fallback_reason(failure('http_error',status,code=code)) is None
+    assert chat_rejection(failure('http_error',status,code=code)) is None
 
 
 def test_expiry_clears_inflight_key_and_preserves_first_failure(owner):

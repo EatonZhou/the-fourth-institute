@@ -3,7 +3,8 @@
 from dataclasses import asdict
 import pytest
 from management_portal.execution.prompt.agent_prompt_context import material_task_instructions
-from management_portal.features.paper.translation_service import ReaderTranslationService, MODEL, SYSTEM
+from management_portal.features.paper.translation_service import ReaderTranslationService
+from management_portal.features.paper.translation_engines import MODEL, SYSTEM
 
 
 def request(mode='auto'):

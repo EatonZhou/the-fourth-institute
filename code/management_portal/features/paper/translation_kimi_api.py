@@ -1,15 +1,9 @@
 """Server-selected Moonshot Model API recipe. Never accesses provider secrets."""
-from dataclasses import asdict
 from urllib.parse import urlsplit
 from management_common.site.config import read_site_config
-from ...execution.prompt.agent_prompt_context import material_task_instructions
+from .translation_recipes import TranslationConfigurationUnavailable
 
-RECIPE = 'reader-translation-moonshot-v1'
 MODELS = frozenset({'kimi-k2.6', 'kimi-k2.5'})
-
-
-class TranslationConfigurationUnavailable(RuntimeError):
-    pass
 
 
 def api_id():
@@ -17,7 +11,7 @@ def api_id():
     return str(read_site_config().get('deployment', {}).get('kimi', {}).get('provider_profile', '')).strip()
 
 
-def configuration(registry, instruction):
+def configuration(registry):
     api_name = api_id()
     if not api_name:
         raise TranslationConfigurationUnavailable('Moonshot translation API is not configured')
@@ -46,5 +40,4 @@ def configuration(registry, instruction):
     # Version, origin, model and defaults participate in the private cache key.
     return dict(api_id=api_name, model=model, api_version=registry.configuration_revision(api_name),
         base_url=entry['base_url'], default_parameters=defaults,
-        parameters={'thinking': {'type': 'disabled'}, 'max_tokens': 4096, 'stream': False},
-        system_instructions=asdict(material_task_instructions(instruction)))
+        parameters={'thinking': {'type': 'disabled'}, 'max_tokens': 4096, 'stream': False})
