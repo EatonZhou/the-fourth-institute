@@ -20,7 +20,7 @@ def read_candidate(operation, arguments):
                'GetPermissionScheme': schemes.get_scheme,
                'ListPermissionEntries': schemes.list_entries}
     context = schemes.Context(Schemes(Store()), collect_facts=None,
-                              may=lambda *_: False)
+                              buttons=lambda _actor, calls: (True, [False] * len(calls)))
     return readers[operation](context, '', arguments)
 
 

@@ -30,7 +30,7 @@ def setup_schemes(mixed=False):
         compiled = owner.create(copied, actor='test')
         Instance(compiled, store).generate(facts)
         with store.scoped('release_custom').transaction() as c:
-            store.scoped('release_custom').add(c, [Entry('entry_custom', 'deny', '@users', '@viewer', 'SelectedProject')])
+            store.scoped('release_custom').add(c, [Entry('entry_custom', 'deny', '@users', '@read', 'SelectedProject')])
     return owner
 
 
@@ -66,8 +66,8 @@ def test_export_builtin_instance_preserves_rule_nodes_and_excludes_other_scheme(
     owner = setup_schemes(True)
     store = owner.store.scoped('default')
     with store.transaction() as c:
-        store.add(c, [Entry('entry_selected', 'deny', 'resident_111111111111', '@viewer', 'SelectedProject'),
-                      Entry('entry_human', 'permit', 'source-human', '@admin', 'SelectedProject')])
+        store.add(c, [Entry('entry_selected', 'deny', 'resident_111111111111', '@read', 'SelectedProject'),
+                      Entry('entry_human', 'permit', 'source-human', '@manage', 'SelectedProject')])
     selected = {'SelectedProject','lineage_111111111111','resident_111111111111'}
     with read_snapshot() as source:
         template_only = selected_permissions(source, [{'id':'default','template':True}], selected)
