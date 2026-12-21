@@ -206,6 +206,10 @@ def execution_account(record: Mapping[str, Any], binding: Mapping[str, Any] | No
     """Resolve public identity through ExecutionService, never infer it from a backend name."""
     if binding is None and isinstance(record, BoundCapabilityRecord):
         binding = record.binding
+        # This filtered identity omits private routes. An empty session must
+        # not select an unrelated subscription just to display capabilities.
+        if not has_session_binding(binding):
+            raise ValueError("Session has no bound execution account")
     session = session_record(record) if binding is None else binding
     from .default_backend import configuration
     configured = configuration(record, session)
