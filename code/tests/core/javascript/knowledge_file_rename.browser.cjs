@@ -5,6 +5,7 @@ const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 // One browser/page, sequential cases, fixture-only HTTP. No live Portal access.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const routeScript = fs.readFileSync(0, 'utf8');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '../../..');
@@ -102,7 +103,7 @@ const html = fs.readFileSync(path.join(root, htmlPath), 'utf8')
       el.modal.hidden = false; el.modal.style.display = 'flex';
       window.resetDetailChat = () => { throw Error('Rename must not reset private chat'); };
     });
-    await page.addScriptTag({ content: fs.readFileSync(0, 'utf8') });
+    await page.addScriptTag({ content: routeScript });
     for (const name of scripts) await page.addScriptTag({ content: source(name) });
     await page.evaluate(() => {
       // Identity can announce itself before knowledge_board.js initializes state.
