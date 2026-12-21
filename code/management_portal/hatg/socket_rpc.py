@@ -109,11 +109,11 @@ def _context_params(context: InstructionContext) -> dict[str, Any]:
     return {"context": context.to_payload()}
 
 
-def _signed(owner: str, params: dict[str, Any], context: InstructionContext) -> dict[str, Any]:
+def _signed(socket_path: Path, params: dict[str, Any], context: InstructionContext) -> dict[str, Any]:
     """Every owning service receives the authenticated entry's caller assertion."""
     from management_common.rpc_auth import request_auth
 
-    return {"auth": request_auth(METHOD, params, socket_path=owner_socket(owner), actor=context.caller)}
+    return {"auth": request_auth(METHOD, params, socket_path=socket_path, actor=context.caller)}
 
 
 def _open(owner: str, payload: dict[str, Any], timeout: float, context: InstructionContext, *, deadline: float | None = None, read_only: bool = False) -> tuple[socket.socket, Any]:
@@ -121,8 +121,10 @@ def _open(owner: str, payload: dict[str, Any], timeout: float, context: Instruct
     sending = False
     try:
         # Only writes/streams without a caller deadline may wait for a restart.
-        connection, _path = connect_service(owner_socket(owner), timeout=timeout, **({"restart_wait": 0} if deadline is not None or read_only else {}))
-        payload = {**payload, **_signed(owner, payload["params"], context)}
+        connection, socket_path = connect_service(
+            owner_socket(owner), timeout=timeout, **({"restart_wait": 0} if deadline is not None or read_only else {}),
+        )
+        payload = {**payload, **_signed(socket_path, payload["params"], context)}
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
         if deadline is not None:
             remaining = deadline - time.monotonic()

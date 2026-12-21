@@ -103,8 +103,7 @@ class Context:
     schemes: Schemes
     # Every live Portal object, read inside ResourceService; needed to generate or bring up to date an instance.
     collect_facts: Callable[[], list] | None
-    # Whether ``actor`` passes ``instruction`` called with ``arguments``.
-    may: Callable[[str, str, Mapping[str, Any]], bool]
+    buttons: Callable[[str, list[tuple[str, Mapping[str, Any]]]], tuple[bool, list[bool]]]
     # Called after the active scheme or its instance changed, so this process loads it again.
     changed: Callable[[], None] = lambda: None
     # The call envelope's version token for the scheme or entry the call targets; None compares nothing.
@@ -155,9 +154,9 @@ def system(context: Context, actor: str, arguments: Mapping[str, Any]) -> dict[s
     compiled = context.schemes.compiled(scheme_id)
     saved = context.store.scoped(scheme_id).instance()
     # One answer per button: each asks the instruction it calls.
-    allows = {name: context.may(actor, name, {"scheme_id": scheme_id}) for name in EDITOR_INSTRUCTIONS}
-    from . import administrators, enforcement_enabled
-    enabled = enforcement_enabled()
+    from . import administrators
+    enabled, answers = context.buttons(actor, [(name, {"scheme_id": scheme_id}) for name in EDITOR_INSTRUCTIONS])
+    allows = dict(zip(EDITOR_INSTRUCTIONS, answers, strict=True))
     allows.update(dict.fromkeys(ENTRY_INSTRUCTIONS, enabled or administrators.when_disabled(actor, "CreatePermissionEntry")))
 
     return {"enabled": enabled,
@@ -748,23 +747,27 @@ def list_entries(context: Context, actor: str, arguments: Mapping[str, Any]) -> 
         entries = store.entries(connection, where=where, parameters=parameters, limit=limit, offset=offset,
                                 order="p_node, a_node, r_node, entry_id")
     # Writing, changing and deleting entries on a resource all ask CreatePermissionEntry on it.
+    target = text(arguments, "r")
+    resources = dict.fromkeys(entry.r for entry in entries)
+    if target:
+        resources[target] = None
     writes = {}
-
-    def may_write(r: str) -> bool:
-        if r not in writes:
-            writes[r] = context.may(actor, "CreatePermissionEntry", {"scheme_id": scheme.scheme_id, "r": r})
-        return writes[r]
+    if resources:
+        _, answers = context.buttons(actor, [
+            ("CreatePermissionEntry", {"scheme_id": scheme.scheme_id, "r": resource}) for resource in resources
+        ])
+        writes = dict(zip(resources, answers, strict=True))
 
     listed = []
     for entry in entries:
-        allowed = may_write(entry.r)
+        allowed = writes[entry.r]
         listed.append({**entry.to_dict(), "allows": {"UpdatePermissionEntry": allowed, "DeletePermissionEntry": allowed}})
     result = {"scheme_id": scheme.scheme_id, "total": total, "entries": listed}
     if offset + len(entries) < total:
         result["next_cursor"] = offset_cursor(offset + len(entries))
-    if r := text(arguments, "r"):
+    if target:
         # The grant and delete buttons beside a listed resource.
-        result["allows"] = dict.fromkeys(("CreatePermissionEntry", "DeletePermissionEntry"), may_write(r))
+        result["allows"] = dict.fromkeys(("CreatePermissionEntry", "DeletePermissionEntry"), writes[target])
     return result
 
 

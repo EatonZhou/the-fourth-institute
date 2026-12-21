@@ -27,25 +27,28 @@ def scoped(permissions, monkeypatch):
 
 def test_user_scope_cannot_be_replaced_and_revocation_blocks_replay(scoped, permissions):
     service, call = scoped
+    shared_write = permissions.holds(R, "@write", "@shared")
     own = todos.create("CASE-A", "own", user_id="CASE-A")
     rid = own["resource_id"]
-    permissions.grant(R, rid, "@admin")
+    permissions.grant(R, rid, "@full")
     args = {"resource_id": rid, "changes": {"completed": True}}
     assert call(R, "UpdateResource", args, expected_version=1).error["code"] == "instruction.forbidden"
     assert call(R, "ReadResource", {"address": rid}).error["code"] == "instruction.not_found"
-    permissions.grant(R, "CASE-A", "@admin")
+    permissions.grant(R, "personal_space:CASE-A", "@write")
     opts = {"expected_version": 1, "idempotency_key": "update-owned"}
     first = call(R, "UpdateResource", args, **opts)
     assert first.status == "committed", first.error
-    permissions.grant(R, "CASE-A", "@admin", effect="deny")
+    permissions.grant(R, "personal_space:CASE-A", "@write", effect="deny")
     assert call(R, "UpdateResource", args, **opts).error["code"] == "instruction.forbidden"
     assert call(R, "ReadResource", {"address": rid}).error["code"] == "instruction.not_found"
     assert todos.get("CASE-A", rid)["version"] == 2
-    assert not permissions.holds(R, "@contributor", "@shared")
+    assert not permissions.holds(R, "@write", "personal_space:CASE-A")
+    assert permissions.holds(R, "@write", "@shared") == shared_write
 
 
 @pytest.mark.parametrize("instruction,scope", [
-    ("RegisterResource", "@shared"), ("RegisterResource", "CASE-A"),
+    ("RegisterResource", "@directory"), ("RegisterResource", "CASE-A"),
+    ("RegisterResource", "personal_space:CASE-A"),
     ("UpdateResource", "CASE-A"), ("UpdateResource", "item"),
     ("ReadResource", "CASE-A"), ("ReadResource", "item"),
 ])
@@ -53,8 +56,8 @@ def test_original_instruction_denies_remain_authoritative(scoped, permissions, i
     service, call = scoped
     item = todos.create("CASE-A", "private", user_id="CASE-A")
     rid = item["resource_id"]
-    permissions.grant(R, "CASE-A", "@admin")
-    permissions.grant(R, rid, "@admin")
+    permissions.grant(R, "personal_space:CASE-A", "@write")
+    permissions.grant(R, rid, "@full")
     permissions.grant(R, rid if scope == "item" else scope, instruction, effect="deny")
     args = {"RegisterResource": {"resource_type": "mailbox_todo", "fields": {"user_id": "CASE-A", "text": "blocked"}},
             "UpdateResource": {"resource_id": rid, "changes": {"completed": True}},
@@ -69,8 +72,8 @@ def test_original_instruction_denies_remain_authoritative(scoped, permissions, i
 def test_authorized_resident_can_order_delete_and_spoofed_scope_is_rejected(scoped, permissions):
     service, call = scoped
     item = todos.create("CASE-A", "private", user_id="CASE-A"); rid = item["resource_id"]
-    permissions.grant(R, "CASE-A", "@admin")
-    permissions.grant(R, rid, "@admin")
+    permissions.grant(R, "personal_space:CASE-A", "@write")
+    permissions.grant(R, rid, "@full")
     for name, args in [
         ("UpdateResource", {"user_id": "CASE-A", "resource_id": rid, "changes": {"completed": True}}),
         ("UpdateResource", {"resource_id": rid, "changes": {"user_id": "CASE-B", "completed": True}}),
@@ -78,8 +81,8 @@ def test_authorized_resident_can_order_delete_and_spoofed_scope_is_rejected(scop
         result = call(R, name, args, **({"expected_version": 1} if name == "UpdateResource" else {}))
         assert result.status == "failed", result
         assert todos.get("CASE-A", rid) == item
-    permissions.grant("CASE-B", "CASE-A", "@admin")
-    permissions.grant("CASE-B", rid, "@admin")
+    permissions.grant("CASE-B", "personal_space:CASE-A", "@full")
+    permissions.grant("CASE-B", rid, "@full")
     assert call("CASE-B", "UpdateResource", {"resource_id": rid, "changes": {"completed": True}}, expected_version=1).error["code"] == "instruction.forbidden"
     assert call(R, "UpdateResource", {"resource_id": rid, "changes": {"order": {"direction": "up"}}}, expected_version=1).status == "committed"
     assert call(R, "UnregisterResource", {"resource_id": rid}).status == "committed"
@@ -94,7 +97,7 @@ def test_scoped_read_filter_batches_owner_lookup_before_counts(scoped, permissio
 
     service, call = scoped
     items = [todos.create("CASE-A", f"private {i}", user_id="CASE-A") for i in range(size)]
-    permissions.grant(R, "CASE-A", "@admin")
+    permissions.grant(R, "personal_space:CASE-A", "@write")
     # Deny discovery of one item; the total/count/page must all use that decision.
     permissions.grant(R, items[0]["resource_id"], "ResolveResource", effect="deny")
     calls = []
@@ -108,7 +111,7 @@ def test_scoped_read_filter_batches_owner_lookup_before_counts(scoped, permissio
     assert result.result["total"] == size - 1
     assert len(calls) == 1 and len(calls[0]) == size
     assert items[0]["resource_id"] not in str(result.result)
-    permissions.grant(R, "CASE-A", "@admin", effect="deny")
+    permissions.grant(R, "personal_space:CASE-A", "@write", effect="deny")
     assert call(R, "SearchResources", {"resource_type": "mailbox_todo", "user_id": "CASE-A"}).status == "failed"
 
 
@@ -116,7 +119,7 @@ def test_non_todo_resource_requirements_unchanged(scoped, permissions):
     from management_portal.permission_system.requests import requests
     from management_portal.permission_system import resource_scopes
     service, call = scoped
-    permissions.grant(R, "CASE-A", "@admin")
+    permissions.grant(R, "CASE-A", "@full")
     permissions.place(Fact("project", "CASE-P"), Fact("thinking", "thinking_0123456789ab", {"project": "CASE-P"}))
     examples = [("RegisterResource", {"resource_type": "thinking", "fields": {"project_id": "CASE-P"}}),
                 ("UpdateResource", {"resource_id": "thinking_0123456789ab", "changes": {"body": "content"}})]
@@ -124,7 +127,7 @@ def test_non_todo_resource_requirements_unchanged(scoped, permissions):
         old = requests(permissions.scheme, name, args, caller=R)
         assert resource_scopes.requests(name, args, R, {}, old) is old
         assert not permission_system.allows(R, name, args)
-    permissions.grant(R, "CASE-P", "@contributor")
+    permissions.grant(R, "CASE-P", "@write")
     for name, args in examples:
         assert permission_system.allows(R, name, args)
 
@@ -136,8 +139,13 @@ def test_permission_questions_match_actual_todo_entries(scoped, permissions):
     item = todos.create("CASE-A", "own", user_id="CASE-A"); rid = item["resource_id"]
     update = {"resource_id": rid, "changes": {"completed": True}}
     assert not permission_system.allows(R, "UpdateResource", update)
-    permissions.grant(R, "CASE-A", "@admin")
+    permissions.grant(R, "CASE-A", "@full")
+    assert not permission_system.allows(R, "UpdateResource", update)
+    permissions.grant(R, "personal_space:CASE-A", "@write")
     assert permission_system.allows(R, "UpdateResource", update)
+    assert permission_system.button_decisions(R, [
+        ("UpdateResource", update), ("ReadResource", {"address": rid}),
+    ]) == (True, [True, True])
     assert permission_system.allows(R, "ReadResource", {"address": rid})
     assert permission_system.allows(R, "UnregisterResource", {"resource_id": rid})
     assert not permission_system.allows("CASE-B", "UpdateResource", update)
@@ -149,8 +157,8 @@ def test_permission_questions_match_actual_todo_entries(scoped, permissions):
 def test_create_instruction_deny_without_any_generic_permit(scoped, permissions):
     service, call = scoped
     args = {"resource_type": "mailbox_todo", "fields": {"user_id": "CASE-A", "text": "blocked"}}
-    assert not permissions.holds(R, "@contributor", "@shared")
-    assert not permissions.holds(R, "@admin", "CASE-A")
+    assert not permissions.holds(R, "@write", "personal_space:CASE-A")
+    assert not permissions.holds(R, "@full", "CASE-A")
     permissions.grant(R, "CASE-A", "RegisterResource", effect="deny")
     assert not permission_system.allows(R, "RegisterResource", args)
     result = call(R, "RegisterResource", args)
@@ -174,15 +182,17 @@ def test_mixed_batch_preserves_positive_requirements_and_per_item_errors(scoped,
     def run():
         return permission_system.allows_calls(R, "UpdateResource", checks)
 
-    # A Resident without contributor has no ordinary update on the User.
+    # A Resident without write access has no ordinary update on the User.
     assert permission_system.allows_calls(R, "UpdateResource", checks[:1]) == [False]
     grants.reset_mock()
     assert not any(run())
     assert grants.call_count == 1
-    permissions.grant(R, "CASE-A", "@admin")
+    permissions.grant(R, "CASE-A", "@full")
+    assert run() == [True, False, False, False, False, False, False]
+    permissions.grant(R, "personal_space:CASE-A", "@write")
     permissions.deny(R, ids[2], "UpdateResource")
     assert run() == [True, True, True, False, True, True, True]
-    permissions.deny(R, "CASE-A", "@admin")
+    permissions.deny(R, "CASE-A", "@full")
     assert not any(run())
 
 
@@ -190,14 +200,17 @@ def test_reference_batch_scopes_items_and_rechecks_after_revoke(scoped, permissi
     service, _ = scoped
     ids = [todos.create("CASE-A", str(i), user_id="CASE-A")["resource_id"] for i in range(3)]
     foreign = todos.create("CASE-B", "private", user_id="CASE-B")["resource_id"]
-    permissions.grant(R, "CASE-A", "@admin")
+    permissions.grant(R, "CASE-A", "@full")
+    # Account administration alone does not authorize reading the user's private Todos.
+    assert service.references(ids, actor=R)["items"] == [{"status": "denied"}] * len(ids)
+    permissions.grant(R, "personal_space:CASE-A", "@read")
     permissions.deny(R, ids[1], "ResolveResource")
     addresses = [*ids, foreign, ids[0], "mailbox_todo_000000000000"]
     items = service.references(addresses, actor=R)["items"]
     assert [item["status"] for item in items] == ["available", "denied", "available", "denied", "available", "missing"]
     assert [item["reference"]["title"] for item in items if "reference" in item] == ["0", "2", "0"]
     assert service.references(addresses, actor="CASE-A")["items"][3] == {"status": "missing"}
-    permissions.deny(R, "CASE-A", "@admin")
+    permissions.deny(R, "personal_space:CASE-A", "@read")
     assert service.references(ids, actor=R)["items"] == [{"status": "denied"}] * len(ids)
 
 
@@ -208,20 +221,12 @@ def test_user_todo_scope_even_without_par_filter(scoped, permissions, monkeypatc
     assert todos.authorize(R, "CASE-A") == "CASE-A"
 
 
-def test_personal_todo_authorization_is_separate_from_account_admin(scoped, permissions, monkeypatch):
+def test_personal_todo_authorization_is_separate_from_account_admin(scoped, permissions):
     _, call = scoped
-    from dataclasses import replace
-    impl = permissions.implementation
-    load = impl._load
-
-    def personal_scheme(*args, **kwargs):
-        current, engine, instance = load(*args, **kwargs)
-        return replace(current, source={**current.source, "mailbox_todo_scope": "personal_space"}), engine, instance
-
-    monkeypatch.setattr(impl, "_load", personal_scheme)
+    assert permissions.scheme.source["mailbox_todo_scope"] == "personal_space"
     item = todos.create("CASE-A", "private", user_id="CASE-A")
     args = {"address": item["resource_id"]}
-    permissions.grant(R, "CASE-A", "@admin")
+    permissions.grant(R, "CASE-A", "@full")
     def check():
         return permission_system.manage("CheckInstructionPermission", {
             "principal_id": R, "instruction": "ReadResource", "arguments": args,
@@ -230,7 +235,7 @@ def test_personal_todo_authorization_is_separate_from_account_admin(scoped, perm
     assert not check()
     assert not permission_system.allows(R, "ReadResource", args)
     assert call(R, "ReadResource", args).status == "failed"
-    permissions.grant(R, "personal_space:CASE-A", "@admin")
+    permissions.grant(R, "personal_space:CASE-A", "@full")
     assert check()
     assert permission_system.allows(R, "ReadResource", args)
     assert call(R, "ReadResource", args).status == "committed"

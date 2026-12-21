@@ -35,10 +35,11 @@ def test_resident_search_reads_only_directory_facts(monkeypatch, tmp_path):
     monkeypatch.setattr(catalog, "get_catalog", lambda: directory)
     monkeypatch.setattr(workflow_delivery_policy, "_read", lambda ids: [])
 
-    def allowed(record, actor, *, operation="manage"):
+    def allowed(record, actor, operation):
         return not record.get("personal_owner_id") or record["personal_owner_id"] == actor
 
-    monkeypatch.setattr(access, "can_manage_resident", allowed)
+    monkeypatch.setattr(access, "actor_can_manage_residents", lambda actor: True)
+    monkeypatch.setattr(access, "personal_access_reaches", allowed)
     folder = Mock(wraps=storage.lineage_folder_for_project)
     monkeypatch.setattr(storage, "lineage_folder_for_project", folder)
     costs = []
@@ -63,7 +64,7 @@ def test_resident_search_reads_only_directory_facts(monkeypatch, tmp_path):
 
 
 def test_forward_directory_filters_before_authorization(monkeypatch, tmp_path):
-    from management_portal.society_service.resident import catalog, directory_domain
+    from management_portal.society_service.resident import access, catalog, directory_domain
     from management_portal.society_service.lineage import storage
 
     store = LineageDataStore()
@@ -74,10 +75,11 @@ def test_forward_directory_filters_before_authorization(monkeypatch, tmp_path):
     monkeypatch.setattr(catalog, "get_catalog", lambda: directory)
     monkeypatch.setattr(storage, "lineage_folder_for_project", lambda *a, **kw: pytest.fail("unexpected folder"))
     seen = []
-    def visible(record, actor):
+    def visible(record, actor, operation):
         seen.append(record["resident_id"])
         return not record.get("personal_owner_id")
-    monkeypatch.setattr(directory_domain, "_resident_visible_to_actor", visible)
+    monkeypatch.setattr(access, "actor_can_manage_residents", lambda actor: True)
+    monkeypatch.setattr(access, "personal_access_reaches", visible)
     def contacts(**kwargs):
         return directory_domain.list_resident_forward_targets("sample_admin", **kwargs)
     assert not contacts(scope_id="project:missing")["lineages"]

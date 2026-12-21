@@ -841,7 +841,7 @@ def test_three_previews_do_not_initialize_migrate_or_write(monkeypatch):
     monkeypatch.setattr(Store, "install", forbidden)
     monkeypatch.setattr(Store, "transaction", forbidden)
     reader = repo.Schemes(readonly)
-    context = schemes.Context(schemes=reader, collect_facts=lambda: [], may=lambda *_: True)
+    context = schemes.Context(schemes=reader, collect_facts=lambda: [], buttons=lambda _, calls: (True, [True] * len(calls)))
     assert schemes.manage(context, "GetPermissionSchemeCreatePreview", {"scheme_id": "copy", "source_scheme_id": "custom"}, actor="alice")["valid"]
     changed = copy.deepcopy(rules)
     changed["title"] = "proposed title"
@@ -939,11 +939,11 @@ def test_domain_elements_keep_specific_grants_denies_and_delete_admin(permission
     payload = {"_permission_operations": [{"element": "ApplyLineageChanges:create_component", "resource_id": lineage}]}
     assert api.allows("alice", "ApplyLineageChanges", payload)
     assert not api.allows_elements("alice", [("ApplyLineageChanges:update_component", lineage)])
-    permissions.grant("alice", lineage, a="@contributor")
+    permissions.grant("alice", lineage, a="ApplyLineageChanges:delete_resident.lineage_id")
     requirements = [("ApplyLineageChanges:delete_resident.lineage_id", lineage),
                     ("ApplyLineageChanges:delete_resident.resident_id", resident)]
     assert not api.allows_elements("alice", requirements)
-    permissions.grant("alice", resident, a="@admin")
+    permissions.grant("alice", resident, a="@write")
     assert api.allows_elements("alice", requirements)
     permissions.grant("alice", resident, a="ApplyLineageChanges:delete_resident.resident_id", effect="deny")
     assert not api.allows_elements("alice", requirements)

@@ -10,6 +10,7 @@ decision loads that scheme and goes on with the same read.
 from __future__ import annotations
 
 import logging
+from itertools import islice
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
@@ -135,6 +136,8 @@ class PARPermissions:
         from . import resource_scopes
 
         make_requests = self._request_builder(scheme, instruction, caller=caller)
+        if instruction not in resource_scopes.TODO_OPERATIONS:
+            return make_requests
         users = resource_scopes.targets(instruction, arguments)
 
         def build(args):
@@ -282,6 +285,35 @@ class PARPermissions:
             return False
         return self.passes(principal.id, instruction, arguments)
 
+    def button_decisions(self, actor, calls):
+        """Share reads across ordinary buttons without combining their requirements."""
+        from . import PREVIEW_INSTRUCTIONS, administrators, enforcement_enabled, resource_scopes
+
+        enabled = enforcement_enabled()
+        principal = _principal(actor)
+        signed_in = principal is not None and principal.kind in {"user", "resident"}
+        portal = _is_portal(actor)
+        answers = [False] * len(calls)
+        checks = []
+        for index, (name, arguments) in enumerate(calls):
+            if name == "SetPermissionSystemEnabled":
+                answers[index] = administrators.is_administrator(actor)
+            elif not enabled and (signed_in or portal):
+                answers[index] = administrators.when_disabled(actor, name)
+            elif portal or administrators.passes(actor, name, arguments):
+                answers[index] = True
+            elif signed_in:
+                args = arguments or {}
+                if name in PREVIEW_INSTRUCTIONS:
+                    answers[index] = PARPermissions(self.store, read_only=True).passes(principal.id, name, args)
+                elif resource_scopes.applies(name, args):
+                    answers[index] = self.passes(principal.id, name, args)
+                else:
+                    checks.append((index, name, args))
+        if checks:
+            self._ordinary_checks(principal.id, checks, answers)
+        return enabled, answers
+
     def allows_roles(self, actor, items: list[tuple[str, str]]) -> bool:
         principal = _principal(actor)
         if principal is None or principal.kind not in {"user", "resident"}:
@@ -306,7 +338,7 @@ class PARPermissions:
                 continue
             admitted.add(name)
         scheme, decisions = self._decide(principal.id, items)
-        elements = {slot.element for slots in scheme.instructions.values() for slot in slots}
+        elements = {slot.element for name in admitted for slot in scheme.slots(name)}
         return [action in elements and action.split(":", 1)[0] in admitted and decision.allowed
                 for (action, _), decision in zip(items, decisions, strict=True)]
 
@@ -337,10 +369,12 @@ class PARPermissions:
             return
         from . import resource_scopes
 
-        resource_ids = list(resource_ids)
-        for start in range(0, len(resource_ids), batch):
-            chunk = resource_ids[start:start + batch]
-            if any(resource_scopes.resource_id(instruction, {parameter: item}) for item in chunk):
+        if batch <= 0:
+            raise ValueError("batch must be positive")
+        iterator = iter(resource_ids)
+        scoped = resource_scopes.TODO_RESOURCE_ARGUMENTS.get(instruction) == parameter
+        while chunk := list(islice(iterator, batch)):
+            if scoped and any(resource_scopes.resource_id(instruction, {parameter: item}) for item in chunk):
                 # The scoped path binds and checks the declaration in _check.
                 allowed = self.allows_calls(principal.id, instruction, [{parameter: item} for item in chunk])
                 yield from zip(chunk, allowed, strict=True)
@@ -480,7 +514,7 @@ class PARPermissions:
         from .schemes import Context
 
         return Context(self.schemes, collect_facts=collect_facts,
-                       may=self._may,
+                       buttons=self.button_decisions,
                        changed=self.forget, expected_version=expected_version)
 
     def prepare_active(self, facts: Iterable[Fact]) -> dict[str, Any]:
@@ -653,14 +687,6 @@ class PARPermissions:
 
         temporary.expire(self.store)
 
-    def _may(self, actor: str, instruction: str, arguments: Mapping[str, Any] | None = None) -> bool:
-        """Use the same platform identity checks for buttons and operations."""
-        from . import _open_for, administrators
-
-        if _open_for(actor):
-            return administrators.when_disabled(actor, instruction)
-        return self.passes(actor, instruction, arguments)
-
     def passes(self, actor: str, instruction: str, arguments: Mapping[str, Any] | None = None) -> bool:
         """Whether ``actor`` passes ``instruction`` called with ``arguments`` under the active scheme."""
         from .administrators import passes as administrator_passes
@@ -676,13 +702,33 @@ class PARPermissions:
         if administrator_passes(actor, instruction, arguments):
             return True
 
-        def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
-            return [(request.action, request.resource) for request in self._requests(scheme, instruction, arguments or {}, caller=actor)]
+        answers = [False]
+        self._ordinary_checks(actor, [(0, instruction, arguments or {})], answers)
+        return answers[0]
 
-        try:
-            return all(decision.allowed for decision in self._decide_built(actor, build)[2])
-        except (Unresolved, RecordNotFound, PermissionError):
-            return False
+    def _ordinary_checks(self, actor, calls, answers):
+        """Resolve each instruction independently, including on a scheme reload."""
+        spans = {}
+
+        def build(scheme):
+            spans.clear()
+            items = []
+            builders = {}
+            for index, name, arguments in calls:
+                try:
+                    if name not in builders:
+                        builders[name] = self._request_builder(scheme, name, caller=actor)
+                    required = builders[name](arguments)
+                except (Unresolved, RecordNotFound, PermissionError):
+                    continue
+                start = len(items)
+                items.extend((req.action, req.resource) for req in required)
+                spans[index] = slice(start, len(items))
+            return items
+
+        _scheme, _items, decisions = self._decide_built(actor, build)
+        for index, span in spans.items():
+            answers[index] = all(d.allowed for d in decisions[span])
 
     def manage(self, instruction: str, arguments: Mapping[str, Any], *, actor: str, collect_facts=None,
                expected_version: Any = None, derive_arguments=None) -> dict[str, Any]:

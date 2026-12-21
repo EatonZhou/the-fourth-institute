@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from .. import tool_store
 
@@ -26,11 +28,32 @@ def install_portal_tools(declarations):
     return tool_store.ensure_builtin_tools(declarations)
 
 
+_reference_roots = ContextVar("tool_reference_roots", default=None)
+
+
+@contextmanager
+def reference_roots(service, ids, actor):
+    """Prefetch only bare Tool references. Each resolver result still goes through authorization."""
+    service.resource_types.require("tool")
+    records = tool_store.get_tools(ids)
+    token = _reference_roots.set((service, actor, ids, records))
+    try:
+        yield
+    finally:
+        _reference_roots.reset(token)
+        ids.clear()
+        records.clear()
+
+
 def install_resolver(service):
-    def resolve(address, **_context):
+    def resolve(address, *, actor="", **_context):
         if "/" in address:
             raise KeyError(address)
-        record = tool_store.get_tool(address)
+        batch = _reference_roots.get()
+        if batch and batch[0] is service and batch[1] == actor and address in batch[2]:
+            record = batch[3][address]
+        else:
+            record = tool_store.get_tool(address)
         return {"address": address, "root_id": address, "resource_type": "tool", "target_kind": "tool",
                 "record": record, "detail": record, "exists": True, "content_kind": "json",
                 "filename": address + ".json"}

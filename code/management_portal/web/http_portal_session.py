@@ -59,6 +59,7 @@ class PortalSessionHttp:
             page_arguments.update(instructions)
         for _feature, tools in contributions("web.page_tools"):
             page_arguments.update(tools)
+        enabled, answers = permission_system.button_decisions(actor, list(page_arguments.items()))
         return http_responses._serve_json(request, 200, {
             "username": actor,
             "principal": {"kind": principal.kind, "id": actor},
@@ -68,8 +69,8 @@ class PortalSessionHttp:
             "preferences": user_preferences._portal_user_preferences(actor),
             "access": {
                 # Page flags share business permissions with their ISA or application owner.
-                "allows": {name: permission_system.allows(actor, name, arguments) for name, arguments in page_arguments.items()},
-                "permission_system_enabled": permission_system.enforcement_enabled(),
+                "allows": dict(zip(page_arguments, answers, strict=True)),
+                "permission_system_enabled": enabled,
                 "user_category": permission_system.user_category(actor) if is_user else "",
                 "status": str(access.get("status") or "active"),
                 "created_at": str(access.get("created_at") or ""),

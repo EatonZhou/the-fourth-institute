@@ -30,12 +30,16 @@ def view(monkeypatch):
     repository.input_statuses = repository.input_states
     repository.input_statuses_by_id = repository.input_states_by_id
     monkeypatch.setattr(projection.resident_conversation_stream, 'get_repository', lambda: repository)
-    monkeypatch.setattr(projection.resident_record_domain, 'find_resident', records.get)
-    monkeypatch.setattr(projection.resident_catalog, 'get_catalog', lambda: SimpleNamespace(
-        get_identity_records=lambda ids: [records[rid] for rid in ids if rid in records]))
     monkeypatch.setattr(projection.resident_record_domain, 'resident_intake_state', lambda record: 'open')
     from management_portal.society_service.state_store import get_lineage_data_store
-    relays = get_lineage_data_store().family_relays
+    store = get_lineage_data_store()
+    read_admissions = store.residents.admission_records
+    batches = []
+    def admissions(ids):
+        batches.append(set(ids))
+        return [records[rid] for rid in ids if rid in records]
+    monkeypatch.setattr(store.residents, 'admission_records', admissions)
+    relays = store.family_relays
     def unfinished(fid):
         return {mid: link for mid, link in links.get(fid, {}).items()
                 if link['resident_id'] == 'inner' or projection._unfinished(states.get(
@@ -57,7 +61,9 @@ def view(monkeypatch):
     monkeypatch.setattr(facade_members, 'read', lambda connection, rid: roster(rid))
     monkeypatch.setattr(projection.family_task_receipts, 'task_targets', lambda lineage, fid, mids: [task for task in tasks
                         if task['facade'] == fid and task['facts']['message_id'] in mids])
-    monkeypatch.setattr(projection.resident_access, 'resident_visible_to_actor', lambda record, actor: record['resident_id'] not in hidden)
+    monkeypatch.setattr(projection.resident_access, 'actor_can_manage_residents', lambda actor: actor == 'actor')
+    monkeypatch.setattr(projection.resident_access, 'personal_access_reaches',
+                        lambda record, actor, operation: record['resident_id'] not in hidden)
     def restart_permission(record, actor, *, actions):
         assert actions == ('RestartSession',)
         return {'RestartSession': record['resident_id'] not in denied}
@@ -91,6 +97,7 @@ def test_exact_linked_owners_multiple_requests_and_permissions(view):
     assert result['worker']['target_role_label'] == '成员'
     assert result['worker']['can_manage'] is True
     assert result['other']['can_manage'] is False
+    assert view.batches == [{'worker', 'other'}]
     assert result['worker']['reason'] == 'auto_switch_disabled'
     assert view.queried == [{'worker', 'other'}]
 
@@ -112,6 +119,22 @@ def test_disabled_account_routes_recovery_to_the_linked_worker(view):
     assert result['target_resident_id'] == 'worker'
     assert result['can_manage']
     assert '已停用' in result['message'] and '登录已失效' in result['message']
+
+
+def test_session_restart_receipt_survives_batched_target_read(view, monkeypatch):
+    from tests.support.lineage_catalog_test_support import LINEAGE_ID, _lineage_definition, _record
+    from management_portal.society_service.resident import workspace_storage
+
+    worker = 'resident_111111111111'
+    view.store.put_lineage_definition(LINEAGE_ID, _lineage_definition(), {})
+    view.store.put_resident_record(worker, dict(_record(worker), session_restart={'status': 'accepted'}))
+    monkeypatch.setattr(view.store.residents, 'admission_records', view.read_admissions)
+    monkeypatch.setattr(workspace_storage, 'bindings_for_residents',
+                        lambda *_: pytest.fail("quota projection loaded Workspace bindings"))
+    view.link('facade', 'a', worker, 'm')
+    view.gates[worker] = {'state': 'open', 'account_blockers': ['account_disabled']}
+    target, = view.read()
+    assert (target['state'], target['reason']) == ('switching', 'account_switch_in_progress')
 
 
 def test_finished_history_does_not_load_group_or_reply_details(view, monkeypatch):
@@ -140,19 +163,11 @@ def test_finished_targets_use_batch_identity_without_workspace_hydration(view, m
         view.records[rid] = {'resident_id': rid, 'lineage_id': 'lineage', 'family': {'role': 'member'}}
         view.link('facade', f'old-{i}', rid, f'finished-{i}', 'completed')
     view.link('facade', 'current', 'worker', 'unfinished')
-    full_reads, batches = [], []
     def full(rid):
-        full_reads.append(rid)
-        return view.records.get(rid)
-    def identities(ids):
-        batches.append(set(ids))
-        return [view.records[rid] for rid in ids if rid in view.records]
+        pytest.fail(f"quota controls loaded the full record for {rid}")
     monkeypatch.setattr(projection.resident_record_domain, 'find_resident', full)
-    monkeypatch.setattr(projection.resident_catalog, 'get_catalog', lambda: SimpleNamespace(
-        get_identity_records=identities))
     assert view.read()[0]['request_message_ids'] == ['current']
-    assert full_reads == ['worker']
-    assert batches == [{'worker'}]
+    assert view.batches == [{'worker'}]
 
 
 def test_status_reads_do_not_hydrate_replies_or_work(input_delivery, monkeypatch):

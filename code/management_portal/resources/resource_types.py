@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from importlib.util import find_spec
 from typing import Any, Iterable
@@ -17,6 +19,30 @@ class ResourceTypeError(ResourceOperationError):
         super().__init__(code, message, 409 if code == 'instruction.version_conflict' else 400, details=details)
 
 
+_batch_deployment = ContextVar("resource_batch_deployment", default=None)
+
+
+@contextmanager
+def batch_deployment():
+    """One installed-package inventory for a read, never enabled states or grants."""
+    snapshot = {"units": None, "declarations": None}
+    token = _batch_deployment.set(snapshot)
+    try:
+        yield
+    finally:
+        _batch_deployment.reset(token)
+        snapshot.clear()
+
+
+def _declarations(identity):
+    snapshot = _batch_deployment.get()
+    if not snapshot or identity is not get_resource_type_registry():
+        return identity.declarations
+    if snapshot["declarations"] is None:
+        snapshot["declarations"] = identity.declarations
+    return snapshot["declarations"]
+
+
 def deployed_units() -> frozenset[str]:
     """Units this package ships: every provider module of the unit is present.
 
@@ -24,9 +50,15 @@ def deployed_units() -> frozenset[str]:
     unit's types are not installed. A missing provider of ``core`` or of a unit
     the package lists as included is a broken installation and fails loudly.
     """
-    declarations = get_resource_type_registry().declarations.values()
-    return _shipped_units(tuple(sorted((str(d['unit']), str(d['provider'])) for d in declarations)),
-                          tuple(included_features() or ()))
+    snapshot = _batch_deployment.get()
+    if snapshot and snapshot["units"] is not None:
+        return snapshot["units"]
+    declarations = _declarations(get_resource_type_registry()).values()
+    units = _shipped_units(tuple(sorted((str(d['unit']), str(d['provider'])) for d in declarations)),
+                           tuple(included_features() or ()))
+    if snapshot:
+        snapshot["units"] = units
+    return units
 
 
 @cache
@@ -115,7 +147,9 @@ class ResourceTypes:
         return self._states({kind: declaration}, self.store.rows([kind]))[kind]
 
     def enabled_types(self) -> frozenset[str]:
-        return frozenset(kind for kind, row in self.all().items() if row['enabled'])
+        declarations = _declarations(self.identity)
+        states = self._states(declarations, self.store.rows())
+        return frozenset(kind for kind, row in states.items() if row['enabled'])
 
     def require(self, kind: str, *, registration: bool = False) -> None:
         self.require_many((kind,), registration=registration)

@@ -10,12 +10,11 @@ fixed slot asks about (decision_b820faf42218 §3.2).
 """
 from __future__ import annotations
 
-import copy
 import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from .contracts import invalid
+from .contracts import copy_payload, invalid
 
 
 # The core categories; installed features add theirs (catalog.categories()).
@@ -78,6 +77,25 @@ def _matches(value: Any, value_type: str) -> bool:
     return False
 
 
+class _SchemaFields(Mapping):
+    """A declaration owns its nested schema. Readers get detached JSON."""
+
+    def __init__(self, fields: Mapping[str, Any]):
+        self._fields = copy_payload(dict(fields))
+
+    def __len__(self):
+        return len(self._fields)
+
+    def __iter__(self):
+        return iter(self._fields)
+
+    def __getitem__(self, name):
+        return copy_payload(self._fields[name])
+
+    def copy(self):
+        return copy_payload(self._fields)
+
+
 @dataclass(frozen=True, slots=True)
 class Param:
     """One parameter or result field."""
@@ -96,12 +114,18 @@ class Param:
     # A result field kept whole in the execution record: a replayed call
     # returns it (object IDs and state flags are always kept).
     replay: bool = False
+    _schema: dict = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.type not in PARAM_TYPES:
             raise RuntimeError(f"未知参数类型 {self.type}（{self.name}）")
 
-    def schema(self) -> dict[str, Any]:
+        if self.enum:
+            object.__setattr__(self, "enum", tuple(self.enum))
+        if self.properties is not None:
+            object.__setattr__(self, "properties", _SchemaFields(self.properties))
+        if self.items is not None:
+            object.__setattr__(self, "items", _SchemaFields(self.items))
         payload: dict[str, Any] = {
             "name": self.name,
             "type": self.type,
@@ -109,17 +133,23 @@ class Param:
             "description": self.description,
         }
         if self.enum:
-            payload["enum"] = list(self.enum)
+            payload["enum"] = self.enum
         if self.minimum is not None:
             payload["minimum"] = self.minimum
         if self.maximum is not None:
             payload["maximum"] = self.maximum
         if self.max_length is not None:
             payload["max_length"] = self.max_length
+        object.__setattr__(self, "_schema", payload)
+
+    def schema(self) -> dict[str, Any]:
+        payload = self._schema.copy()
+        if self.enum:
+            payload["enum"] = copy_payload(list(self.enum))
         if self.properties is not None:
-            payload["properties"] = copy.deepcopy(dict(self.properties))
+            payload["properties"] = self.properties.copy()
         if self.items is not None:
-            payload["items"] = copy.deepcopy(dict(self.items))
+            payload["items"] = self.items.copy()
         return payload
 
     def check(self, value: Any) -> str:
@@ -305,6 +335,7 @@ class InstructionDeclaration:
     page_access: str = ""  # Admission required by a native page owner.
     # Derived once: validation, fingerprints and permission requests read these on every call.
     _parameter_map: dict = field(init=False, repr=False, compare=False, default_factory=dict)
+    _required_parameters: tuple[Param, ...] = field(init=False, repr=False, compare=False)
     _replay_fields: tuple = field(init=False, repr=False, compare=False, default=())
     _elements: tuple = field(init=False, repr=False, compare=False, default=())
 
@@ -315,7 +346,9 @@ class InstructionDeclaration:
     def __post_init__(self) -> None:
         if self.page_access not in {"", "principal", "session"}:
             raise ValueError(f"Unknown page access requirement: {self.page_access}")
-        object.__setattr__(self, "_parameter_map", {param.name: param for param in self.parameters})
+        names = {param.name: param for param in self.parameters}
+        object.__setattr__(self, "_parameter_map", names)
+        object.__setattr__(self, "_required_parameters", tuple(p for p in self.parameters if p.required))
         object.__setattr__(self, "_replay_fields", tuple(param.name for param in self.result if param.replay))
         object.__setattr__(self, "_elements", decision_elements(self.name, self.decides))
         if self.surface not in {"instruction", "tool"} or bool(self.tool) != (self.surface == "tool"):
@@ -328,8 +361,7 @@ class InstructionDeclaration:
         # declarations may use a category the feature itself adds.
         if self.owner not in OWNERS:
             raise RuntimeError(f"{self.name} 使用未知拥有服务 {self.owner}")
-        names = [param.name for param in self.parameters]
-        if len(names) != len(set(names)):
+        if len(names) != len(self.parameters):
             raise RuntimeError(f"{self.name} 声明了重复参数")
         if self.streaming and self.mutates:
             raise RuntimeError(f"{self.name} 流式指令必须是只读指令")
@@ -353,9 +385,6 @@ class InstructionDeclaration:
                 raise RuntimeError(f"{self.name} 按参数分流到无效服务 {owner}")
         if self.argument_owners and self.streaming:
             raise RuntimeError(f"{self.name} 流式指令不按参数分流")
-        elements = [element for element, _slot in self.elements]
-        if len(elements) != len(set(elements)):
-            raise RuntimeError(f"{self.name} 的判定槽重名")
         for slot in self.decides:
             if bool(slot.argument) == bool(slot.fixed):
                 raise RuntimeError(f"{self.name} 的判定槽要么指向参数，要么是固定槽")
@@ -377,7 +406,7 @@ class InstructionDeclaration:
 
     @property
     def parameter_map(self) -> dict[str, Param]:
-        return self._parameter_map
+        return self._parameter_map.copy()
 
     @property
     def replay_fields(self) -> tuple[str, ...]:
@@ -397,21 +426,21 @@ class InstructionDeclaration:
         return self.owner
 
     def validate_arguments(self, arguments: Mapping[str, Any]) -> None:
-        declared = self.parameter_map
-        unknown = sorted(set(arguments) - set(declared))
+        declared = self._parameter_map
+        unknown = [name for name in arguments if name not in declared]
         if unknown:
+            unknown.sort()
             raise invalid(
                 f"{self.name} 不接受参数：" + "、".join(unknown), unknown_arguments=unknown
             )
-        missing = [
-            name
-            for name, param in declared.items()
-            if param.required
-            and (
-                (arguments.get(name) is None and not (param.type == "any" and name in arguments))
-                or (param.type == "string" and arguments.get(name) == "" and not param.allow_empty)
-            )
-        ]
+        missing = []
+        for param in self._required_parameters:
+            value = arguments.get(param.name)
+            if value is None:
+                if param.type != "any" or param.name not in arguments:
+                    missing.append(param.name)
+            elif param.type == "string" and value == "" and not param.allow_empty:
+                missing.append(param.name)
         if missing:
             raise invalid(f"{self.name} 缺少参数：" + "、".join(missing), missing_arguments=missing)
         problems = []
@@ -444,12 +473,19 @@ class InstructionDeclaration:
             )
 
     def summary(self) -> dict[str, Any]:
-        from .catalog import categories
+        if self.surface == "tool":
+            title = "工具"
+        elif self.category in CATEGORIES:
+            title = CATEGORIES[self.category]
+        else:
+            from .catalog import categories
+
+            title = categories()[self.category]
 
         return {
             "instruction": self.name,
             "category": self.category,
-            "category_title": "工具" if self.surface == "tool" else categories()[self.category],
+            "category_title": title,
             "surface": self.surface,
             **({"tool": self.tool} if self.tool else {}),
             "discovery_group": self.discovery_group,

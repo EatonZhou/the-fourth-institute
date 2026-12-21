@@ -637,8 +637,8 @@ class InstructionKernel:
                 if error.code in {"instruction.forbidden", "instruction.not_found", "instruction.invalid_arguments"}:
                     return current
                 return pending()
-            self.store.finish(instruction_id, status="committed", now=now_iso(), result=result)
-            return self.store.get(instruction_id)
+            return self.store.finish(instruction_id, status="committed", now=now_iso(), result=result,
+                                     return_record=True)
 
     def _recover_projection(self, invocation: Invocation, record: dict[str, Any], *, now: str) -> dict[str, Any]:
         if self.binding.recover_projections is None or self.store is None:
@@ -673,9 +673,8 @@ class InstructionKernel:
                         "reason": "projection_recovery_failed", "projection_failures": failures,
                     },
                 ).to_dict()
-            self.store.finish(instruction_id, status="failed" if error else "committed", now=now,
-                              result=current.get("references"), error=error)
-            return self.store.get(instruction_id)
+            return self.store.finish(instruction_id, status="failed" if error else "committed", now=now,
+                                     result=current.get("references"), error=error, return_record=True)
 
     def maintain(self, *, now: str | None = None) -> dict[str, int]:
         """Bounded owner maintenance; never invoke a business handler."""
@@ -757,19 +756,19 @@ class InstructionKernel:
         self, instruction: str, request_key: str, context: InstructionContext,
     ) -> dict[str, Any]:
         """Locate this actor's original request, then apply normal receipt authorization."""
-        instruction_id = self.store.find_instruction_id(
+        record = self.store.get_for_request(
             caller=context.caller, instruction=instruction, request_key=request_key,
-        ) if self.store is not None else ""
-        if not instruction_id:
-            raise InstructionError("instruction.not_found", "执行记录不存在或已被回收")
-        return self.execution_record(instruction_id, context)
+        ) if self.store is not None else None
+        return self._execution_record(record, context)
 
     def execution_record(self, instruction_id: str, context: InstructionContext) -> dict[str, Any]:
-        if self.store is None:
+        record = self.store.get(instruction_id) if self.store is not None else None
+        return self._execution_record(record, context)
+
+    def _execution_record(self, record: dict[str, Any] | None, context: InstructionContext) -> dict[str, Any]:
+        if record is None or self.store is None:
             raise InstructionError("instruction.not_found", "执行记录不存在或已被回收")
-        record = self.store.get(instruction_id)
-        if record is None:
-            raise InstructionError("instruction.not_found", "执行记录不存在或已被回收")
+        instruction_id = record["instruction_id"]
         if not _portal_system_call(context):
             # The scheme judges a Lineage-scoped receipt on the Lineage the saved receipt names
             # (``via: instruction_execution.lineage``), never on anything the caller says.

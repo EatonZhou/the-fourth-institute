@@ -7,7 +7,7 @@ import os
 
 from ..family import facade as family_facade; from . import access as resident_access, backend as resident_backend, catalog as resident_catalog, conversation_projection_domain as resident_conversation_projection_domain, conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, lifecycle_domain as resident_lifecycle_domain, lineage as resident_lineage, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain, watchboard_domain as resident_watchboard_domain
 from ..domain_ports import execution_port, resource_port
-from .access import can_manage_resident as _can_manage_resident, ensure_resident_visible_to_actor, resident_visible_to_actor as _resident_visible_to_actor
+from .access import can_manage_resident as _can_manage_resident, resident_visible_to_actor as _resident_visible_to_actor
 from management_common.actor_identity import canonical_actor_id
 from management_common.database.time import instant
 from management_portal.execution.accounts.accounts import DefaultAccountUnavailable, shared_account_configuration
@@ -224,16 +224,14 @@ def get_resident_user_message_counts(
         for resident_id in resident_ids
         if str(resident_id or "").strip()
     }
-    visible_resident_ids: list[str] = []
     with resident_lineage.access_snapshot_scope():
         records = resident_catalog.get_catalog().search_records(list(requested))
-        for record in records:
-            resident_id = resident_domain_common.record_resident_id(record)
-            try:
-                ensure_resident_visible_to_actor(record, actor_id)
-            except PermissionError:
-                continue
-            visible_resident_ids.append(resident_id)
+        visible = resident_access.readable_records(records, actor_id)
+        # Counts require every returned identity to be readable. A hidden
+        # Resident has always failed the whole lookup as not found.
+        if len(visible) != len(records):
+            raise KeyError("resident not found")
+        visible_resident_ids = [resident_domain_common.record_resident_id(record) for record in visible]
     return resident_conversation_stream.get_repository().user_message_counts(
         visible_resident_ids
     )
@@ -410,10 +408,8 @@ def get_resident_context_pressures(
     with resident_lineage.access_snapshot_scope():
         records = resident_catalog.get_catalog().context_usage_records(list(requested))
     projection: dict[str, dict[str, Any]] = {}
-    for record in records:
+    for record in resident_access.readable_records(records, actor_id):
         resident_id = resident_domain_common.record_resident_id(record)
-        if not _resident_visible_to_actor(record, actor_id):
-            continue
         projection[resident_id] = _resident_scope_context_pressure(
             record,
             active_job=None,
@@ -502,7 +498,7 @@ def list_resident_forward_targets(
         records = resident_catalog.get_catalog().forward_records(
             lineage_id=clean_lineage_id, scope_id=clean_scope_id,
         )
-        eligible_records = [record for record in records if _resident_visible_to_actor(record, actor_id)]
+        eligible_records = resident_access.readable_records(records, actor_id)
         eligible_records.sort(key=lambda item: (
             str(item.get("project_id") or ""),
             _resident_display_title(item).casefold(),

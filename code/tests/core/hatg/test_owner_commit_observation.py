@@ -1,4 +1,6 @@
 """Commit evidence, unknown receipts and owner reconciliation on isolated PostgreSQL."""
+from unittest.mock import patch
+
 import pytest
 
 from management_common.postgres.commit_observation import external_effect_possible
@@ -34,7 +36,9 @@ def test_same_key_after_owner_failure(kernel, boundary):
         assert store.get(first.instruction_id) is None
         return
     assert first.error["commit_state"] == "unknown"
-    found = kernel.execution_record_for_request(call.instruction, call.idempotency_key, CONTEXT)
+    with patch.object(store.database, "read", wraps=store.database.read) as reads:
+        found = kernel.execution_record_for_request(call.instruction, call.idempotency_key, CONTEXT)
+    assert reads.call_count == 1
     replay = kernel.execute(call, CONTEXT)
     assert calls == [first.instruction_id]
     if boundary == "confirmed":

@@ -6,10 +6,10 @@ def with_user_allows(actor: str, users: list[dict[str, Any]]) -> list[dict[str, 
     """Each user row says whether its edit button may call UpdateUser for this caller."""
     from management_portal import permission_system
 
+    if not users:
+        return []
     editable = permission_system.permitted_ids(actor, "UpdateUser", "user_id",
                                                [str(user.get("username") or "") for user in users])
-    status = permission_system.allows(actor, "UpdateUserStatus", {})
-    category = permission_system.allows(actor, "UpdateUserCategory", {})
+    flags = permission_system.allows_each(actor, ("UpdateUserStatus", "UpdateUserCategory"))
     return [{**user, "allows": {"UpdateUser": str(user.get("username") or "") in editable,
-                               "UpdateUserStatus": status,
-                               "UpdateUserCategory": category}} for user in users]
+                               **flags}} for user in users]

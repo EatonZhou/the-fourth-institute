@@ -80,21 +80,15 @@ def _user(actor: Any, *, read_only: bool = False) -> str:
     return principal.id if principal.kind == "user" else ""
 
 
-def _account(username: str) -> Mapping[str, Any]:
+def _account(username: str, *, read_only: bool = False) -> Mapping[str, Any]:
     from .categories import accounts
 
-    return accounts().user(username) if username else {}
+    return accounts().user(username, read_only=read_only) if username else {}
 
 
 def is_administrator(actor: Any, *, read_only: bool = False) -> bool:
     """An active User account in the Portal 管理员 category, or a personal AMA's Resident of one."""
-    if read_only:
-        from .categories import accounts
-        username = _user(actor, read_only=True)
-        users = accounts().snapshot(read_only=True)["users"] if username else {}
-        account = {**users.get(username, {}), "configured": username in users}
-    else:
-        account = _account(_user(actor))
+    account = _account(_user(actor, read_only=read_only), read_only=read_only)
     return bool(account.get("configured")) and account.get("status") == "active" and account.get("category") == ADMINISTRATOR
 
 

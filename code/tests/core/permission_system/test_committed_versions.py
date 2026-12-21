@@ -54,6 +54,7 @@ def test_path_only_writes_refresh_warm_readers_without_waiting_for_listen(monkey
     store = Store()
     store.install()
     with store.transaction() as conn:
+        store.place(conn, "P", "reader", ["group"])
         store.place(conn, "R", "item", ["parent-a"])
     reader = Store(store.database)
     version_reads = []
@@ -73,7 +74,13 @@ def test_path_only_writes_refresh_warm_readers_without_waiting_for_listen(monkey
         def observed():
             return thread.submit(path).result(timeout=5)
 
-        assert observed() == observed() == ["parent-a", "item"]
+        assert observed() == ["parent-a", "item"]
+        copy = reader.snapshot("reader", ["item"])
+        copy.principal.clear()
+        copy.resources["item"].clear()
+        copy.resources.clear()
+        assert observed() == ["parent-a", "item"]
+        assert reader.snapshot("reader", ["item"]).principal == ["group", "reader"]
         assert len(version_reads) == 1
         with pytest.raises(ValueError, match="rollback"):
             with store.transaction() as conn:

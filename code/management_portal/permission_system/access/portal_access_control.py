@@ -4,7 +4,7 @@ from management_common.state import deletions
 
 from management_common.clock import utc_now_offset_seconds as _now_iso
 from . import access_audit_store
-from .identity_store import IdentityState, database as identity_database, revoke_user_tokens, session_account
+from .identity_store import IdentityState, account_record, database as identity_database, revoke_user_tokens, session_account
 
 import copy
 import hashlib
@@ -170,8 +170,13 @@ class PortalAccessStore:
             return self._normalize(self.state.readonly({"schema": ACCESS_SCHEMA, "users": {}, "updated_at": ""}))
         return copy.deepcopy(self._current())
 
-    def user(self, username: object) -> dict[str, Any]:
-        return self._user_record(self._current()["users"], stripped_text(username))
+    def user(self, username: object, *, read_only: bool = False) -> dict[str, Any]:
+        name = stripped_text(username)
+        if read_only or self.state.in_transaction():
+            data = self._normalize(account_record(name, read_only=read_only))
+        else:
+            data = self._current()
+        return self._user_record(data["users"], name)
 
     @staticmethod
     def _user_record(users: Mapping[str, dict[str, Any]], username: str) -> dict[str, Any]:

@@ -7,7 +7,7 @@ from tests.support.isa_test_support import installed_instruction_store
 from tests.support.instruction_execution_lookup_test_support import lookup
 from copy import deepcopy
 import json
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -149,7 +149,9 @@ def test_lookup_scopes_key_to_actor_and_instruction_without_replay(kernel, fake,
     before = [deepcopy(kernel.store.get(row.instruction_id)) for row in (first, second)]
     selector = {"instruction": "UpdateProviderAccount", "idempotency_key": "shared"}
     for actor, row in (("alice", first), ("bob", second)):
-        observed = lookup(selector, actor).raise_for_error()
+        with patch.object(kernel.store.database, "read", wraps=kernel.store.database.read) as reads:
+            observed = lookup(selector, actor).raise_for_error()
+        assert reads.call_count == 1
         assert observed["instruction_id"] == row.instruction_id
         assert observed == lookup({"instruction_id": row.instruction_id}, actor).raise_for_error()
     assert lookup(selector, "outsider").error["code"] == "instruction.not_found"

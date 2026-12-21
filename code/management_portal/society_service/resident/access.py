@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from itertools import islice
 from typing import Any
 
 from management_common.actor_identity import canonical_actor_id
@@ -130,6 +132,32 @@ def resident_visible_to_actor(record: dict[str, Any], actor: str) -> bool:
     return can_manage_resident(record, actor, operation="read")
 
 
+def readable_records(
+    records: Iterable[dict[str, Any]], actor: str, *, limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Apply the Resident read rule to already loaded rows in order.
+
+    Only the actor check is common to the batch. Personal access still uses
+    the current instruction slot, and GetResident sees each full argument set.
+    Consume at most the remaining page size so search can resume the iterator.
+    """
+    from management_portal import permission_system
+
+    source = iter(records)
+    result = []
+    while limit is None or len(result) < limit:
+        size = 500 if limit is None else min(500, limit - len(result))
+        batch = list(islice(source, size))
+        if not batch or not actor_can_manage_residents(actor):
+            break
+        candidates = [row for row in batch if personal_access_reaches(row, actor, "read")]
+        decisions = permission_system.allows_calls(actor, "GetResident", [
+            {"resident_id": row.get("resident_id")} for row in candidates
+        ])
+        result.extend(row for row, allowed in zip(candidates, decisions, strict=True) if allowed)
+    return result
+
+
 def ensure_resident_visible_to_actor(record: dict[str, Any], actor: str) -> None:
     if not resident_visible_to_actor(record, actor):
         raise KeyError("resident not found")
@@ -181,15 +209,18 @@ def _visible_batch(requested: list[str], actor_id: str) -> list[dict[str, Any]]:
         str(record.get("lineage_id") or "").strip()
         for record in resident_lineage_host_port.actor_lineage_access_records(actor_id, lineage_ids)
     }
-    return [
-        record for resident_id in requested
-        if (
-            (record := records_by_id.get(resident_id)) is not None
-            and resident_catalog.registration_ready(record)
-            and (str(record.get("lineage_id") or "").strip() in visible_lineage_ids
-                 or (record.get("personal_owner_id") and resident_visible_to_actor(record, actor_id)))
-        )
-    ]
+    visible = set()
+    private = []
+    for resident_id in requested:
+        record = records_by_id.get(resident_id)
+        if record is None or not resident_catalog.registration_ready(record):
+            continue
+        if str(record.get("lineage_id") or "").strip() in visible_lineage_ids:
+            visible.add(resident_id)
+        elif record.get("personal_owner_id"):
+            private.append(record)
+    visible.update(row["resident_id"] for row in readable_records(private, actor_id))
+    return [records_by_id[rid] for rid in requested if rid in visible]
 
 
 def can_manage(

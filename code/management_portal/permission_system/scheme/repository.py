@@ -181,6 +181,9 @@ class Schemes:
         # A dirty/new instruction must never execute using an old decision shape.
         published = self.declarations().get(name)
         current = declared_decision(name)
+        # Same immutable slots in the usual case. JSON storage can reorder place keys.
+        if published is not None and published == current:
+            return
         if published is None or current is None or [s.to_dict() for s in published] != [s.to_dict() for s in current]:
             raise PermissionError(f"Instruction decision slots are not published: {name}")
 

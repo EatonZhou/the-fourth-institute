@@ -571,9 +571,11 @@ def test_society_tool_runs_on_its_owner_through_signed_socket(monkeypatch, tmp_p
         path = tmp_path / "society.sock"
         auth = RpcAuthenticator(path)
         visited = []
+        resolutions = []
 
         def owner_socket(owner):
             assert owner == "lineage"
+            resolutions.append(owner)
             return path
 
         class Handler(socketserver.StreamRequestHandler):
@@ -605,6 +607,7 @@ def test_society_tool_runs_on_its_owner_through_signed_socket(monkeypatch, tmp_p
                 result = routing.execute(InstructionCall("ReadExample"), CONTEXT, scope="script")
                 assert result.raise_for_error() == {"caller": CONTEXT.caller}
                 assert result.instruction_id.startswith("inst_lin_")
+                assert len(resolutions) == len(visited) == 2
             finally:
                 server.shutdown()
                 thread.join()

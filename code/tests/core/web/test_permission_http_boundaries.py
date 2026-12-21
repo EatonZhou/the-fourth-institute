@@ -109,16 +109,18 @@ def test_public_static_routes_keep_asset_location_and_media_type(monkeypatch):
 
 
 def test_admin_access_is_read_only_and_keeps_actor(permissions, monkeypatch):
-    """获委派创建用户权限的成员以自己的身份读取管理摘要。"""
+    """创建用户不授予管理摘要读取权。获准后仍以本人的身份读取。"""
     permissions.users("alice")
     read = mock.Mock(side_effect=lambda actor: {"actor": actor})
     action = mock.Mock()
     monkeypatch.setattr(web_accounts, "_admin_access_payload", read)
     monkeypatch.setattr(web_accounts, "_admin_access_action", action)
     instruction = "GetPortalAccessControl"
-    assert post_browser_instruction(instruction, {}, username="alice")[0] == 403
+    permissions.grant("alice", "@user_directory", "CreateUser")
+    status, error = post_browser_instruction(instruction, {}, username="alice")
+    assert (status, error["code"]) == (404, "instruction.not_found")
     read.assert_not_called()
-    permissions.grant("alice", "@shared", "CreateUser")
+    permissions.grant("alice", "@settings", instruction)
     assert post_browser_instruction(instruction, {}, username="alice") == (200, {"administration": {"actor": "alice"}})
     assert post_browser_instruction(instruction, {"action": "grant"}, username="alice")[0] == 400
     read.assert_called_once_with("alice")

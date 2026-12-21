@@ -11,7 +11,7 @@ from management_common.principal.principal_core import actor_principal, validate
 from .runtime_ports import resource_facts
 from .requests import Request, RecordNotFound
 from .scheme.compiler import Slot
-from .scheme.vocabulary import TODO_RESOURCE_ARGUMENTS
+from .scheme.vocabulary import TODO_OPERATIONS, TODO_RESOURCE_ARGUMENTS
 
 _ID = re.compile(r"mailbox_todo_[0-9a-f]{12}\Z")
 
@@ -25,6 +25,8 @@ def resource_id(instruction, arguments):
 
 
 def applies(instruction, arguments):
+    if instruction not in TODO_OPERATIONS:
+        return False
     return bool(resource_id(instruction, arguments)) or (
         instruction in {"RegisterResource", "SearchResources"}
         and arguments.get("resource_type") == "mailbox_todo")
@@ -67,8 +69,8 @@ def requests(instruction, arguments, caller, users, original, *, actions=None, s
     from .fact_projection import personal_space
     target = personal_space(user) if scope == "personal_space" else user
     result = [Request(role, target, Slot(element=role, a=role), display_resource=identifier or user)]
-    # The positive policy comes from the private domain; a deny on the original
-    # instruction, shared scope, saved User or item remains authoritative.
+    # Positive policy comes from the private domain. Keep explicit denies on
+    # the original target, the selected scope and the saved User.
     result.extend(replace(request, deny_only=True) for request in original)
     for request in original:
         for resource in dict.fromkeys((target, user)):

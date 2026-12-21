@@ -347,8 +347,7 @@ def test_disabled_type_and_unscoped_queries_cannot_expose_todos(active_users, mo
     monkeypatch.setattr(service, "_index", lambda: SimpleNamespace(query=query))
     assert service.query(actor="bob", q="private snippet")["total"] == 0
     assert seen
-    types = service.resource_types
-    monkeypatch.setattr(type(types), "enabled_types", lambda _: {"project"})
+    service.resource_types.update("mailbox_todo", False, actor="alice")
     result = service.query(actor="alice", resource_types=["mailbox_todo"], user_id="alice")
     assert result == {"resources": [], "total": 0, "pending_count": 0, "next_cursor": None}
     assert service.query(actor="bob", q=item["resource_id"])["total"] == 0

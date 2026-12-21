@@ -5,7 +5,9 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta
+from unittest.mock import patch
 import uuid
 
 import pytest
@@ -13,6 +15,7 @@ import pytest
 from management_common.portal.database import portal_database
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.hatg.store import ExecutionStore
+from tests.support.database_test_support import guard_queries
 
 START = "2026-10-01T00:00:00.000Z"
 BEFORE = "2026-10-07T23:59:59.999Z"
@@ -42,6 +45,18 @@ def completed(store, key, *, recovery_key="", error=None):
     store.finish(record["instruction_id"], status="committed" if error is None else "failed", now=START,
                  result={"resident_id": "resident_0123456789ab"}, error=error)
     return record["instruction_id"]
+
+
+@contextmanager
+def write_queries(store):
+    statements = []
+    write = store.database.write
+
+    def measured(operation):
+        return write(lambda connection: operation(guard_queries(connection, statements=statements)))
+
+    with patch.object(store.database, "write", measured):
+        yield statements
 
 
 def test_first_request_leaves_expiry_to_owner_maintenance(store):
@@ -85,8 +100,17 @@ def test_expired_request_is_fenced_without_retaining_identity_or_response(store)
     :design-point:
     """
     ident = completed(store, "one-side-effect")
+    keyed = [completed(store, f"other-{i}") for i in range(15)]
+    for _ in range(8):
+        completed(store, "")
     assert store.prune(now=BEFORE) == 0
-    assert store.prune(now=AFTER) == 1
+    with write_queries(store) as statements:
+        assert store.prune(now=AFTER) == 24
+    assert len(statements) <= 4
+    with store.database.read() as connection:
+        rows = connection.execute("SELECT instruction_id, status FROM instruction_executions").fetchall()
+    assert {row[0] for row in rows} == {ident, *keyed}
+    assert all(row[1] == "expired" for row in rows)
     assert store.get(ident) is None
     with pytest.raises(InstructionError) as failure:
         begin(store, "one-side-effect", now=AFTER)
@@ -156,6 +180,11 @@ def test_unknown_results_wait_for_disposition_like_unsettled_executions(store):
     assert all(store.get(i) for i in (unknown, active["instruction_id"], pending))
     record, replayed = begin(store, "interrupted", now=AFTER)
     assert replayed and record["error"]["commit_state"] == "unknown"
+    with write_queries(store) as statements:
+        interrupted, replayed = begin(store, "active", now=AFTER)
+    assert replayed and interrupted == store.get(active["instruction_id"])
+    assert interrupted["error"]["details"]["reason"] == "interrupted"
+    assert len(statements) <= 3
 
 
 def test_orphaned_executions_wait_for_review(store):
@@ -163,7 +192,20 @@ def test_orphaned_executions_wait_for_review(store):
 
     :module: platform.core"""
     orphan, _ = begin(store, "orphan")
-    assert store.settle_interrupted(now="2026-10-01T00:00:01Z") == 1
+    others = [begin(store, f"other-{i}")[0]["instruction_id"] for i in range(15)]
+    live, _ = begin(store, "live")
+    with store.active_execution(live["instruction_id"]) as acquired:
+        assert acquired
+        with write_queries(store) as statements:
+            assert store.settle_interrupted(now="2026-10-01T00:00:01Z") == 16
+        assert len(statements) <= 2
+        assert store.get(live["instruction_id"])["status"] == "executing"
+    with store.database.read() as connection:
+        rows = connection.execute(
+            "SELECT instruction_id,error_json FROM instruction_executions WHERE status='failed'",
+        ).fetchall()
+    assert {row[0] for row in rows} == {orphan["instruction_id"], *others}
+    assert all(row[1]["details"]["instruction_id"] == row[0] for row in rows)
     settled = store.get(orphan["instruction_id"])
     assert settled["status"] == "failed"
     assert settled["error"]["commit_state"] == "unknown"
@@ -296,6 +338,13 @@ def test_expiry_serializes_with_a_retry_without_reexecuting(store):
         return store.prune(now=AFTER)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
+        # Hold a real retry open in this transaction. Another session must be
+        # able to expire the other key while leaving the locked receipt intact.
+        other = completed(store, "other")
+        with store.database.transaction():
+            assert begin(store, "race", now=AFTER)[1]
+            assert pool.submit(store.prune, now=AFTER).result(timeout=5) == 1
+        assert store.get(other) is None
         one, two = pool.submit(retry), pool.submit(expire)
         assert one.result() in {"replayed", "expired"}
         assert two.result() in {0, 1}

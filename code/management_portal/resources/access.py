@@ -24,6 +24,16 @@ class _RootRead:
 _root_read = ContextVar("resource_root_read", default=None)
 
 
+def current_indexed_record(service, actor, root):
+    """The already authorized row for a projection within this exact root read."""
+    current = _root_read.get()
+    if (current is not None and current.service is service and current.actor == actor
+            and current.root == root and current.allowed is True
+            and type(service._access) is ResourceAccessPolicy):
+        return current.indexed
+    return None
+
+
 @contextmanager
 def root_read(service, actor, root):
     """Share only the ResolveResource decision and index row of this one root read."""

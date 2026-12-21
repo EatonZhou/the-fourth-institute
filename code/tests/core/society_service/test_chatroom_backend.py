@@ -984,8 +984,9 @@ def test_search_residents_lists_visible_residents_and_whether_the_caller_can_sen
                 if (ids is None or item["resident_id"] in ids) and item["resident_id"] != deleted]
 
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(search_records=search_records))
-    monkeypatch.setattr(resident_access, "can_manage_resident", lambda item, actor, operation="manage": (
-        actor == ALICE and item["resident_id"] != hidden and (operation == "read" or item["resident_id"] != reader)
+    monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda actor: actor == ALICE)
+    monkeypatch.setattr(resident_access, "personal_access_reaches", lambda item, actor, operation: (
+        item["resident_id"] != hidden and (operation == "read" or item["resident_id"] != reader)
     ))
 
     def search(**kwargs):
@@ -1019,8 +1020,9 @@ def test_search_residents_batches_workflow_reads_per_request(monkeypatch):
                 "registration_state": "ready"} for rid in ids]
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(search_records=lambda _: records))
     hidden = {ids[0]}
-    monkeypatch.setattr(resident_access, "can_manage_resident",
-                        lambda record, actor, operation="manage": record["resident_id"] not in hidden)
+    monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda actor: actor == ALICE)
+    monkeypatch.setattr(resident_access, "personal_access_reaches",
+                        lambda record, actor, operation: record["resident_id"] not in hidden)
     reads = []
     def read(ids):
         reads.append(list(ids))

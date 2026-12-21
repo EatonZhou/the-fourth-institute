@@ -81,8 +81,8 @@ BUILTIN_MODULES = frozenset({"paper", "pulse", "telepus", "hatg_instruction"})
 
 
 def builtin_modules():
-    from .tool_contracts import tool_declarations
-    return BUILTIN_MODULES.union(d.tool for d in tool_declarations().values())
+    from ..hatg.catalog import declared_tool_modules
+    return BUILTIN_MODULES.union(declared_tool_modules())
 
 
 def valid_tool_name(name):

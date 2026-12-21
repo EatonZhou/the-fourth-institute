@@ -194,6 +194,37 @@ def _validate_expected_version(value: Any) -> Any:
     return value
 
 
+_JSON_SCALARS = frozenset((str, int, float, bool, type(None)))
+
+
+def copy_payload(value: Any, memo: dict[int, Any] | None = None) -> Any:
+    """Detach JSON containers without dispatching deepcopy for every scalar.
+
+    Local calls can carry shared objects or non-JSON values. Share deepcopy's
+    memo with those branches and leave subclasses to their own copy protocol.
+    """
+    kind = type(value)
+    if kind is not dict and kind is not list:
+        return copy.deepcopy(value, memo)
+    if memo is None:
+        memo = {}
+    elif id(value) in memo:
+        return memo[id(value)]
+    if kind is dict:
+        result = {}
+        memo[id(value)] = result
+        for key, item in value.items():
+            if type(key) is not str:
+                key = copy.deepcopy(key, memo)
+            result[key] = item if type(item) in _JSON_SCALARS else copy_payload(item, memo)
+        return result
+    items = []
+    memo[id(value)] = items
+    for item in value:
+        items.append(item if type(item) in _JSON_SCALARS else copy_payload(item, memo))
+    return items
+
+
 @dataclass(frozen=True, slots=True)
 class InstructionCall:
     instruction: str
@@ -215,7 +246,7 @@ class InstructionCall:
         if len(key) > MAX_IDEMPOTENCY_KEY:
             raise invalid("idempotency_key 不能超过 240 个字符")
         object.__setattr__(self, "instruction", name)
-        object.__setattr__(self, "arguments", copy.deepcopy(dict(self.arguments)))
+        object.__setattr__(self, "arguments", copy_payload(dict(self.arguments)))
         object.__setattr__(self, "idempotency_key", key)
         object.__setattr__(
             self, "expected_version", _validate_expected_version(self.expected_version)
@@ -247,7 +278,7 @@ class InstructionCall:
         payload: dict[str, Any] = {
             "schema": INSTRUCTION_SCHEMA,
             "instruction": self.instruction,
-            "arguments": copy.deepcopy(dict(self.arguments)),
+            "arguments": copy_payload(dict(self.arguments)),
         }
         if self.idempotency_key:
             payload["idempotency_key"] = self.idempotency_key
@@ -356,14 +387,14 @@ class InstructionResult:
             "replayed": bool(self.replayed),
         }
         if self.status == "committed":
-            payload["result"] = copy.deepcopy(self.result)
+            payload["result"] = copy_payload(self.result)
         else:
             payload["error"] = copy.deepcopy(dict(self.error or {}))
         return payload
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> "InstructionResult":
-        return cls.from_owned_payload(copy.deepcopy(dict(payload)))
+        return cls.from_owned_payload(copy_payload(dict(payload)))
 
     @classmethod
     def from_owned_payload(cls, payload: Mapping[str, Any]) -> "InstructionResult":

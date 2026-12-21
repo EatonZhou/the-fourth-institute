@@ -10,6 +10,8 @@ from management_portal.resources import get_resource_service
 from management_portal.resources.portal import KNOWLEDGE_ENTRY_TYPES
 from management_common.text_values import stripped_text
 
+from .access import current_indexed_record
+
 
 # The general knowledge view also includes the two specialized pages.
 _KNOWLEDGE_TYPES = KNOWLEDGE_ENTRY_TYPES | {"experiment", "skill"}
@@ -264,11 +266,11 @@ def knowledge_item(
     actor: str = "",
 ) -> dict[str, Any]:
     resource_service = service or get_resource_service()
-    record = (
-        resource_service.get(resource_id, actor=actor)
-        if actor
-        else resource_service.get(resource_id)
-    )
+    # The address resolver has already checked the row supplying the file path.
+    # Build the public fields from that same version, without a second index read.
+    record = current_indexed_record(resource_service, actor, resource_id)
+    if record is None:
+        record = resource_service.get(resource_id, actor=actor) if actor else resource_service.get(resource_id)
     if "knowledge" not in set(record.get("facets") or []):
         raise KeyError(resource_id)
     return _knowledge_item(record)

@@ -11,7 +11,6 @@ import copy
 
 from collections.abc import Callable, Iterable, Mapping
 from functools import cache
-from itertools import islice
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES
@@ -94,7 +93,9 @@ def _conversation_control_projection(
     facade = family_facade.is_facade(target.record)
     stop_allowed = allowed
     if target.record.get("personal_owner_id"):
-        stop_allowed = allowed and resident_access.can_manage_resident(target.record, actor, operation="CancelInput")
+        # The send check already established actor eligibility. A private
+        # Resident still requires its own delegation for cancellation.
+        stop_allowed = allowed and resident_access.personal_access_reaches(target.record, actor, "CancelInput")
     if capabilities is None:
         capabilities = resident_execution_provider.provider_for(target.record).capabilities
 
@@ -219,12 +220,13 @@ def _scan_requests(resident_ids: list[str], actor: str) -> list[dict[str, Any]]:
     The Residents the actor cannot see or manage are left out; the conversations are read together.
     """
     records = {}
-    for record in resident_catalog.get_catalog().get_identity_records(resident_ids):
+    identities = resident_catalog.get_catalog().get_identity_records(resident_ids)
+    for record in resident_access.readable_records(identities, canonical_actor_id(actor)):
         try:
-            resident_record_domain.require_visible_record(record, actor)
+            resident_record_domain.require_resident_registration_ready(record)
         except (KeyError, PermissionError):
             continue
-        if resident_access.can_manage_resident(record, actor):
+        if resident_access.personal_access_reaches(record, actor, "manage"):
             records[record["resident_id"]] = record
     if not records:
         return []
@@ -640,7 +642,6 @@ def get_resident_states(
     if not records:
         return {"items": []}
     visible = list(records)
-    allowed = resident_access.actor_can_manage_residents(actor)
 
     # Only adapters without a capability catalog have fixed capabilities for
     # a given backend and mode. Keep account-dependent media checks per target.
@@ -666,6 +667,7 @@ def get_resident_states(
     with (family_facade.membership_projection(visible), shared_account_configuration(),
           workflow_delivery_policy.projection_scope(visible)):
         snapshots = read_resident_state_snapshots(visible, resident_records=records)
+        allowed = resident_access.actor_can_manage_residents(actor)
         result = {
             "items": [
                 _with_conversation_controls(
@@ -743,11 +745,13 @@ def search_residents(
     found: list[dict[str, Any]] = []
     from management_portal.society_service.workflow import workflow_delivery_policy
 
-    visible = (record for record in candidates if resident_access.resident_visible_to_actor(dict(record), actor_id))
-    while batch := list(islice(visible, limit - len(found))):
+    remaining = iter(candidates)
+    while batch := resident_access.readable_records(remaining, actor_id, limit=limit - len(found)):
         with workflow_delivery_policy.projection_scope(record["resident_id"] for record in batch):
             for record in batch:
-                allowed, problem = _send_problem(record, actor_id)
+                allowed, problem = _send_problem(
+                    record, actor_id, allowed=resident_access.personal_access_reaches(record, actor_id, "manage"),
+                )
                 sendable = allowed and not problem
                 if can_send and not sendable:
                     continue

@@ -63,8 +63,8 @@ def test_batch_resolves_saved_permission_entries_per_call(permissions):
     from management_portal import permission_system
 
     permissions.users("reader", category="intern")
-    managed = permissions.grant("reader", LINEAGE_ID, "@admin")
-    other = permissions.grant("reader", RESIDENT_ID, "@viewer")
+    managed = permissions.grant("reader", LINEAGE_ID, "@full")
+    other = permissions.grant("reader", RESIDENT_ID, "@read")
     arguments = [
         {"entry_ids": [managed.entry_id]},
         {"entry_ids": [other.entry_id]},

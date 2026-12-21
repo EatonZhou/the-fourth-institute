@@ -26,11 +26,12 @@ def test_me_does_not_import_tool_implementations(monkeypatch, installed):
     monkeypatch.setattr(portal_features.importlib, "import_module", import_page_contract)
     checked = {}
 
-    def allows(actor, name, arguments=None):
-        checked[name] = arguments
-        return name == "GetTelepusStatus"
+    def buttons(actor, calls):
+        assert actor == "alice" and not checked
+        checked.update(calls)
+        return True, [name == "GetTelepusStatus" for name, _ in calls]
 
-    monkeypatch.setattr(permission_system, "allows", allows)
+    monkeypatch.setattr(permission_system, "button_decisions", buttons)
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
     monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: (status, payload))
     monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda actor: {'status': 'active'}))

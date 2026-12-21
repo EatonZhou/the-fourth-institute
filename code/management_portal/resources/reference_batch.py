@@ -3,6 +3,7 @@ import logging
 from contextlib import ExitStack
 
 from .discovery_store import KINDS
+from .resource_types import batch_deployment
 from .service_index import discovery_records, reference_records
 
 MAX_ADDRESSES = 100
@@ -84,6 +85,7 @@ def resolve(service, addresses, actor):
     lineages = {}
     workspaces = {}
     todos = {}
+    tools = {}
     for address in unique:
         try:
             parsed = service.parse_address(address)
@@ -94,13 +96,28 @@ def resolve(service, addresses, actor):
                 workspaces[address] = parsed.root_id
             if parsed.resource_type == "mailbox_todo" and not parsed.suffix:
                 todos[address] = parsed.root_id
+            if parsed.resource_type == "tool" and not parsed.suffix:
+                tools[address] = parsed.root_id
             if parsed.resource_type in KINDS and not parsed.suffix:
                 grouped.setdefault(parsed.resource_type, set()).add(parsed.root_id)
         except ValueError:
             # Upload references and provider-specific addresses still use the single reader.
             continue
     reads = {address: {"status": "unavailable"} for address in lineages}
-    with ExitStack() as scope:
+
+    def read_roots(kind, targets, reference_roots):
+        ids = set(targets.values())
+        if len(ids) < 2:
+            return
+        try:
+            # End the scope before reading any files, even under the same roots.
+            with reference_roots(service, ids, actor):
+                reads.update({address: read(address) for address in targets})
+        except Exception as error:
+            # The single reader below still enforces both permission layers.
+            logging.getLogger(__name__).warning("%s batch failed (%s)", kind, type(error).__name__)
+
+    with batch_deployment(), ExitStack() as scope:
         if roots:
             try:
                 scope.enter_context(service._access.reference_batch(roots, actor=actor))
@@ -111,22 +128,15 @@ def resolve(service, addresses, actor):
                 if len(todos) > 1:
                     from .providers.mailbox_todo import reference_roots as todo_roots
 
-                    try:
-                        with todo_roots(service, set(todos.values()), actor):
-                            reads.update({address: read(address) for address in todos})
-                    except Exception as error:
-                        # The single reader still enforces both permission layers.
-                        logging.getLogger(__name__).warning("Todo batch failed (%s)", type(error).__name__)
-                workspace_ids = set(workspaces.values())
-                if len(workspace_ids) > 1:
-                    from .providers.workspace import reference_roots
+                    read_roots("Todo", todos, todo_roots)
+                if len(workspaces) > 1:
+                    from .providers.workspace import reference_roots as workspace_roots
 
-                    # End the scope before resolving any files, even under the same roots.
-                    try:
-                        with reference_roots(service, workspace_ids, actor):
-                            reads.update({a: read(a) for a in workspaces})
-                    except Exception as error:
-                        logging.getLogger(__name__).warning("workspace batch failed (%s)", type(error).__name__)
+                    read_roots("Workspace", workspaces, workspace_roots)
+                if len(tools) > 1:
+                    from .providers.tool import reference_roots as tool_roots
+
+                    read_roots("Tool", tools, tool_roots)
                 if grouped:
                     from .service_reads import lineage_reference
 

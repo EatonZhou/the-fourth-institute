@@ -55,7 +55,6 @@ def test_resident_workspace_roots_read_outside_global_lock(
         "has_resident_workspace_authority",
         lambda *_args, **_kwargs: True,
     )
-    monkeypatch.setattr(resident_directory_domain, "ensure_resident_visible_to_actor", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(resident_access, "can_manage", lambda *_args: True)
     monkeypatch.setattr(resident_lineage, "snapshot", lambda _record: {"residents": []})
     def canonical_views_stub(records, **_kwargs):
@@ -135,7 +134,6 @@ def test_resident_folder_opens_one_lineage_identity_snapshot(
         "has_resident_workspace_authority",
         lambda *_args, **_kwargs: True,
     )
-    monkeypatch.setattr(resident_directory_domain, "ensure_resident_visible_to_actor", ensure_visible)
     monkeypatch.setattr(resident_workspace_domain, "ensure_resident_visible_to_actor", ensure_visible)
     monkeypatch.setattr(resident_lineage, "snapshot", lambda _record: registry)
     monkeypatch.setattr(
@@ -231,11 +229,7 @@ def test_user_message_count_batch_uses_database_facts_without_transcript(
             return [record] if resident_id in resident_ids else []
 
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: Catalog())
-    monkeypatch.setattr(
-        resident_directory_domain,
-        "ensure_resident_visible_to_actor",
-        lambda *_args, **_kwargs: None,
-    )
+    monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda actor: actor == "sample_admin")
     repository = resident_conversation_stream.get_repository()
     repository.state_store.database.write(
         lambda connection: connection.execute(

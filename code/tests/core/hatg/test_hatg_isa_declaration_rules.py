@@ -707,3 +707,138 @@ def test_knowledge_page_retains_normal_operations_after_archive_retirement():
     assert {"ListKnowledgeArchives", "CreateKnowledgeArchive", "GetKnowledgeArchive",
             "SendKnowledgeArchiveMessage", "UpdateArchiveCandidates", "GenerateArchiveDrafts",
             "SaveArchiveDraft", "ApplyArchiveDrafts", "DeleteKnowledgeArchive"}.isdisjoint(catalog)
+
+
+def test_catalog_refreshes_all_scopes_and_keeps_caller_indexes_separate(monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.hatg import catalog
+    from management_portal.hatg.declarations import FIXED, InstructionDeclaration
+    from management_portal.tools.tool_contracts import ToolDeclaration, permission_catalog, tool_declarations
+    from management_portal.tools.tool_mounts import builtin_modules
+
+    operation = InstructionDeclaration("ListExamples", "examples", "web", "Examples", decides=FIXED)
+    capability = ToolDeclaration(name="ReadExample", tool="examples", description="Read", decides=FIXED)
+    extra = {"isa.instructions": SimpleNamespace(CATEGORIES={"examples": "示例"}, DECLARATIONS=(operation,)),
+             "tools.declarations": SimpleNamespace(DECLARATIONS=(capability,))}
+    installed = catalog.contributions
+    original = instruction_catalog()
+    assert "examples" not in builtin_modules()
+
+    def contributions(hook):
+        return installed(hook) + ((("examples", extra[hook]),) if hook in extra else ())
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(catalog, "contributions", contributions)
+            patch.setattr(catalog, "entry_ports", lambda: SimpleNamespace(native_providers=lambda: ("demo",)))
+            instruction_catalog.cache_clear()
+            assert declaration("CreateResident").parameter_map["provider"].enum == ("demo", "provider_api")
+            assert declaration("ListExamples").summary()["category_title"] == "示例"
+            assert "examples" in declaration("ListInstructions").parameter_map["category"].enum
+            assert instruction_catalog(scope="script") == {**instruction_catalog(), **tool_declarations()}
+            assert permission_catalog()["ReadExample"] == declaration("ReadExample", scope="tool")
+            assert "examples" in builtin_modules()
+            with pytest.raises(InstructionError, match="builtin:examples"):
+                declaration("ReadExample")
+            with pytest.raises(InstructionError):
+                declaration("ListExamples", scope="tool")
+            for index in (instruction_catalog(), instruction_catalog(scope="script"),
+                          tool_declarations(), catalog.categories()):
+                index.clear()
+            assert instruction_catalog()["ListExamples"] == operation
+            assert tool_declarations()["ReadExample"] == capability
+            assert catalog.categories()["examples"] == "示例"
+            with pytest.raises(TypeError):
+                permission_catalog()["ReadExample"] = operation
+    finally:
+        catalog.categories.cache_clear()
+    assert instruction_catalog() == original
+    assert "examples" not in builtin_modules()
+    assert "ReadExample" not in permission_catalog()
+    assert "examples" not in declaration("ListInstructions").parameter_map["category"].enum
+
+
+def test_schema_copies_and_permission_requirements_are_per_call(monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.hatg.contracts import InstructionCall
+
+    roles = iter(("@read", "@admin"))
+    ports = SimpleNamespace(instruction_requirement=lambda name: {"requirements": [{"a": next(roles)}]})
+    monkeypatch.setattr(routing, "entry_ports", lambda: ports)
+    call = InstructionCall("GetInstructionSchema", {"instruction": "CreateResident"})
+
+    def read(actor):
+        schema = routing.execute(call, InstructionContext(actor, "web")).raise_for_error()["schema"]
+        return schema, {p["name"]: p for p in schema["parameters"]}
+
+    schema, fields = read("reader")
+    assert schema["permission"]["requirements"][0]["a"] == "@read"
+    fields["settings"]["properties"]["prompt_injection"]["properties"].clear()
+    fields["provider"]["enum"].clear()
+    fields["workspace_paths"]["items"].clear()
+    declaration("CreateResident").parameter_map["settings"].properties["prompt_injection"].clear()
+    second, fields = read("other")
+    assert second["permission"]["requirements"][0]["a"] == "@admin"
+    assert "preset" in fields["settings"]["properties"]["prompt_injection"]["properties"]
+    assert "provider_api" in fields["provider"]["enum"]
+    assert fields["workspace_paths"]["items"] == {"type": "string"}
+
+
+def test_tool_input_schema_and_isa_parameters_are_independent():
+    from dataclasses import replace
+    from management_portal.hatg.declarations import P, R
+    from management_portal.tools.tool_contracts import ToolDeclaration
+
+    tool = ToolDeclaration(name="ReadExample", tool="examples", description="Read",
+                           parameters=(R("rows", "array", items={"enum": ["x"]}, max_length=8), P("value", "any")))
+    schema = tool.schema()
+    inputs = schema["input_schema"]["properties"]
+    assert "type" not in inputs["value"]
+    assert inputs["rows"]["maxLength"] == 8
+    inputs["rows"]["items"]["enum"].clear()
+    assert schema["parameters"][0]["items"]["enum"] == ["x"]
+    schema["parameters"][0]["items"].clear()
+    assert tool.schema()["input_schema"]["properties"]["rows"]["items"]["enum"] == ["x"]
+    changed = replace(tool, parameters=(R("key"),))
+    assert changed.schema()["input_schema"]["required"] == ["key"]
+    assert set(changed.schema()["input_schema"]["properties"]) == {"key"}
+
+
+def test_argument_validation_keeps_presence_order_and_error_priority():
+    from management_portal.hatg.declarations import InstructionDeclaration, P, R
+
+    spec = InstructionDeclaration("ReadExample", "resource", "web", "Read",
+                                  parameters=(R("value", "any"), R("key"), R("note", allow_empty=True),
+                                              P("limit", "integer", minimum=1)))
+    spec.parameter_map.clear()
+    valid = {"value": None, "key": "key", "note": ""}
+    spec.validate_arguments(valid)
+    with pytest.raises(InstructionError) as error:
+        spec.validate_arguments({"z": 1, "a": 1, "limit": False})
+    assert error.value.details["unknown_arguments"] == ["a", "z"]
+    with pytest.raises(InstructionError) as error:
+        spec.validate_arguments({"key": "", "note": None, "limit": False})
+    assert error.value.details["missing_arguments"] == ["value", "key", "note"]
+    with pytest.raises(InstructionError) as error:
+        spec.validate_arguments({**valid, "limit": False})
+    assert error.value.details["invalid_arguments"] == [{"argument": "limit", "reason": "应为 integer"}]
+
+
+def test_catalog_call_and_receipt_detach_nested_payloads():
+    from management_portal.hatg.contracts import InstructionCall, InstructionResult
+
+    class LocalList(list):
+        pass
+
+    fields = LocalList(declaration("ListInstructions").schema()["parameters"])
+    call = InstructionCall("ReadExample", {"fields": fields, "nested": [fields]})
+    fields.clear()
+    call.to_payload()["arguments"]["fields"].clear()
+    assert call.arguments["fields"] and call.arguments["fields"] is call.arguments["nested"][0]
+    result = InstructionResult("id", "ReadExample", "committed", result=call.arguments)
+    wire = result.to_payload()
+    reply = InstructionResult.from_payload(wire)
+    wire["result"]["nested"][0].clear()
+    assert result.result["fields"] and reply.result["fields"]
+    assert isinstance(reply.result["fields"], LocalList)
+    assert reply.result["fields"] is reply.result["nested"][0]

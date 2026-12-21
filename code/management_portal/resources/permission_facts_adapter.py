@@ -1,7 +1,7 @@
 """Resource-owned records; conversion to PAR facts belongs to Permission."""
 from management_common.feature_contributions import contributions
 from management_portal.resources import project_registry
-from management_portal.permission_system.categories import accounts, categories, categories_from_users
+from management_portal.permission_system.categories import accounts, categories_from_users
 from management_portal.permission_system.runtime_ports import PermissionRecords, ResourceFacts, bind_resource_facts
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 
@@ -41,10 +41,11 @@ def _live_index_snapshot(read):
 
 
 def live_permission_records(service) -> PermissionRecords:
+    users = get_portal_access_store().snapshot()["users"]
     return PermissionRecords(
-        users=get_portal_access_store().snapshot().get("users") or {},
-        stored_categories=categories().all(),
-        projects=project_registry.load().get("projects") or [],
+        users=users,
+        stored_categories=categories_from_users(users),
+        projects=project_registry.projects(),
         collaboration={kind: service._collaboration.list(kind) for kind in _KINDS},
         owned=society().live_resident_workspaces(),
         workspace_records=get_workspace_store().descriptors().values(),

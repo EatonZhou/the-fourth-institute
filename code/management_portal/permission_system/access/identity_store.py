@@ -93,6 +93,17 @@ def user_status(username: str) -> str | None:
     return row['status'] if row is not None else None
 
 
+def account_record(username: str, *, read_only: bool):
+    """Read one installed account. Previews use a separate committed snapshot."""
+    db = database()
+    with (db.database.readonly_snapshot() if read_only else db.read()) as connection:
+        rows = connection.execute(
+            "SELECT username, display_name, email, status, session_version, created_at, updated_at, updated_by, category "
+            "FROM user_accounts WHERE username=%s", (username,),
+        ).fetchall()
+    return decode("access", {"user_accounts": rows})
+
+
 def session_account(username: str):
     """Read just this session's facts, with the same invalidation as account reads."""
     db = database()

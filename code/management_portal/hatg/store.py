@@ -46,8 +46,8 @@ def _request_identity(caller: str, instruction: str, key: str) -> str:
     return "\x1f".join((caller, instruction, key))
 
 
-def _request_digest(caller: str, instruction: str, key: str) -> str:
-    return hashlib.sha256(_request_identity(caller, instruction, key).encode()).hexdigest()
+def _request_digest(identity: str) -> str:
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 def references(value: Any, depth: int = 0) -> Any:
@@ -150,22 +150,26 @@ class ExecutionStore:
         identity = f"{self.database.schema}:hatg-active:{instruction_id}"
         return int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], "big", signed=True)
 
-    def _settle_interrupted(self, connection: Any, instruction_id: str, now: str) -> bool:
-        if not connection.execute(
-            "SELECT pg_try_advisory_xact_lock(%s)", (self._activity_key(instruction_id),),
-        ).fetchone()[0]:
-            return False
+    def _settle_interrupted(self, connection: Any, instruction_ids: list[str], now: str, *, returning: bool = False):
+        """Callers already hold FOR UPDATE on every candidate. Check each activity lock in the same batch."""
         interrupted = {
             "code": "instruction.failed",
             "message": "执行已中断，业务结果未获确认；请先读取目标对象并核对结果。原幂等键不会重新执行业务操作",
             "retryable": False, "commit_state": "unknown",
-            "details": {"reason": "interrupted", "instruction_id": instruction_id, "requires_resolution": True},
+            "details": {"reason": "interrupted", "requires_resolution": True},
         }
-        return bool(connection.execute(
-            f"UPDATE {TABLE} SET status='failed', updated_at=%s, error_json=%s "
-            "WHERE instruction_id=%s AND status='executing'",
-            (now, json_text(interrupted, ensure_ascii=False), instruction_id),
-        ).rowcount)
+        keys = [self._activity_key(instruction_id) for instruction_id in instruction_ids]
+        statement = (
+            f"UPDATE {TABLE} AS receipt SET status='failed', updated_at=%s, "
+            "error_json=jsonb_set(%s::jsonb, '{details,instruction_id}', to_jsonb(candidate.id)) "
+            "FROM unnest(%s::text[], %s::bigint[]) AS candidate(id, activity_key) "
+            "WHERE receipt.instruction_id=candidate.id AND receipt.status='executing' "
+            "AND pg_try_advisory_xact_lock(candidate.activity_key)"
+        )
+        return connection.execute(
+            statement + (" RETURNING receipt.*" if returning else ""),
+            (now, json_text(interrupted, ensure_ascii=False), instruction_ids, keys),
+        )
 
     def settle_execution(self, instruction_id: str, *, now: str) -> bool:
         """Settle one observed receipt only when its owner is no longer active."""
@@ -174,7 +178,7 @@ class ExecutionStore:
                 f"SELECT instruction_id FROM {TABLE} WHERE instruction_id=%s "
                 "AND status='executing' FOR UPDATE SKIP LOCKED", (instruction_id,),
             ).fetchone()
-            return bool(row) and self._settle_interrupted(connection, instruction_id, now)
+            return bool(row) and bool(self._settle_interrupted(connection, [instruction_id], now).rowcount)
 
         return self.database.write(settle)
 
@@ -187,7 +191,7 @@ class ExecutionStore:
                 (self._interrupted_cursor, PRUNE_BATCH_SIZE),
             ).fetchall()
             self._interrupted_cursor = rows[-1][0] if len(rows) == PRUNE_BATCH_SIZE else ""
-            return sum(self._settle_interrupted(connection, row[0], now) for row in rows)
+            return self._settle_interrupted(connection, [row[0] for row in rows], now).rowcount if rows else 0
 
         return self.database.write(settle)
 
@@ -221,16 +225,17 @@ class ExecutionStore:
 
         def reserve(connection: Any) -> tuple[dict[str, Any], bool]:
             if request_key:
+                identity = _request_identity(caller, call.instruction, request_key)
                 connection.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || "
                     "':hatg-instruction:' || %s, 0))",
-                    (_request_identity(caller, call.instruction, request_key),),
+                    (identity,),
                 )
                 existing = connection.execute(
                     f"SELECT *, updated_at < %s::timestamptz - interval '168 hours' AS reusable FROM {TABLE} "
                     "WHERE (caller,instruction,request_key) IN "
                     "((%s,%s,%s),('','',%s)) AND request_key<>'' ORDER BY (status='expired') DESC LIMIT 1 FOR UPDATE",
-                    (now, caller, call.instruction, request_key, _request_digest(caller, call.instruction, request_key)),
+                    (now, caller, call.instruction, request_key, _request_digest(identity)),
                 ).fetchone()
                 if existing is None and call.instruction == "DeliverMessage" and entry == "lineage" and recovery_key.startswith("route:"):
                     # Imported acknowledgements have no original arguments or caller. The
@@ -277,19 +282,18 @@ class ExecutionStore:
                             connection.execute(f"UPDATE {TABLE} SET recovery_key=%s WHERE instruction_id=%s",
                                                (recovery_key, existing["instruction_id"]))
                     if existing["status"] == "executing":
-                        self._settle_interrupted(connection, existing["instruction_id"], now)
-                        existing = connection.execute(
-                            f"SELECT * FROM {TABLE} WHERE instruction_id=%s", (existing["instruction_id"],),
+                        settled = self._settle_interrupted(
+                            connection, [existing["instruction_id"]], now, returning=True,
                         ).fetchone()
-                if existing is not None:
-                    if existing["status"] == "executing":
-                        raise InstructionError(
-                            "instruction.in_progress",
-                            "使用同一幂等键的请求仍在执行",
-                            details={"instruction_id": existing["instruction_id"]},
-                            retryable=True,
-                            commit_state="unknown",
-                        )
+                        if settled is None:
+                            raise InstructionError(
+                                "instruction.in_progress",
+                                "使用同一幂等键的请求仍在执行",
+                                details={"instruction_id": existing["instruction_id"]},
+                                retryable=True,
+                                commit_state="unknown",
+                            )
+                        existing = settled
                     return _record(existing), True
             targets = {}
             if call.instruction == "DeliverMessage":
@@ -332,30 +336,36 @@ class ExecutionStore:
                 "ORDER BY updated_at,instruction_id LIMIT %s", (cutoff_text, cutoff_text, PRUNE_BATCH_SIZE),
             ).fetchall()
             count = 0
-            for row in rows:
-                if row["request_key"] and not connection.execute(
-                    "SELECT pg_try_advisory_xact_lock(hashtextextended(current_schema() || "
-                    "':hatg-instruction:' || %s, 0))",
-                    (_request_identity(row["caller"], row["instruction"], row["request_key"]),),
-                ).fetchone()[0]:
-                    continue
-                if row["request_key"]:
-                    # All expired keys have the same representation, including keys
-                    # migrated from digest-only receipts. The original result is erased.
-                    digest = _request_digest(row["caller"], row["instruction"], row["request_key"])
-                    affected = connection.execute(
-                        f"UPDATE {TABLE} SET status='expired', updated_at=%s, request_key=%s, "
+            identities = {
+                row["instruction_id"]: _request_identity(row["caller"], row["instruction"], row["request_key"])
+                for row in rows if row["request_key"]
+            }
+            if identities:
+                # Try each request lock just as in begin. Keep the update in the
+                # next statement so it rechecks eligibility after taking the locks.
+                locked = connection.execute(
+                    "SELECT id FROM unnest(%s::text[], %s::text[]) AS requests(id, identity) "
+                    "WHERE pg_try_advisory_xact_lock(hashtextextended(current_schema() || "
+                    "':hatg-instruction:' || requests.identity, 0))",
+                    (list(identities), list(identities.values())),
+                ).fetchall()
+                if locked:
+                    ready = [row[0] for row in locked]
+                    digests = [_request_digest(identities[ident]) for ident in ready]
+                    count += connection.execute(
+                        f"UPDATE {TABLE} SET status='expired', updated_at=%s, request_key=fence.digest, "
                         "scope_kind='',scope_id='',caller='',instruction='',entry='',fingerprint='', "
                         "references_json='null',error_json='null' "
-                        f"WHERE instruction_id=%s AND {eligible}",
-                        (now, digest, row["instruction_id"], cutoff_text, cutoff_text),
-                    )
-                else:
-                    affected = connection.execute(
-                        f"DELETE FROM {TABLE} WHERE instruction_id=%s AND {eligible}",
-                        (row["instruction_id"], cutoff_text, cutoff_text),
-                    )
-                count += affected.rowcount
+                        "FROM unnest(%s::text[], %s::text[]) AS fence(id, digest) "
+                        f"WHERE instruction_id=fence.id AND request_key<>'' AND {eligible}",
+                        (now, ready, digests, cutoff_text, cutoff_text),
+                    ).rowcount
+            unkeyed = [row["instruction_id"] for row in rows if not row["request_key"]]
+            if unkeyed:
+                count += connection.execute(
+                    f"DELETE FROM {TABLE} WHERE instruction_id=ANY(%s) AND request_key='' AND {eligible}",
+                    (unkeyed, cutoff_text, cutoff_text),
+                ).rowcount
             return count, len(rows)
 
         # A full batch means more may be waiting: continue for a bounded number
@@ -433,13 +443,15 @@ class ExecutionStore:
 
     def reconcile_owner_result(self, instruction_id):
         """Atomic promotion, including concurrent same-key and receipt reads."""
-        self.database.write(lambda conn: conn.execute(
+        row = self.database.write(lambda conn: conn.execute(
             f"UPDATE {TABLE} SET status='committed', error_json='null', "
             "references_json=references_json->'owner_result', updated_at=now() WHERE instruction_id=%s "
-            "AND status='failed' AND error_json->>'commit_state'='unknown' AND references_json ? 'owner_result'",
+            "AND status='failed' AND error_json->>'commit_state'='unknown' AND references_json ? 'owner_result' "
+            "RETURNING *",
             (instruction_id,),
-        ))
-        return self.get(instruction_id)
+        ).fetchone())
+        # A concurrent observer may already have promoted the receipt.
+        return _record(row) if row is not None else self.get(instruction_id)
 
     def finish(
         self,
@@ -450,7 +462,8 @@ class ExecutionStore:
         result: Any = None,
         error: Mapping[str, Any] | None = None,
         declaration: Any = None,
-    ) -> None:
+        return_record: bool = False,
+    ) -> dict[str, Any] | None:
         if getattr(declaration, "name", None) == "UpdateSharedState" and isinstance(result, Mapping):
             refs = {field: result[field] for field in ("matched", "changed", "expires_at") if field in result}
         else:
@@ -477,17 +490,26 @@ class ExecutionStore:
                 stored_error["details"]["projection_failures"] = [
                     references(item) for item in details["projection_failures"]
                 ]
-        self.database.write(lambda connection: connection.execute(
+        # Only recovery consumers need the persisted, redacted form back.
+        statement = (
             f"UPDATE {TABLE} SET status=%s, updated_at=%s, references_json=CASE "
             "WHEN %s AND references_json ?| ARRAY['owner_result','recovery_target'] THEN references_json ELSE %s::jsonb END, error_json=%s "
-            "WHERE instruction_id=%s AND status<>'expired'",
-            (
-                status, now, bool(error and error.get("commit_state") == "unknown"),
-                json_text(refs, ensure_ascii=False, separators=(",", ":")),
-                json_text(stored_error, ensure_ascii=False, separators=(",", ":")),
-                instruction_id,
-            ),
-        ))
+            "WHERE instruction_id=%s AND status<>'expired'"
+        )
+        parameters = (
+            status, now, bool(error and error.get("commit_state") == "unknown"),
+            json_text(refs, ensure_ascii=False, separators=(",", ":")),
+            json_text(stored_error, ensure_ascii=False, separators=(",", ":")),
+            instruction_id,
+        )
+
+        def update(connection):
+            if return_record:
+                return connection.execute(statement + " RETURNING *", parameters).fetchone()
+            connection.execute(statement, parameters)
+
+        row = self.database.write(update)
+        return _record(row) if row is not None else None
 
     def committed_projection_for_retry(
         self, caller: str, call: InstructionCall, declaration: Any, recovery_key: str,
@@ -518,16 +540,24 @@ class ExecutionStore:
              fingerprint(invocation.call, invocation.declaration), now, now, json_text(failure)),
         ))
 
-    def find_instruction_id(self, *, caller: str, instruction: str, request_key: str) -> str:
-        """Read only the original caller/instruction/key index; never reserve or replay."""
+    def _request_row(self, caller: str, instruction: str, request_key: str, *, id_only: bool):
         if not request_key:
-            return ""
+            return None
+        columns = "instruction_id" if id_only else "*"
         with self.database.read() as connection:
-            row = connection.execute(
-                f"SELECT instruction_id FROM {TABLE} WHERE caller=%s AND instruction=%s AND request_key=%s AND status<>'expired'",
+            return connection.execute(
+                f"SELECT {columns} FROM {TABLE} WHERE caller=%s AND instruction=%s AND request_key=%s AND status<>'expired'",
                 (caller, instruction, request_key),
             ).fetchone()
+
+    def find_instruction_id(self, *, caller: str, instruction: str, request_key: str) -> str:
+        """Read only the original caller/instruction/key index; never reserve or replay."""
+        row = self._request_row(caller, instruction, request_key, id_only=True)
         return str(row["instruction_id"]) if row is not None else ""
+
+    def get_for_request(self, *, caller: str, instruction: str, request_key: str) -> dict[str, Any] | None:
+        row = self._request_row(caller, instruction, request_key, id_only=False)
+        return _record(row) if row is not None else None
 
     def get(self, instruction_id: str) -> dict[str, Any] | None:
         with self.database.read() as connection:

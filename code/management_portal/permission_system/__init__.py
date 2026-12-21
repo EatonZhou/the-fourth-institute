@@ -54,7 +54,11 @@ def install_published_builtins(documents):
 def enforcement_enabled() -> bool:
     from .engine.store import Store
 
-    store = Store()
+    # Reuse the store, never the switch value. A toggle must reach the next call.
+    generation = _defaults
+    store = generation.get("switch_store")
+    if store is None:
+        store = generation.setdefault("switch_store", Store())
     with store.read() as connection:
         row = store.execute(connection, "SELECT enforcement_enabled FROM {s}.state WHERE singleton").fetchone()
     return row is None or row["enforcement_enabled"]
@@ -262,9 +266,18 @@ def element_decisions(actor, pairs):
     return active().element_decisions(actor, pairs)
 
 
+def button_decisions(actor: str, calls: list[tuple[str, Mapping[str, Any] | None]]) -> tuple[bool, list[bool]]:
+    """The stored switch and the individual page flags observed in this batch."""
+    return active().button_decisions(actor, calls)
+
+
 def allows_each(actor: str, instructions: Iterable[str], arguments: Mapping[str, Any] | None = None) -> dict[str, bool]:
-    """``{instruction: allows(...)}`` for the buttons of one object, all called with the same ``arguments``."""
-    return {name: allows(actor, name, arguments) for name in dict.fromkeys(instructions)}
+    """Check each named button of one object, preserving declaration order."""
+    names = list(dict.fromkeys(instructions))
+    if not names:
+        return {}
+    _, allowed = button_decisions(actor, [(name, arguments) for name in names])
+    return dict(zip(names, allowed, strict=True))
 
 
 def permitted(
@@ -283,7 +296,7 @@ def permitted(
         for resource_id in resource_ids:
             yield resource_id, allowed
         return
-    yield from active().permitted(actor, instruction, parameter, list(resource_ids), batch=batch)
+    yield from active().permitted(actor, instruction, parameter, resource_ids, batch=batch)
 
 
 def permitted_ids(actor: str, instruction: str, parameter: str, resource_ids: Iterable[str]) -> set[str]:

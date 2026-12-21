@@ -3,7 +3,9 @@
 Only durable relays, admission reviews and accepted role tasks identify owners.
 Reading never chooses a member, captures routing preferences or starts work.
 """
-from . import facade as family_facade, role_intake, task_receipts as family_task_receipts; from ..resident import access as resident_access, conversation_stream as resident_conversation_stream, execution_gate as resident_execution_gate, record_domain as resident_record_domain, catalog as resident_catalog
+from . import facade as family_facade, role_intake, task_receipts as family_task_receipts
+from ..resident import access as resident_access, conversation_stream as resident_conversation_stream
+from ..resident import execution_gate as resident_execution_gate, record_domain as resident_record_domain
 
 
 def _unfinished(state):
@@ -17,28 +19,16 @@ def _unfinished(state):
 
 def quota_switch(record, actor):
     from ..state_store import get_lineage_data_store
-    relays = get_lineage_data_store().family_relays
+    store = get_lineage_data_store()
+    relays = store.family_relays
     repository = resident_conversation_stream.get_repository()
     records = {record["resident_id"]: record}
-    identities = dict(records)
     facades = {record["resident_id"]}
     candidates = {}
     seen = set()
 
-    def get_record(rid):
-        if rid not in records:
-            records[rid] = resident_record_domain.find_resident(rid) or {}
-        return records[rid]
-
     def candidate(rid, roots):
-        target = get_record(rid)
-        if not target:
-            return
-        if rid not in identities:
-            identities[rid] = target
-            if family_facade.is_facade(target):
-                facades.add(rid)
-        if rid not in facades:
+        if records.get(rid) and rid not in facades:
             candidates.setdefault(rid, set()).update(roots)
 
     def walk(facade, requests, source_states, depth, links=None):
@@ -64,26 +54,28 @@ def quota_switch(record, actor):
                 unlinked[mid] = roots
         # Group outcomes are already stored on each original input.
         outcomes = repository.input_statuses_by_id(list(linked)) if linked else {}
-        missing = {rid for rid, _ in linked if rid not in identities}
+        # A role is relevant only through its accepted task for this request.
+        tasks = family_task_receipts.task_targets(facade["lineage_id"], fid, list(unlinked))
+        task_states = repository.input_statuses_by_id([(task["target"], task["message_id"]) for task in tasks]) if tasks else {}
+        active_tasks = [task for task in tasks
+                        if _unfinished(task_states.get((task["target"], task["message_id"]), {}))]
+        # Read the session restart receipt together with the live identity and
+        # Family role. No target needs its Workspace bindings or folder paths.
+        missing = ({rid for rid, _ in linked} | {task["target"] for task in active_tasks}) - records.keys()
         if missing:
-            found = {item['resident_id']: item for item in
-                     resident_catalog.get_catalog().get_identity_records(missing)}
+            found = {item["resident_id"]: item for item in store.residents.admission_records(list(missing))}
             facades.update(family_facade.facade_ids(found))
-            identities.update({rid: found.get(rid, {}) for rid in missing})
+            records.update({rid: found.get(rid, {}) for rid in missing})
         nested = {}
         for (rid, mid), roots in linked.items():
             if rid in facades:
                 nested.setdefault(rid, {}).setdefault(mid, set()).update(roots)
             elif _unfinished(outcomes.get((rid, mid), {})):
                 candidate(rid, roots)
-        # A role is relevant only through its accepted task for this request.
-        tasks = family_task_receipts.task_targets(facade["lineage_id"], fid, list(unlinked))
-        task_states = repository.input_statuses_by_id([(task["target"], task["message_id"]) for task in tasks]) if tasks else {}
-        for task in tasks:
-            if _unfinished(task_states.get((task['target'], task['message_id']), {})):
-                candidate(task['target'], unlinked[task['facts']['message_id']])
+        for task in active_tasks:
+            candidate(task['target'], unlinked[task['facts']['message_id']])
         for rid, messages in nested.items():
-            walk(identities[rid], messages, outcomes, depth + 1)
+            walk(records[rid], messages, outcomes, depth + 1)
 
     fid = record['resident_id']
     links = relays.unfinished_links(fid)
@@ -97,8 +89,8 @@ def quota_switch(record, actor):
     all_source_links = relays.links_for({fid: [mid for (rid, mid) in sources if mid not in links]}).get(fid, {})
     ids.difference_update(all_source_links)
     walk(record, {mid: {mid} for mid in ids}, sources, 0, links)
-    visible = {rid: records[rid] for rid in candidates
-               if resident_access.resident_visible_to_actor(records[rid], actor)}
+    visible = {row["resident_id"]: row for row in
+               resident_access.readable_records((records[rid] for rid in candidates), actor)}
     snapshots = resident_execution_gate.project_states({
         rid: {"state": {"intake_state": resident_record_domain.resident_intake_state(target)}}
         for rid, target in visible.items()

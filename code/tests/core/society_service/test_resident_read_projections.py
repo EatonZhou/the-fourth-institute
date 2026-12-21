@@ -28,7 +28,7 @@ def test_chat_and_canvas_reads_do_not_assemble_workspaces(tmp_path, monkeypatch,
             last_token_usage={"input_tokens": 500}, last_model_context_window=1000))
     directory = catalog.ResidentCatalog(tmp_path, store)
     monkeypatch.setattr(catalog, "get_catalog", lambda: directory)
-    monkeypatch.setattr(access, "can_manage_resident", lambda record, actor, **kwargs: actor == "sample_admin")
+    monkeypatch.setattr(access, "actor_can_manage_residents", lambda actor: actor == "sample_admin")
     repository = Mock()
     repository.events_after.return_value = {"events": [], "cursor": 8}
     repository.public_messages_many.return_value = {}

@@ -20,6 +20,7 @@ from .deleted_identity_boundary import deleted_resource_keys
 from .errors import ResourceServiceUnavailable
 from .timing import lap
 from .query import query_records
+from .resource_types import batch_deployment
 
 if TYPE_CHECKING:
     from .service import ResourceService
@@ -29,17 +30,17 @@ if TYPE_CHECKING:
 RESOLVER_RECORD_TYPES = frozenset({"mailbox_todo", "tool"})
 
 
+@batch_deployment()
 def query(service: "ResourceService", **kwargs: Any) -> dict[str, Any]:
     user_id = kwargs.get("user_id")
     query = ResourceQuery.from_kwargs(kwargs)
-    enabled_types = service.resource_types.enabled_types()
     if "mailbox_todo" in query.resource_types:
         if query.resource_types != frozenset({"mailbox_todo"}) or not isinstance(user_id, str) or not user_id:
             raise ValueError("Todo search requires only resource_type=mailbox_todo and user_id")
         supported = {"actor", "resource_types", "user_id", "q", "limit", "offset", "include_attributes"}
         if any(value not in (None, "", (), [], {}, False) for key, value in kwargs.items() if key not in supported):
             raise ValueError("Todo search does not support these filters")
-        if "mailbox_todo" not in enabled_types:
+        if not service.resource_types.get("mailbox_todo")["enabled"]:
             return {"resources": [], "total": 0, "pending_count": 0, "next_cursor": None}
         service._ensure_resolvers("mailbox_todo")
         provider = service._resolvers.resolver_for("mailbox_todo")
@@ -50,28 +51,39 @@ def query(service: "ResourceService", **kwargs: Any) -> dict[str, Any]:
                               readable_ids=lambda ids: service._access.readable_ids(ids, actor=query.actor))
     if user_id is not None:
         raise ValueError("user_id is only supported for Mailbox Todo search")
-    if query.resource_types and not enabled_types.intersection(query.resource_types):
-        return query_records((), query)
+    parsed = None
     if query.q:
         try:
             parsed = service.parse_address(query.q)
         except ValueError:
-            parsed = None
-        if parsed is not None:
-            if parsed.resource_type == "mailbox_todo" or parsed.resource_type not in enabled_types:
+            pass
+    # Routing only needs one state for single-type searches and exact IDs.
+    # Keep the store's fresh type and page permission checks after routing.
+    requested = query.resource_types | {parsed.resource_type} if parsed else query.resource_types
+    if len(requested) == 1:
+        kind, = requested
+        if not service._identity.is_registered(kind) or not service.resource_types.get(kind)["enabled"]:
+            return query_records((), query)
+        enabled_types = requested
+    else:
+        enabled_types = service.resource_types.enabled_types()
+    if query.resource_types and not enabled_types.intersection(query.resource_types):
+        return query_records((), query)
+    if parsed is not None:
+        if parsed.resource_type == "mailbox_todo" or parsed.resource_type not in enabled_types:
+            return query_records((), query, exact_address=True)
+        with root_read(service, query.actor, parsed.root_id):
+            try:
+                if parsed.resource_type == "tool" and not parsed.suffix:
+                    from .providers.tool import ToolRegistryProjection
+                    record = service.get(parsed.root_id, actor=query.actor)
+                    reference = ToolRegistryProjection().project(record, adapter="resource_registry")
+                else:
+                    # reference parses the address itself. Keep literal percent escapes intact.
+                    reference = service.reference(query.q, actor=query.actor)
+            except (KeyError, FileNotFoundError):
                 return query_records((), query, exact_address=True)
-            with root_read(service, query.actor, parsed.root_id):
-                try:
-                    if parsed.resource_type == "tool" and not parsed.suffix:
-                        from .providers.tool import ToolRegistryProjection
-                        record = service.get(parsed.root_id, actor=query.actor)
-                        reference = ToolRegistryProjection().project(record, adapter="resource_registry")
-                    else:
-                        # reference parses the address itself. Keep literal percent escapes intact.
-                        reference = service.reference(query.q, actor=query.actor)
-                except (KeyError, FileNotFoundError):
-                    return query_records((), query, exact_address=True)
-                return query_records((reference,), query, exact_address=True)
+            return query_records((reference,), query, exact_address=True)
     # Private Todos are discovered only with an explicit owner scope, even in
     # open permission mode; broad catalog queries never expose their snippets.
     # Routing has already consumed any single-pass filters. Pass that same

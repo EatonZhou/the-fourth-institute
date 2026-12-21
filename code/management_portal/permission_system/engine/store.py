@@ -42,7 +42,6 @@ every process cache can be rebuilt from it.
 from __future__ import annotations
 
 from functools import lru_cache
-from copy import deepcopy
 import json
 import secrets
 from collections.abc import Iterable, Mapping, Sequence
@@ -350,7 +349,11 @@ class Store:
         token = self._version_reader.get()
         if token is None:
             return self._read_snapshot(principal, resources, active)
-        return deepcopy(self._cached_paths(token["version"], token["path_version"], principal, tuple(resources), active))
+        cached = self._cached_paths(token["version"], token["path_version"], principal, tuple(resources), active)
+        # Paths contain only strings. Isolate the mutable lists without walking every string.
+        return Snapshot(cached.version, cached.scheme_id, cached.scheme_version,
+                        None if cached.principal is None else cached.principal.copy(),
+                        {key: path.copy() for key, path in cached.resources.items()})
 
     def _read_versions(self):
         with self.read() as connection:

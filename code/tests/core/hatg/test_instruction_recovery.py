@@ -7,6 +7,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import Event
+from unittest.mock import patch
 import importlib
 import uuid
 
@@ -67,7 +68,10 @@ def test_all_owners_recover_through_lineage_without_repeating_business(owner):
     first = kernel.execute(call, context)
     assert first.error['code'] == 'instruction.projection_pending'
     assert first.error['retryable']
-    replay = kernel.execute(call, context)
+    with patch.object(kernel.store.database, "read", wraps=kernel.store.database.read) as reads:
+        replay = kernel.execute(call, context)
+    # Recovery must still reread the receipt under the activity lock.
+    assert reads.call_count == 1
     assert replay.replayed and replay.status == 'committed', replay
     assert replay.instruction_id == first.instruction_id
     assert effects == [first.instruction_id]

@@ -181,7 +181,7 @@ def test_generating_reads_every_current_object(isolated_portal_case, monkeypatch
     # Seed that real owner rather than replacing an already-bound function.
     for user in ("alice", "bob"):
         portal_access_control.get_portal_access_store().upsert_user(user, actor="portal")
-    monkeypatch.setattr(project_registry, "load", lambda: {"projects": [{"id": "AI员工"}]})
+    monkeypatch.setattr(project_registry, "projects", lambda: [{"id": "AI员工"}])
     monkeypatch.setattr(chatroom_store, "permission_rooms", lambda *, read_only: [
         {"chatroom_id": "chatroom_111111111111", "created_by": "alice", "members": ["alice", "bob"]}])
     monkeypatch.setattr(notice_store.NoticeState, "read", lambda self, default=None: {"posts": [
@@ -209,3 +209,134 @@ def test_generating_reads_every_current_object(isolated_portal_case, monkeypatch
         assert paths["decision_111111111111"][-2] == "AI员工"
         assert paths["notice_111111111111"][-2] == "@public"
         assert paths["personal_space:bob"] == ["@portal", "@personal", "personal_space:bob"]
+
+
+def test_button_permissions_share_one_read_and_match_individual_calls(monkeypatch):
+    """按钮保持各自的参数与拒绝结果，批次外修改权限立即生效。"""
+    from unittest.mock import patch
+
+    policy = enable(monkeypatch)
+    policy.users("alice", "admin")
+    policy.administrator("admin")
+    rid = "resident_333333333333"
+    policy.grant("alice", rid, "@actions")
+    names = ("DeliverMessage", "UpdateResidentSettings", "UpdateResidentReporting",
+             "RestartSession", "CancelInput", "UpdateResident", "ForkResident",
+             "ApplyLineageChanges", "DeliverMessage")
+    args = {"resident_id": rid, "lineage_id": LINEAGE, "source_resident_id": rid}
+    expected = {name: permission_system.allows("alice", name, args) for name in names}
+    assert expected["DeliverMessage"] and not expected["ApplyLineageChanges"]
+    store = policy.implementation.store
+    with patch.object(permission_system, "enforcement_enabled", wraps=permission_system.enforcement_enabled) as switch, \
+            patch.object(store, "snapshot", wraps=store.snapshot) as snapshot:
+        actual = permission_system.allows_each("alice", iter(names), args)
+        assert list(actual.items()) == list(expected.items())
+        assert (switch.call_count, snapshot.call_count) == (1, 1)
+    policy.deny("alice", rid, "@actions")
+    assert not permission_system.allows_each("alice", names, args)["DeliverMessage"]
+    mixed = names + ("SetPermissionSystemEnabled", "ActivatePermissionScheme", "GetPermissionSchemeActivationPreview")
+    for enabled in (False, True):
+        permission_system.set_enforcement("admin", enabled)
+        for actor in ("alice", "admin", "portal", ""):
+            assert permission_system.allows_each(actor, mixed, args) == {
+                name: permission_system.allows(actor, name, args) for name in mixed
+            }
+
+
+def test_permitted_stops_at_requested_batch_and_keeps_duplicates(monkeypatch):
+    """列表调用者只取首个答案时，后续候选既不读取也不判定。"""
+    policy = enable(monkeypatch)
+    policy.users("alice")
+    policy.grant("alice", LINEAGE, "@actions")
+    ids = [LINEAGE, LINEAGE, "lineage_333333333333", LINEAGE, "lineage_555555555555"]
+    seen = []
+
+    def candidates():
+        for value in ids:
+            seen.append(value)
+            yield value
+
+    allowed = permission_system.permitted("alice", "GetLineage", "lineage_id", candidates(), batch=2)
+    first = next(allowed)
+    assert seen == ids[:2]
+    assert [first, *allowed] == list(permission_system.permitted("alice", "GetLineage", "lineage_id", ids))
+    assert seen == ids
+
+
+def test_page_buttons_and_entry_rows_share_reads_without_sharing_grants(monkeypatch):
+    from unittest.mock import patch
+    from management_portal.web.http_portal_session import PAGE_ARGUMENTS, PAGE_INSTRUCTIONS
+    from tests.support.permission_test_support import Fact
+
+    policy = enable(monkeypatch)
+    policy.users("alice", "bob", category="intern")
+    resources = [f"Demo{i}" for i in range(16)]
+    policy.place(*(Fact("project", key, creator="bob") for key in resources))
+    for i, key in enumerate(resources):
+        policy.grant("alice", key, "@full" if i % 2 else "@read")
+    calls = [(name, PAGE_ARGUMENTS.get(name)) for name in PAGE_INSTRUCTIONS]
+    calls.extend([("CreatePermissionEntry", {"r": key}) for key in resources])
+    expected = [permission_system.allows("alice", name, args) for name, args in calls]
+    writes = dict(zip(resources, expected[-len(resources):], strict=True))
+    assert set(writes.values()) == {False, True}
+    implementation = policy.implementation
+    with patch.object(implementation.store, "snapshot", wraps=implementation.store.snapshot) as snapshots, \
+            patch.object(implementation.schemes, "require_current_declaration",
+                         wraps=implementation.schemes.require_current_declaration) as declarations:
+        assert permission_system.button_decisions("alice", calls) == (True, expected)
+        assert snapshots.call_count == 1
+        assert declarations.call_count == len(PAGE_INSTRUCTIONS) + 1
+        snapshots.reset_mock()
+        declarations.reset_mock()
+        page = permission_system.manage("ListPermissionEntries", {"p": "alice", "limit": 100}, actor="alice")
+        assert snapshots.call_count == declarations.call_count == 1
+        assert {row["r"]: row["allows"]["UpdatePermissionEntry"]
+                for row in page["entries"] if row["r"] in writes} == writes
+
+
+def test_single_admin_check_reads_only_its_account_and_preview_stays_committed(monkeypatch):
+    from management_portal.permission_system import administrators, categories
+    from management_portal.permission_system.access import identity_store
+
+    policy = enable(monkeypatch)
+    policy.users("alice", "bob", "carol")
+    policy.administrator("alice")
+    owner = categories.accounts()
+    expected = owner.user("alice")
+    decoded = []
+    decode = identity_store.decode
+
+    def observe(kind, tables):
+        if kind == "access":
+            decoded.append([row["username"] for row in tables["user_accounts"]])
+        return decode(kind, tables)
+
+    monkeypatch.setattr(identity_store, "decode", observe)
+    assert owner.user("alice", read_only=True) == expected
+    assert not administrators.is_administrator("absent", read_only=True)
+    with owner.state.transaction() as connection:
+        connection.execute("UPDATE user_accounts SET status='disabled' WHERE username=%s", ("alice",))
+        assert not administrators.is_administrator("alice")
+        assert administrators.is_administrator("alice", read_only=True)
+    assert not administrators.is_administrator("alice", read_only=True)
+    assert decoded == [["alice"], [], ["alice"], ["alice"], ["alice"]]
+
+
+def test_account_list_skips_empty_rows_and_batches_shared_actions(monkeypatch):
+    from unittest.mock import patch
+    from management_portal.web.views.user_permissions import with_user_allows
+
+    policy = enable(monkeypatch)
+    policy.users("alice", "bob", "carol", category="intern")
+    policy.grant("alice", "bob", "UpdateUser")
+    users = [{"username": user} for user in ("bob", "carol")]
+    flags = {name: permission_system.allows("alice", name)
+             for name in ("UpdateUserStatus", "UpdateUserCategory")}
+    with patch.object(permission_system, "enforcement_enabled", wraps=permission_system.enforcement_enabled) as switch:
+        assert with_user_allows("alice", []) == []
+        switch.assert_not_called()
+        result = with_user_allows("alice", users)
+        assert switch.call_count == 2
+    assert [row["allows"] for row in result] == [
+        {**flags, "UpdateUser": True}, {**flags, "UpdateUser": False},
+    ]
