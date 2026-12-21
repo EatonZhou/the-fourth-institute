@@ -31,7 +31,7 @@ def repo(tmp_path, monkeypatch):
     git(author, "add", "."); git(author, "commit", "-m", "initial"); git(author, "push", "origin", "main")
     git(checkout, "pull", "origin", "main")
     monkeypatch.setattr(article_registry, "_article_source_context", lambda _: ({}, {}, checkout))
-    monkeypatch.setattr(article_git.permission_system, "allows_roles", lambda actor, roles: actor in {"fixture", "alice"} and roles == [("@contributor", "article_0123456789ab")])
+    monkeypatch.setattr(article_git.permission_system, "allows_roles", lambda actor, roles: actor in {"fixture", "alice"} and roles == [("@write", "article_0123456789ab")])
     return author, checkout
 
 

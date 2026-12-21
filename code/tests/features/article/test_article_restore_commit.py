@@ -98,7 +98,7 @@ def test_conflicts_do_not_clear_deletion_record_or_publish(world, fault):
     elif fault == 'shared':
         world.args['inheritance_digest'] = '0' * 64
     elif fault == 'deny':
-        world.permissions.deny(ACTOR, ARTICLE, '@admin')
+        world.permissions.deny(ACTOR, ARTICLE, '@full')
     elif fault == 'decision':
         world.messages['msg_2222']['content_parts'][0]['answers'][0]['answer'] = '不同意'
     elif fault == 'forged':
@@ -154,9 +154,9 @@ def test_final_owner_transaction_rechecks_preparation_changes(world, monkeypatch
         elif fault == 'decision':
             world.messages['msg_2222']['content_parts'][0]['answers'][0]['answer'] = '不同意'
         elif fault == 'revocation':
-            world.permissions.deny(ACTOR, ARTICLE, '@admin')
+            world.permissions.deny(ACTOR, ARTICLE, '@full')
         elif fault == 'sharing':
-            world.permissions.grant('other', 'Project', '@viewer')
+            world.permissions.grant('other', 'Project', '@read')
         elif fault == 'project_delete':
             with world.registry.database.transaction() as conn:
                 deletions.record(conn, 'project', 'Project', cause='project-delete', deleted_by=ACTOR)
@@ -309,7 +309,7 @@ def test_operations_lineage_admin_does_not_replace_restore_resource_roles(permis
                       Fact('article', ARTICLE, {'project': 'Project'}), Fact('workspace', SOURCE),
                       Fact('lineage', operations))
     args = {'article_id': ARTICLE, 'resident_id': RESIDENT, 'project_id': 'Project', 'source_address': SOURCE}
-    permissions.grant(ACTOR, operations, '@admin')
+    permissions.grant(ACTOR, operations, '@full')
     for check in (lambda: preview._authorize(ACTOR, args, SOURCE),
                   lambda: restore._authorize(args, ACTOR, SOURCE)):
         with pytest.raises(PermissionError):
@@ -321,8 +321,8 @@ def test_restore_demands_each_resource_role(permissions, missing):
     permissions.place(Fact('project', 'Project'), Fact('resident', RESIDENT), Fact('resident', ACTOR),
                       Fact('article', ARTICLE, {'project': 'Project'}), Fact('workspace', SOURCE))
     args = {'article_id': ARTICLE, 'resident_id': RESIDENT, 'project_id': 'Project', 'source_address': SOURCE}
-    roles = {'article_id': '@admin', 'resident_id': '@admin',
-             'source_address': '@viewer', 'project_id': '@contributor'}
+    roles = {'article_id': '@full', 'resident_id': '@full',
+             'source_address': '@read', 'project_id': '@write'}
     for key, rid in args.items():
         if key != missing:
             permissions.grant(ACTOR, rid, roles[key])
@@ -339,7 +339,7 @@ def test_restore_demands_each_resource_role(permissions, missing):
 
 
 def test_existing_permanent_article_grant_not_silently_accepted(world):
-    world.permissions.grant('unexpected-reader', ARTICLE, '@viewer')
+    world.permissions.grant('unexpected-reader', ARTICLE, '@read')
     with pytest.raises(ValueError, match='direct Article permits'):
         apply(world)
     assert world.registry.get('article', ARTICLE) is None
@@ -347,7 +347,7 @@ def test_existing_permanent_article_grant_not_silently_accepted(world):
 
 def test_current_denies_are_preserved_and_no_creator_grant_is_minted(world):
     from management_portal import permission_system
-    world.permissions.deny('blocked-reader', ARTICLE, '@viewer')
+    world.permissions.deny('blocked-reader', ARTICLE, '@read')
     sharing = restore.current_sharing(ACTOR, world.args)
     world.args['inheritance_digest'] = sharing['digest']
     tool = restore.read_tool_registration(article_id=ARTICLE, actor=ACTOR, **SELECTOR)
@@ -365,7 +365,7 @@ def test_user_revocation_and_unlinked_yes_do_not_authorize_sharing(world):
     with pytest.raises(ValueError, match='explicitly approved'):
         apply(world)
     world.messages['msg_2222']['quote'] = {'message_id': 'msg_1111'}
-    world.permissions.deny(USER, SOURCE, '@viewer')
+    world.permissions.deny(USER, SOURCE, '@read')
     with pytest.raises(PermissionError, match='deciding User'):
         apply(world)
 

@@ -99,7 +99,7 @@ def test_script_still_requires_article_role(world, monkeypatch, step):
     if step == 'check':
         world.args = {k: v for k, v in world.args.items() if k not in restore.EXTRA}
         entry(monkeypatch, world, step)
-    world.permissions.deny(ACTOR, ARTICLE, '@admin')
+    world.permissions.deny(ACTOR, ARTICLE, '@full')
     with pytest.raises(PermissionError):
         script.main()
     assert world.registry.get('article', ARTICLE) is None
@@ -193,7 +193,7 @@ def running_check(preview_world, monkeypatch, tmp_path):
     payload = portal_operations.run_arguments('article_restore', {'step': 'check', **world.args})
     world.permissions.place(Fact('lineage', owner))
     assert not permission_system.allows(ACTOR, 'RunScript', payload)
-    world.permissions.grant(ACTOR, owner, '@admin')
+    world.permissions.grant(ACTOR, owner, '@full')
     assert permission_system.allows(ACTOR, 'RunScript', payload)
     store.admit({**payload, 'script_run_id': RUN, 'caller_id': ACTOR, 'status': 'running'})
     io = runtime.RUN_ROOT / RUN / 'io'
@@ -244,7 +244,7 @@ def test_check_composes_with_current_script_owner_and_sdk(running_check):
 def test_script_owner_composition_keeps_current_permissions(running_check, revoked):
     state = running_check
     state.world.permissions.deny(ACTOR, state.owner if revoked == 'run' else ARTICLE,
-                                 '@viewer' if revoked == 'run' else '@admin')
+                                 '@read' if revoked == 'run' else '@full')
     with pytest.raises(RuntimeError if revoked == 'run' else PermissionError):
         script.main()
     assert not state.world.calls and not (state.io / 'output.json').exists()

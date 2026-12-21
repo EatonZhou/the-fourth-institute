@@ -149,8 +149,8 @@ def test_source_partial_listing_and_wrong_pdf_remain_visible(world):
     assert {'source_version', 'primary_version', 'primary_not_pdf'} <= set(result['conflicts'])
 
 
-@pytest.mark.parametrize('role,resource', [('@admin', ARTICLE), ('@admin', RESIDENT),
-                                         ('@viewer', SOURCE), ('@contributor', 'Project')])
+@pytest.mark.parametrize('role,resource', [('@full', ARTICLE), ('@full', RESIDENT),
+                                         ('@read', SOURCE), ('@write', 'Project')])
 def test_each_permission_denial_aborts_before_content_reads(world, role, resource):
     world.permissions.deny(ACTOR, resource, role)
     with pytest.raises(PermissionError):
@@ -186,7 +186,7 @@ def test_source_versions_scope_changes_and_current_sharing_are_recomputed(world)
     assert altered['scope_digest'] != before['scope_digest']
     target = run(world, target_relative_path='articles/different')
     assert target['scope_digest'] != before['scope_digest']
-    world.permissions.grant('@members', 'Project', '@viewer')
+    world.permissions.grant('@members', 'Project', '@read')
     after = run(world)
     assert after['current_inheritance']['digest'] != before['current_inheritance']['digest']
     assert after['scope_digest'] != before['scope_digest']
@@ -203,7 +203,7 @@ def test_target_symlink_occupancy_and_late_permission_revocation(world):
     original = world.service.read_content
     def revoke(*a, **kw):
         result = original(*a, **kw)
-        world.permissions.deny(ACTOR, ARTICLE, '@admin')
+        world.permissions.deny(ACTOR, ARTICLE, '@full')
         return result
     world.service.read_content = revoke
     with pytest.raises(PermissionError): run(world)
@@ -251,7 +251,7 @@ def test_preview_output_budget_and_project_mismatch_are_not_approved(world, monk
     result = run(world, project_id='Project')
     assert result['decision']['status'] == 'unknown'
     world.permissions.place(Fact('project', 'OtherProject'))
-    world.permissions.grant(ACTOR, 'OtherProject', '@contributor')
+    world.permissions.grant(ACTOR, 'OtherProject', '@write')
     changed = run(world, project_id='OtherProject')
     assert 'target_project_differs_from_original' in changed['conflicts']
     assert changed['scope_digest'] != result['scope_digest']

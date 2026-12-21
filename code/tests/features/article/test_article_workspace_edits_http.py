@@ -27,7 +27,7 @@ def test_workspace_edits_and_git_over_http(tmp_path, monkeypatch, article_http):
     monkeypatch.setattr(registry, "_article_source_context", lambda _: ({}, {}, tmp_path))
     monkeypatch.setattr(web_resources, "_require_resource", lambda rid, who: readers.append((rid, who)))
     monkeypatch.setattr(permission_system, "allows_roles",
-                        lambda who, roles: who == "alice" and roles == [("@contributor", article_id)])
+                        lambda who, roles: who == "alice" and roles == [("@write", article_id)])
     monkeypatch.setattr(web_resources, "_notify_resource_index", lambda **hint: hints.append(hint))
     hint = {"resource_id": article_id, "resource_type": "article", "kind": "updated"}
 

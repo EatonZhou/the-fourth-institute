@@ -38,9 +38,9 @@ def _world(tmp_path, permissions, monkeypatch):
     project.mkdir()
     permissions.place(Fact('project', 'Project'), Fact('resident', RESIDENT), Fact('resident', ACTOR),
                       Fact('article', ARTICLE, {'project': 'Project'}), Fact('workspace', SOURCE))
-    for resource, level in ((ARTICLE, '@admin'), (RESIDENT, '@admin'), (SOURCE, '@viewer'), ('Project', '@contributor')):
+    for resource, level in ((ARTICLE, '@full'), (RESIDENT, '@full'), (SOURCE, '@read'), ('Project', '@write')):
         permissions.grant(ACTOR, resource, level)
-    permissions.grant('@principals', '@shared', '@viewer')
+    permissions.grant('@principals', 'Project', '@read')
     registry = get_registry_store()
     with registry.database.transaction() as conn:
         deletions.record(conn, 'article', ARTICLE, cause='old-delete', deleted_by=ACTOR)
