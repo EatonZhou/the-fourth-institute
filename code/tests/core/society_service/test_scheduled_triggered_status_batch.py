@@ -91,8 +91,8 @@ def test_home_schedule_edit_checks_the_single_component_operation(permissions, m
         row, = monitor.get_scheduled_triggered_status(caller, read=Reads())['items']
         assert row['allows']['ApplyLineageChanges'] is allowed
 
-    permissions.grant(caller, LINEAGE, '@viewer')
-    edit = permissions.grant(caller, LINEAGE, '@contributor')
+    permissions.grant(caller, LINEAGE, '@read')
+    edit = permissions.grant(caller, LINEAGE, '@write')
     assert_button(True)
     permissions.implementation.manage('DeletePermissionEntry', {'entry_ids': [edit.entry_id]},
                                       actor='portal')

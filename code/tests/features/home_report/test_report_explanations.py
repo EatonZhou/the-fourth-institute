@@ -81,7 +81,7 @@ def test_readable_binding_reused_only_post_records_own_origin(explanations):
     e = explanations
     first = e.api.register(e.ref, 'alice')
     identifier = first['report_id']
-    e.permissions.grant('bob', identifier, '@viewer')
+    e.permissions.grant('bob', identifier, '@read')
     origin = e.store.origin_id('bob', fields(e.ref)['origin_key'])
     assert e.api.lookup(e.ref, 'bob')['report_id'] == identifier
     assert e.store.registry.get(ORIGINS, origin) is None
@@ -228,7 +228,7 @@ def test_read_and_post_recheck_current_report_and_source_permissions(explanation
     with pytest.raises(PermissionError):
         e.store.response(result['report_id'], 'bob', 1)
     # Creation privileges cannot be borrowed from the package or body.
-    e.permissions.deny('bob', personal_space('bob'), '@contributor')
+    e.permissions.deny('bob', personal_space('bob'), '@write')
     with pytest.raises(PermissionError):
         e.api.register(e.ref, 'bob')
     assert len(e.store.registry.documents(COLLECTION)) == 1
@@ -291,7 +291,7 @@ def test_dependency_acl_and_initial_invalid_package_prevent_registration(explana
     e.workspace.store.ensure(denied, str(source), title='Restricted source')
     e.permissions.place(Fact('workspace', denied))
     e.permissions.deny('alice', denied)
-    assert not e.permissions.holds('alice', '@viewer', denied)
+    assert not e.permissions.holds('alice', '@read', denied)
     ref = e.put('private-source.json', {**e.package, 'sources': [{'address': denied + '/file/page.html'}]})
     with pytest.raises(PermissionError):
         e.api.register(ref, 'alice')

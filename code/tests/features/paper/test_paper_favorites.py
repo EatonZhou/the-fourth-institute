@@ -187,6 +187,8 @@ def test_named_archive_nested_placements(resources):
 
 
 def test_resident_maintains_existing_named_archives_as_actual_caller(resources, monkeypatch):
+    from tests.support.permission_test_support import Fact, enable
+    permissions = enable(monkeypatch)
     resident = "resident_123456789abc"
     for owner in ("alice", "bob"):
         paper_favorites.create_archive(owner, "Research")
@@ -205,8 +207,12 @@ def test_resident_maintains_existing_named_archives_as_actual_caller(resources, 
     with pytest.raises(PermissionError):
         paper_favorites.archives(resident, owner="alice")
     monkeypatch.setattr(permission_system, "enforcement_enabled", lambda: True)
-    monkeypatch.setattr(permission_system, "allows_roles",
-                        lambda actor, requirements: actor == resident and requirements == [("@admin", "alice")])
+    permissions.users("alice", "bob")
+    permissions.place(Fact("resident", resident))
+    permissions.grant(resident, "alice", "@write")
+    with pytest.raises(PermissionError):
+        paper_favorites.archives(resident, owner="alice")
+    permissions.grant(resident, "alice", "@full")
     with pytest.raises(PermissionError):
         paper_favorites.archives(resident, owner="bob")
     with pytest.raises(PermissionError):

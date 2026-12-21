@@ -89,11 +89,11 @@ Resident 通过一条 `attach` 连线连到黑板，连线配置 `access`：`rea
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `CreateBoardEntry` | 是 | 写入一个条目 | 对黑板所属 Lineage 有 @contributor；Resident 调用者须有 `write` 或 `read_write` 连接 |
-| `ListBoardEntries` | 否 | 按序读取条目，可筛选；默认从读者已读位置之后开始 | 对黑板所属 Lineage 有 @viewer；Resident 调用者须有 `read` 或 `read_write` 连接 |
-| `WatchBoard` | 否（流式） | 流式等待新条目 | 对黑板所属 Lineage 有 @viewer；Resident 调用者须有 `read` 或 `read_write` 连线 |
-| `SetBoardReadPosition` | 是 | 把调用者的已读位置推进到某个 `seq`，不后退 | 对黑板所属 Lineage 有 @viewer；Resident 调用者须有 `read` 或 `read_write` 连线 |
-| `DeleteBoardEntry` | 是 | 撤回一个条目：所属 Lineage 内的 Resident 可撤回任何条目，其他调用者只能撤回自己写的 | 对黑板所属 Lineage 有 @contributor；Lineage 内 Resident 须有 `write` 或 `read_write` 连线；处理器对不属于该 Lineage 的调用者核对作者身份 |
+| `CreateBoardEntry` | 是 | 写入一个条目 | 对黑板所属 Lineage 有 @write；Resident 调用者须有 `write` 或 `read_write` 连接 |
+| `ListBoardEntries` | 否 | 按序读取条目，可筛选；默认从读者已读位置之后开始 | 对黑板所属 Lineage 有 @read；Resident 调用者须有 `read` 或 `read_write` 连接 |
+| `WatchBoard` | 否（流式） | 流式等待新条目 | 对黑板所属 Lineage 有 @read；Resident 调用者须有 `read` 或 `read_write` 连线 |
+| `SetBoardReadPosition` | 是 | 把调用者的已读位置推进到某个 `seq`，不后退 | 对黑板所属 Lineage 有 @write；Resident 调用者须有 `read` 或 `read_write` 连线 |
+| `DeleteBoardEntry` | 是 | 撤回一个条目：所属 Lineage 内的 Resident 可撤回任何条目，其他调用者只能撤回自己写的 | 对黑板所属 Lineage 有 @write；Lineage 内 Resident 须有 `write` 或 `read_write` 连线；处理器对不属于该 Lineage 的调用者核对作者身份 |
 
 ## 参数名契约
 

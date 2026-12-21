@@ -408,7 +408,7 @@ def test_binding_discovery_enforces_run_script_without_starting_it(runner, permi
 
     permissions.users("alice", "bob", category="intern")
     permissions.place(Fact("project", "Ops"), Fact("lineage", LINEAGE, {"project": "Ops"}))
-    permissions.grant("alice", LINEAGE, "@admin")
+    permissions.grant("alice", LINEAGE, "@full")
     kernel = build_kernel()
     kernel.store.install()
 
@@ -425,9 +425,10 @@ def test_binding_discovery_enforces_run_script_without_starting_it(runner, permi
         assert denied.error["code"] == "instruction.forbidden"
         assert not denied.result
     permissions.place(Fact("device", DEVICE))
-    permissions.grant("bob", DEVICE, "@contributor")
+    permissions.grant("bob", DEVICE, "@full")
     assert resolve("bob", "colab_session").result == bindings.run_arguments("colab_session", {})
-    permissions.deny("alice", LINEAGE, "@admin")
+    permissions.deny("alice", LINEAGE, "@full")
+    permissions.deny("alice", DEVICE, "@full")
     assert resolve("alice", "colab_session").error["code"] == "instruction.forbidden"
     assert resolve("alice", "unknown").error["code"] == "instruction.not_found"
     monkeypatch.setattr(bindings, "read_site_config", lambda: {})
@@ -444,8 +445,8 @@ def test_device_grant_is_bound_to_the_invocation_and_its_receipt(runner, permiss
 
     permissions.users("bob", "alice", category="intern")
     permissions.place(Fact("project", "Ops"), Fact("lineage", LINEAGE, {"project": "Ops"}), Fact("device", DEVICE))
-    permissions.grant("bob", DEVICE, "@contributor")
-    permissions.deny("bob", LINEAGE, "@viewer")
+    permissions.grant("bob", DEVICE, "@full")
+    permissions.deny("bob", LINEAGE, "@read")
     args = bindings.run_arguments("colab_session", {"resource_id": DEVICE, "running": False})
     catalog = instruction_catalog()
     context = InstructionContext(caller="bob", entry="web")
@@ -467,7 +468,7 @@ def test_device_grant_is_bound_to_the_invocation_and_its_receipt(runner, permiss
     with pytest.raises(InstructionError):
         authorize("GetScriptRun", read)
     row["caller_id"] = "bob"
-    permissions.deny("bob", DEVICE, "@contributor")
+    permissions.deny("bob", DEVICE, "@full")
     for name, arguments in (("RunScript", args), ("GetScriptRun", read)):
         with pytest.raises((PermissionError, InstructionError)):
             authorize(name, arguments)

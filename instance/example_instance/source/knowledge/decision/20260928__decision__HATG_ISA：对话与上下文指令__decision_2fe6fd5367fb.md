@@ -58,32 +58,32 @@ links:
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `DeliverMessage` | 是 | 向 Resident 投递新请求或下一轮告知。 | 对 `resident_id` 有 @message |
-| `PrepareResidentInput` | 是 | 按固定 ID 准备一条可随后随任务授权的独立请求，无投递或唤醒。 | 对 `resident_id` 有 @message，并复核普通 `DeliverMessage` 及原领域投递限制 |
-| `ForwardMessagesToResident` | 是 | 把选中的消息整理成一条新消息发给 Resident | 对 `target_resident_id` 有 @message |
-| `ForwardMessagesToChatroom` | 是 | 把选中的消息整理成一条新消息发到聊天室 | 对 `target_chatroom_id` 有 @contributor |
-| `GetConversation` | 否 | 读取对话快照 | 对 `resident_id` 有 @viewer |
-| `GetDeletedResidentHistory` | 否 | 有界读取已删除 Resident 的保留历史及精确工具证据 | 对精确 `resident_id` 有 @admin；仍核验个人空间边界 |
-| `ListMessages` | 否 | 从 GetConversation 的游标读取更早的消息。 | 对 `resident_id` 有 @viewer |
-| `ResolveMessageContextReferences` | 否 | 受理前读取已鉴权材料快照，保留来源身份与范围 | 对 `target_resident_id` 有 @viewer |
-| `GetMessage` | 否 | 读取一条消息 | 对 `resident_id` 有 @viewer |
-| `ListRecentRounds` | 否 | 读取最近几轮往来：请求、由谁答复、结果和回复开头；也列出主动发给这位发送者的消息 | 对 `resident_id` 有 @viewer |
-| `GetMessageArtifact` | 否 | 读取消息引用的产物 | 对 `resident_id` 有 @viewer |
-| `WatchConversationEvents` | 否（流式） | 从游标之后订阅对话事件 | 对 `resident_id` 有 @viewer |
-| `GetConversationEvents` | 否 | 读取指定游标之后的一页对话事件 | 对 `resident_id` 有 @viewer |
-| `GetSentPrompt` | 否 | 读取某条消息实际发送给模型的内容 | 对 `resident_id` 有 @admin |
-| `GetSubagentRun` | 否 | 按分页读取一个子 agent 的任务、工具步骤、消息与时间 | 对 `resident_id` 有 @viewer |
-| `ClearContext` | 是 | 提交上下文重置并归档当前对话；后续输入待清理完成后从新的模型上下文开始，Resident 身份保持不变。此操作不保证删除 Provider 端保留的会话历史。 | 对 `resident_id` 有 @admin |
-| `AbsorbContext` | 是 | 让一个 Resident 吸收另一个 Resident 的上下文 | 对 `source_resident_id` 有 @viewer；对 `target_resident_id` 有 @contributor |
-| `ListResidentRequests` | 否 | 列出 Resident 等待回答的提问和批准请求 | 对 `resident_ids` 有 @viewer |
-| `GetResidentRequest` | 否 | 读取一个请求及其回答状态 | 对 `resident_id` 有 @viewer |
-| `AnswerResidentRequest` | 是 | 回答问题或作出审批决定，送回等待中的轮次。 | 对 `resident_id` 有 @message |
-| `DeliverUserMessage` | 是 | Resident 向用户投递消息，写入发送方对话及收件人 Mailbox。 | 对 `user_id` 有 @message |
-| `ListMessageAttempts` | 否 | 读取按业务对象权限过滤的尝试记录。 | 对 `resident_id` 有 @viewer |
-| `ListResidentInputHistory` | 否 | 读取调用者本人在该 Resident 会话发过的输入，包括其可读的继承输入。 | 对 `resident_id` 有 @viewer |
-| `SearchResidentMessages` | 否 | 在指定 Resident 的对话中按内容搜索。 | 对 `resident_ids` 有 @viewer |
-| `CreateContextReset` | 是 | 安排当前轮结束后、下一条输入提交前清空上下文，保留排队消息及原账号。 | 对 `resident_id` 有 @admin |
-| `CancelResidentRequest` | 是 | 关闭等待中的请求或消息问题组。 | 对 `resident_id` 有 @message |
+| `DeliverMessage` | 是 | 向 Resident 投递新请求或下一轮告知。 | 对 `resident_id` 有 @communicate |
+| `PrepareResidentInput` | 是 | 按固定 ID 准备一条可随后随任务授权的独立请求，无投递或唤醒。 | 对 `resident_id` 有 @communicate，并复核普通 `DeliverMessage` 及原领域投递限制 |
+| `ForwardMessagesToResident` | 是 | 把选中的消息整理成一条新消息发给 Resident | 对 `target_resident_id` 有 @communicate |
+| `ForwardMessagesToChatroom` | 是 | 把选中的消息整理成一条新消息发到聊天室 | 对 `target_chatroom_id` 有 @communicate |
+| `GetConversation` | 否 | 读取对话快照 | 对 `resident_id` 有 @read |
+| `GetDeletedResidentHistory` | 否 | 有界读取已删除 Resident 的保留历史及精确工具证据 | 对精确 `resident_id` 有 @manage；仍核验个人空间边界 |
+| `ListMessages` | 否 | 从 GetConversation 的游标读取更早的消息。 | 对 `resident_id` 有 @read |
+| `ResolveMessageContextReferences` | 否 | 受理前读取已鉴权材料快照，保留来源身份与范围 | 对 `target_resident_id` 有 @read |
+| `GetMessage` | 否 | 读取一条消息 | 对 `resident_id` 有 @read |
+| `ListRecentRounds` | 否 | 读取最近几轮往来：请求、由谁答复、结果和回复开头；也列出主动发给这位发送者的消息 | 对 `resident_id` 有 @read |
+| `GetMessageArtifact` | 否 | 读取消息引用的产物 | 对 `resident_id` 有 @read |
+| `WatchConversationEvents` | 否（流式） | 从游标之后订阅对话事件 | 对 `resident_id` 有 @read |
+| `GetConversationEvents` | 否 | 读取指定游标之后的一页对话事件 | 对 `resident_id` 有 @read |
+| `GetSentPrompt` | 否 | 读取某条消息实际发送给模型的内容 | 对 `resident_id` 有 @manage |
+| `GetSubagentRun` | 否 | 按分页读取一个子 agent 的任务、工具步骤、消息与时间 | 对 `resident_id` 有 @read |
+| `ClearContext` | 是 | 提交上下文重置并归档当前对话；后续输入待清理完成后从新的模型上下文开始，Resident 身份保持不变。此操作不保证删除 Provider 端保留的会话历史。 | 对 `resident_id` 有 @write |
+| `AbsorbContext` | 是 | 让一个 Resident 吸收另一个 Resident 的上下文 | 对 `source_resident_id` 有 @read；对 `target_resident_id` 有 @write |
+| `ListResidentRequests` | 否 | 列出 Resident 等待回答的提问和批准请求 | 对 `resident_ids` 有 @read |
+| `GetResidentRequest` | 否 | 读取一个请求及其回答状态 | 对 `resident_id` 有 @read |
+| `AnswerResidentRequest` | 是 | 回答问题或作出审批决定，送回等待中的轮次。 | 对 `resident_id` 有 @communicate |
+| `DeliverUserMessage` | 是 | Resident 向用户投递消息，写入发送方对话及收件人 Mailbox。 | 对 `user_id` 有 @communicate |
+| `ListMessageAttempts` | 否 | 读取按业务对象权限过滤的尝试记录。 | 对 `resident_id` 有 @read |
+| `ListResidentInputHistory` | 否 | 读取调用者本人在该 Resident 会话发过的输入，包括其可读的继承输入。 | 对 `resident_id` 有 @read |
+| `SearchResidentMessages` | 否 | 在指定 Resident 的对话中按内容搜索。 | 对 `resident_ids` 有 @read |
+| `CreateContextReset` | 是 | 安排当前轮结束后、下一条输入提交前清空上下文，保留排队消息及原账号。 | 对 `resident_id` 有 @write |
+| `CancelResidentRequest` | 是 | 关闭等待中的请求或消息问题组。 | 对 `resident_id` 有 @communicate |
 | `GetConversationIndexPage` | 否 | 按当前调用者读取一页会话摘要或指定 Resident 的最新摘要。 | 免检；核验页面主体与领域权限 |
 
 ## 投递消息

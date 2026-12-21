@@ -58,31 +58,31 @@ Notice Board 的 11 个操作（`ListNoticeMentionUsers`、`ListPosts`、`GetPos
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 | 调用入口 |
 | --- | --- | --- | --- | --- |
-| `ListPosts` | 否 | 列出帖子摘要与调用者的未读状态 | 对“共享”有 @viewer | `builtin:notice_board` |
-| `GetPost` | 否 | 读取一篇帖子及其全部回复 | 对 `post_id` 有 @viewer | `builtin:notice_board` |
+| `ListPosts` | 否 | 列出帖子摘要与调用者的未读状态 | 对“公共内容”有 @read | `builtin:notice_board` |
+| `GetPost` | 否 | 读取一篇帖子及其全部回复 | 对 `post_id` 有 @read | `builtin:notice_board` |
 | `CreatePost` | 是 | 发布一篇帖子 | 免检 | `builtin:notice_board` |
-| `UpdatePost` | 是 | 修改帖子的标题、分类或正文 | 对 `post_id` 有 @admin | `builtin:notice_board` |
-| `DeletePost` | 是 | 删除帖子及其回复 | 对 `post_id` 有 @admin | `builtin:notice_board` |
-| `CreateReply` | 是 | 回复一篇帖子 | 对 `post_id` 有 @viewer | `builtin:notice_board` |
+| `UpdatePost` | 是 | 修改帖子的标题、分类或正文 | 对 `post_id` 有 @write | `builtin:notice_board` |
+| `DeletePost` | 是 | 删除帖子及其回复 | 对 `post_id` 有 @write | `builtin:notice_board` |
+| `CreateReply` | 是 | 回复一篇帖子 | 对 `post_id` 有 @communicate | `builtin:notice_board` |
 | `DeleteReply` | 是 | 删除一条回复 | 免检 | `builtin:notice_board` |
-| `UpdatePostMarks` | 是 | 设置或取消帖子的置顶、精华标记 | 对“共享”有 @admin | `builtin:notice_board` |
-| `UpdatePostReadVersion` | 是 | 把帖子标为读到指定版本。 | 对 `post_id` 有 @viewer | `builtin:notice_board` |
-| `ListChatrooms` | 否 | 列出一位 User 所在的聊天室 | 对 `user_id` 有 @admin | ISA |
-| `GetChatroom` | 否 | 读取一个聊天室的名称、成员和可执行的操作 | 对 `chatroom_id` 有 @viewer | ISA |
+| `UpdatePostMarks` | 是 | 设置或取消帖子的置顶、精华标记 | 对“系统设置”有 @manage | `builtin:notice_board` |
+| `UpdatePostReadVersion` | 是 | 把帖子标为读到指定版本。 | 对 `post_id` 有 @write | `builtin:notice_board` |
+| `ListChatrooms` | 否 | 列出一位 User 所在的聊天室 | 对 `user_id` 有 @manage | ISA |
+| `GetChatroom` | 否 | 读取一个聊天室的名称、成员和可执行的操作 | 对 `chatroom_id` 有 @read | ISA |
 | `CreateChatroom` | 是 | 创建聊天室 | 免检 | ISA |
-| `UpdateChatroom` | 是 | 修改聊天室名称或加入新的用户成员。 | 对 `chatroom_id` 有 @contributor | ISA |
+| `UpdateChatroom` | 是 | 修改聊天室名称或加入新的用户成员。 | 对 `chatroom_id` 有 @write | ISA |
 | `LeaveChatroom` | 是 | 退出聊天室 | 免检 | ISA |
-| `DeleteChatroom` | 是 | 删除聊天室 | 对 `chatroom_id` 有 @admin | ISA |
-| `ListChatroomMessages` | 否 | 按顺序读取聊天室消息 | 对 `chatroom_id` 有 @viewer | ISA |
+| `DeleteChatroom` | 是 | 删除聊天室 | 对 `chatroom_id` 有 @write | ISA |
+| `ListChatroomMessages` | 否 | 按顺序读取聊天室消息 | 对 `chatroom_id` 有 @read | ISA |
 | `UpdateChatroomMessage` | 是 | 编辑自己发送的用户消息，保留位置和旧版本 | 免检 | ISA |
 | `RetractChatroomMessage` | 是 | 撤回自己的用户消息，隐藏正文和附件 | 免检 | ISA |
-| `UpdateChatroomReaction` | 是 | 添加或移除自己对消息的表情回应 | 对 `chatroom_id` 有 @contributor | ISA |
-| `CreateChatroomMessage` | 是 | 在聊天室中发言，并把消息投递给被 @ 的 Resident | 对 `chatroom_id` 有 @contributor | ISA |
-| `UpdateChatroomReadPosition` | 是 | 把聊天室标为已读到最新消息 | 对 `chatroom_id` 有 @viewer | ISA |
-| `SetPostUnread` | 是 | 把调用者的帖子阅读状态退回到最新回复之前。 | 对 `post_id` 有 @viewer | `builtin:notice_board` |
-| `SetChatroomMuted` | 是 | 设置调用者自己的聊天室免打扰；直接 @ 自己的消息仍提醒。 | 对 `chatroom_id` 有 @contributor | ISA |
-| `ListChatroomInputHistory` | 否 | 读取调用者在聊天室发过的消息，撤回的消息返回撤回前的内容。 | 对 `chatroom_id` 有 @viewer | ISA |
-| `SearchChatroomMessages` | 否 | 搜索聊天室历史中的正文和附件名称。 | 对 `chatroom_id` 有 @viewer | ISA |
+| `UpdateChatroomReaction` | 是 | 添加或移除自己对消息的表情回应 | 对 `chatroom_id` 有 @communicate | ISA |
+| `CreateChatroomMessage` | 是 | 在聊天室中发言，并把消息投递给被 @ 的 Resident | 对 `chatroom_id` 有 @communicate | ISA |
+| `UpdateChatroomReadPosition` | 是 | 把聊天室标为已读到最新消息 | 对 `chatroom_id` 有 @write | ISA |
+| `SetPostUnread` | 是 | 把调用者的帖子阅读状态退回到最新回复之前。 | 对 `post_id` 有 @write | `builtin:notice_board` |
+| `SetChatroomMuted` | 是 | 设置调用者自己的聊天室免打扰；直接 @ 自己的消息仍提醒。 | 对 `chatroom_id` 有 @manage | ISA |
+| `ListChatroomInputHistory` | 否 | 读取调用者在聊天室发过的消息，撤回的消息返回撤回前的内容。 | 对 `chatroom_id` 有 @read | ISA |
+| `SearchChatroomMessages` | 否 | 搜索聊天室历史中的正文和附件名称。 | 对 `chatroom_id` 有 @read | ISA |
 | `ListNoticeMentionUsers` | 否 | 列出公告板可提及的已登记人名，包含未启用登录的人员。 | 免检 | `builtin:notice_board` |
 
 ## Notice Board

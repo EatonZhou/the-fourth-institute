@@ -20,7 +20,7 @@ def test_deleted_target_has_no_projection_to_recover_after_permission_loss(owner
     instruction = "ApplyLineageChanges"
     key = "delete-with-pending-projection"
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))
-    owners.permissions.grant(ACTOR, resident, "@admin")
+    owners.permissions.grant(ACTOR, resident, "@manage")
     initial = run(instruction, arguments, actor=ACTOR, key=key)
     assert initial.status == "committed", initial
     store = routing.kernel_for("lineage", required=True).store

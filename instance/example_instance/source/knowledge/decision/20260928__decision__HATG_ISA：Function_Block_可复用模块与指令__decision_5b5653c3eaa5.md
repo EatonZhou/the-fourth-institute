@@ -180,11 +180,11 @@ Family 块还包含如下 `family` 字段。它是 Family 领域事实的读取�
 
 | 指令 | 改变状态 | 说明 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `Functionalize` | 是 | 将当前 Lineage 的选区封装为一个 Function Block | 对 `lineage_id` 有 @contributor |
-| `Unfunctionalize` | 是 | 解除普通 Function Block，保留内部元素 | 对 `lineage_id` 有 @contributor |
-| `UpdateFunctionBlock` | 是 | 修改块的名称、位置或直接元素归属 | 对 `lineage_id` 有 @contributor |
-| `DeleteFunctionBlock` | 是 | 删除普通块及其递归包含的元素 | 对 `lineage_id` 有 @contributor |
-| `MoveDuties` | 是 | 调整一个持有者全部职责的先后顺序 | 对 `lineage_id` 有 @contributor |
+| `Functionalize` | 是 | 将当前 Lineage 的选区封装为一个 Function Block | 对 `lineage_id` 有 @write |
+| `Unfunctionalize` | 是 | 解除普通 Function Block，保留内部元素 | 对 `lineage_id` 有 @write |
+| `UpdateFunctionBlock` | 是 | 修改块的名称、位置或直接元素归属 | 对 `lineage_id` 有 @write |
+| `DeleteFunctionBlock` | 是 | 删除普通块及其递归包含的元素 | 对 `lineage_id` 有 @write |
+| `MoveDuties` | 是 | 调整一个持有者全部职责的先后顺序 | 对 `lineage_id` 有 @write |
 
 ## 参数名契约
 

@@ -72,14 +72,15 @@ def test_record_removal_checks_current_contributor_on_actual_paper(permissions):
     target = "paper_0123456789ab"
     permissions.users("alice", category="intern")
     permissions.place(Fact("project", "Lab"), Fact("paper", target, {"project": "Lab"}))
+    permissions.grant("alice", target, "@read")
     paper_state_store.append("notes", {"note_id": "note-example", "paper_id": target})
     assert page_access.readable_papers("alice", [{"id": target}]) == [{"id": target}]
     with pytest.raises(PermissionError):
         notes.delete_note({"note_id": "note-example"}, "alice")
     assert paper_state_store.get("notes", "note-example")["paper_id"] == target
-    permissions.grant("alice", target, "@contributor")
+    permissions.grant("alice", target, "@write")
     page_access.require_update("alice", target)
-    permissions.deny("alice", target, "@viewer")
+    permissions.deny("alice", target, "@read")
     assert page_access.readable_papers("alice", [{"id": target}]) == []
 
 

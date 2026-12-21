@@ -125,11 +125,11 @@ def authorized_family(configured_family, monkeypatch):
     body, block = configured_family
     facade = block["family"]["facade"]
     p.place(Fact("resident", facade))
-    p.deny(EXTERNAL, facade, "@contributor")
-    p.grant(facade, facade, "@contributor")
+    p.deny(EXTERNAL, facade, "@write")
+    p.grant(facade, facade, "@write")
     p.place(Fact('resident', block['family']['steward']))
-    p.grant(facade, block['family']['steward'], '@message')
-    p.deny(EXTERNAL, block['family']['steward'], '@message')
+    p.grant(facade, block['family']['steward'], '@communicate')
+    p.deny(EXTERNAL, block['family']['steward'], '@communicate')
     from management_portal.society_service.resident import protocol as resident_protocol
     monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
     monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)

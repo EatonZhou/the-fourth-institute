@@ -48,12 +48,12 @@ Lineage 中有一类工作只需要按明确规则执行，不需要模型判断
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `RunScript` | 是 | 在主机上启动一次脚本运行，立即返回运行 ID。固定运维 Lineage 的标准 Colab 入口按配置设备的 `@contributor` 检查 | 默认对 `lineage_id` 有 @admin |
-| `GetScriptRun` | 否 | 读取一次脚本运行的状态、输出字段和产物清单。读取自己经标准入口启动的 Colab 运行也可按设备的 `@contributor` 检查 | 默认对 `lineage_id` 有 @viewer |
-| `ListScriptRuns` | 否 | 按 Lineage、Effect、状态或脚本文件列出脚本运行 | 对 `lineage_id` 有 @viewer |
-| `ReadScriptRunOutput` | 否 | 按字节偏移读取脚本日志。 | 对 `lineage_id` 有 @viewer |
-| `CancelScriptRun` | 是 | 停止一次正在进行的脚本运行 | 对 `lineage_id` 有 @admin |
-| `ReadScriptRunArtifact` | 否 | 按字节偏移读取脚本运行的已登记产物。 | 对 `lineage_id` 有 @viewer |
+| `RunScript` | 是 | 在主机上启动一次脚本运行，立即返回运行 ID。固定运维 Lineage 的标准 Colab 入口按配置设备的 `@contributor` 检查 | 默认对 `lineage_id` 有 @use |
+| `GetScriptRun` | 否 | 读取一次脚本运行的状态、输出字段和产物清单。读取自己经标准入口启动的 Colab 运行也可按设备的 `@contributor` 检查 | 默认对 `lineage_id` 有 @read |
+| `ListScriptRuns` | 否 | 按 Lineage、Effect、状态或脚本文件列出脚本运行 | 对 `lineage_id` 有 @read |
+| `ReadScriptRunOutput` | 否 | 按字节偏移读取脚本日志。 | 对 `lineage_id` 有 @read |
+| `CancelScriptRun` | 是 | 停止一次正在进行的脚本运行 | 对 `lineage_id` 有 @use |
+| `ReadScriptRunArtifact` | 否 | 按字节偏移读取脚本运行的已登记产物。 | 对 `lineage_id` 有 @read |
 
 ## `RunScript`
 

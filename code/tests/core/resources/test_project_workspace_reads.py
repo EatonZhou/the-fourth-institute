@@ -92,13 +92,16 @@ def test_missing_workspace_keeps_ama_filter_and_checks_revocation(isolated_porta
         permissions = enable(monkeypatch)
         permissions.users('alice', 'bob', category='intern')
         permissions.place(*(Fact('workspace', r['resource_id']) for r in (public, personal)))
-        with permissions.store.transaction() as connection:
-            permissions.store.delete(connection,
-                                     where='p_node=%s AND a_node=%s AND r_node=%s AND effect=%s',
-                                     parameters=('@principals', '@viewer', '@shared', 'permit'))
-        grant = permissions.grant('bob', public['resource_id'], '@viewer')
-        permissions.grant('bob', personal['resource_id'], '@viewer')
-        permissions.grant('alice', personal['resource_id'], '@viewer')
+        from copy import deepcopy
+        from tests.support.permission_test_support import ACTIVE_COPY
+        rules = deepcopy(permissions.implementation.schemes.get(ACTIVE_COPY)['rules'])
+        rules['entries'] = [row for row in rules['entries'] if row.get('id') != 'everyone_reads']
+        permissions.implementation.manage('UpdatePermissionScheme', {'scheme_id': ACTIVE_COPY, 'rules': rules},
+                                          actor='portal', collect_facts=lambda: [])
+        permissions.place(*(Fact('workspace', r['resource_id']) for r in (public, personal)))
+        grant = permissions.grant('bob', public['resource_id'], '@read')
+        permissions.grant('bob', personal['resource_id'], '@read')
+        permissions.grant('alice', personal['resource_id'], '@read')
         assert service.project_changes(['Example'], actor='bob') == {}
         assert service.project_changes(['Example'], actor='alice') == {}
         owner = get_workspace_store()

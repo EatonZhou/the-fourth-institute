@@ -27,7 +27,7 @@ def test_actual_default_scheme_compiles_for_selected_registry(monkeypatch, types
     copied, evidence = project_scheme(document, allowed)
     monkeypatch.setattr(vocabulary, 'OBJECT_TYPES', allowed)
     compiled = compile_scheme(installed(copied), instructions=declared_decisions())
-    assert compiled.user_categories['portal_admin'] == '@portal_admins'
+    assert compiled.user_categories['portal_admin'] == '@operators'
     assert all(entry in document['entries'] for entry in copied['entries'])
     assert next(e for e in copied['entries'] if e['id'] == 'administrators') == next(e for e in document['entries'] if e['id'] == 'administrators')
     for tree, removed in evidence['removed_nodes'].items():

@@ -165,6 +165,8 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
     await page.waitForSelector('#saved .resourceFavoriteRow', {state: 'attached'});
     // A browser can report a lost connection as a DOMException rather than
     // a TypeError. Keep the list until the next response confirms a change.
+    // Finish the mount-triggered read before simulating the next request failing.
+    await page.evaluate(() => PortalResourceFavorites.refresh());
     const reads = requests.length;
     assert.equal(await page.evaluate(async () => {
       const fetch = window.fetch;

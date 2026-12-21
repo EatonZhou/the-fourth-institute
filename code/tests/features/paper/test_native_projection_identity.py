@@ -381,6 +381,8 @@ def test_promote_published_projection_preserves_identity_and_is_not_personal(ent
     permissions.users("bob", category="intern")
     permissions.place(Fact("project", "Demo", creator="alice"), Fact("lineage", MAIN, {"project": "Demo"}),
                       Fact("workbench", app_id, {"lineage": MAIN}, creator="alice"))
+    permissions.grant("alice", "Demo", "@full")
+    permissions.grant("bob", "Demo", "@read")
     app = store.create(app_id, {"title": "Portal 开发投影", "html": "<p>published</p>",
         "bindings": {"main": {"lineage_id": MAIN, "residents": {"facade": RESIDENT}}}}, "alice")
     store.publish(app_id, "alice", app["revision"])

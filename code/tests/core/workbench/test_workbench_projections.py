@@ -174,7 +174,7 @@ def test_project_deny_hides_native_workbench_and_blocks_direct_routes(store, per
     runtime = service.ProjectionService(store)
     monkeypatch.setattr(http, "get_service", lambda: runtime)
     assert [app["workbench_id"] for app in store.list("bob")] == [APP]
-    permissions.deny("bob", "WorkbenchProject", "@admin")
+    permissions.deny("bob", "WorkbenchProject", "@full")
     assert http.get("/api/workbenches", {}, "bob")["workbenches"] == []
     for read in (
         lambda: http.get("/api/workbenches/native", {"name": ["development"]}, "bob"),
@@ -201,6 +201,7 @@ def test_only_who_the_permission_system_lets_change_a_workbench(store, permissio
     place_workbenches(permissions)
     permissions.users("admin")
     permissions.administrator("admin")
+    permissions.grant("admin", "WorkbenchProject", "@full")
     fake_team(monkeypatch, [{"id": RESIDENT}])
     runtime = service.ProjectionService(store)
     assert store.get(APP, "bob")["workbench_id"] == APP  # anyone may open it
@@ -215,7 +216,7 @@ def test_only_who_the_permission_system_lets_change_a_workbench(store, permissio
     assert store.get(APP, "alice")["revision"] == 1
     assert store.update(APP, {"title": "Alice"}, "alice", 1)["title"] == "Alice"
     assert store.publish(APP, "admin", 2)["published_revision"] == 2
-    permissions.grant("bob", APP, "@contributor")
+    permissions.grant("bob", APP, "@write")
     assert store.update(APP, {"title": "bob"}, "bob", 2)["revision"] == 3
 
 
@@ -367,8 +368,8 @@ def test_catalog_rechecks_each_workbench_grant_in_a_mixed_batch(store, permissio
     initial = runtime.catalog("bob")
     assert initial["favorites"] == [private, shared]
     assert {app["workbench_id"] for app in initial["workbenches"]} == {shared, private}
-    permissions.grant("bob", APP, "@contributor")
-    permissions.deny("bob", private, "@admin")
+    permissions.grant("bob", APP, "@write")
+    permissions.deny("bob", private, "@full")
     updated = runtime.catalog("bob")
     assert updated["favorites"] == [shared]
     assert {app["workbench_id"]: app["allows"]["UpdateResource"] for app in updated["workbenches"]} == {
@@ -428,10 +429,11 @@ def test_designer_saves_only_with_its_own_task_credentials(store, resources, pre
     from tests.support.isa_test_support import run
     task = prepared_runtime
     designer = task.recipient
+    task.permissions.grant(designer, APP, "@read")
     mid = "msg_0123456789abcdef0123456789abcdef"
     message = {"resident_id": designer, "message": {"message_id": mid, "role": "user",
                "content_parts": [{"type": "text", "text": "保存工作台草稿"}]}}
-    grant = {"principal_id": designer, "a": "@contributor", "resource_id": APP, "message_id": mid}
+    grant = {"principal_id": designer, "a": "@write", "resource_id": APP, "message_id": mid}
     runtime = service.ProjectionService(store)
     page = {"job_id": "by_owner", "base_revision": 1, "title": "新界面", "html": "<button>刷新</button>"}
     store.job("by_owner", task.owner, {"id": "by_owner", "status": "running", "workbench_id": APP,
@@ -444,14 +446,14 @@ def test_designer_saves_only_with_its_own_task_credentials(store, resources, pre
     assert refused.status == "failed" and refused.error["code"] == "instruction.forbidden"
     receipt = run("CreateTemporaryCredential", grant, actor=task.owner, key="page-grant").raise_for_error()
     assert receipt["state"] == "pending" and receipt["lifetime"] == "task"
-    assert not task.permissions.holds(designer, "@contributor", APP)
+    assert not task.permissions.holds(designer, "@write", APP)
     run("DeliverMessage", message, actor=task.owner, key="deliver-page").raise_for_error()
-    assert task.permissions.holds(designer, "@contributor", APP)
-    assert not task.permissions.holds(designer, "@contributor", LINEAGE)
+    assert task.permissions.holds(designer, "@write", APP)
+    assert not task.permissions.holds(designer, "@write", LINEAGE)
     assert runtime.save_generation_result(APP, page, designer)["revision"] == 2
     assert store.get(APP, task.owner)["published_revision"] is None
     task.repository.set_input_state(designer, mid, "completed")
-    assert not task.permissions.holds(designer, "@contributor", APP)
+    assert not task.permissions.holds(designer, "@write", APP)
     with pytest.raises(PermissionError, match="无权修改"):
         runtime.save_generation_result(APP, page, designer)
     assert store.get(APP, task.owner)["revision"] == 2
@@ -461,6 +463,7 @@ def test_reverse_plan_save_uses_the_designers_current_permission(store, permissi
     """反投影计划也只按当前设计师自身权限保存，任务发起人字段不能授予修改权。"""
     place_workbenches(permissions)
     runtime = service.ProjectionService(store)
+    permissions.grant(RESIDENT, APP, "@read")
     store.job("reverse_permission", "alice", {"id": "reverse_permission", "kind": "reverse", "status": "running",
         "workbench_id": APP, "base_revision": 1, "resident_id": RESIDENT, "lineage_id": LINEAGE})
     payload = {"job_id": "reverse_permission", "plan": {"summary": "复用当前团队", "steps": []}}
@@ -495,7 +498,7 @@ def test_workbench_project_move_requires_destination_access_and_publication(stor
     with pytest.raises(PermissionError):
         runtime.apply_update(APP, command, "alice")
     assert store.get(APP, "alice")["revision"] == 1
-    permissions.grant("alice", "Research", "@admin")
+    permissions.grant("alice", "Research", "@full")
     updated = runtime.apply_update(APP, command, "alice")
     assert updated["project_ids"] == ["Research"]
     assert updated["bindings"] == original["bindings"]
@@ -1218,10 +1221,11 @@ def test_a_resident_reads_any_workbench_and_updates_only_when_permitted(store, p
     :design-point:
     """
     place_workbenches(permissions)
+    permissions.grant(RESIDENT, APP, "@read")
     assert store.get(APP, RESIDENT)["title"] == "试验台"
     with pytest.raises(PermissionError, match="无权修改"):
         store.update(APP, {"title": "updated"}, RESIDENT, 1)
-    permissions.grant(RESIDENT, APP, "@contributor")
+    permissions.grant(RESIDENT, APP, "@write")
     assert store.update(APP, {"title": "updated"}, RESIDENT, 1)["title"] == "updated"
 
 

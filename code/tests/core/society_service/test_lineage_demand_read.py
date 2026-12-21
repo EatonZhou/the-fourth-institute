@@ -126,7 +126,7 @@ def test_lineage_demand_read_missing_and_denied(lineage, permissions):
 
     permissions.users("outsider", category="intern")
     permissions.place(Fact("lineage", lineage))
-    permissions.deny("outsider", lineage, "@viewer")
+    permissions.deny("outsider", lineage, "@read")
     for selector in ({"node_summary": True}, {"wire_ids": []}):
         result = run("GetLineage", {"lineage_id": lineage, **selector}, actor="outsider")
         assert result.status == "failed" and result.result is None

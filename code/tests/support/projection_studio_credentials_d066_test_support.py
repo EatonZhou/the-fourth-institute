@@ -25,10 +25,10 @@ def prepared_runtime(delivery_resident, monkeypatch):
                        Fact("lineage", "lineage_222222222222", {"project": "StudioPrivate"}),
                        Fact("resident", recipient), Fact("workbench", WORKBENCH, scope),
                        Fact("workbench", "workbench_222222222222", scope))
-    permissions.grant(owner, recipient, "@message")
-    permissions.grant(owner, WORKBENCH, "@contributor")
-    assert not permissions.holds(recipient, "@contributor", WORKBENCH)
-    assert not permissions.holds(owner, "@contributor", "workbench_222222222222")
+    permissions.grant(owner, recipient, "@communicate")
+    permissions.grant(owner, WORKBENCH, "@write")
+    assert not permissions.holds(recipient, "@write", WORKBENCH)
+    assert not permissions.holds(owner, "@write", "workbench_222222222222")
     def dispatch(_client, method, params=None, **kwargs):
         assert method == "domain.call"
         operation = contracts.operation_contract(params["domain"], params["name"])

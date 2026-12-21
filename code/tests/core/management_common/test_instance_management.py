@@ -5,7 +5,8 @@
 :profiles: local.fixture
 :risk: no-external-side-effects
 """
-from tests.support.permission_test_support import portal_admin
+from tests.support.permission_test_support import portal_admin, permissions  # noqa: F401
+import pytest
 from tests.support.portal_asgi_test_support import post_browser_instruction
 import json
 import os
@@ -179,6 +180,7 @@ class InstanceManagementTests(unittest.TestCase):
         self.assertEqual(manager.access_urls(instance), ["http://127.0.0.1:28086/"])
 
 
+@pytest.mark.usefixtures("permissions")
 class InstanceAuthorizationTests(unittest.TestCase):
     def setUp(self):
         portal_admin("admin")
@@ -188,7 +190,7 @@ class InstanceAuthorizationTests(unittest.TestCase):
         """实例管理要求管理员会话，受理启停后返回控制任务。"""
         queued = {"operation": {"status": "queued"}}
         with patch.object(instance_control_jobs, "command", return_value=queued) as command:
-            self.assertEqual(post_browser_instruction("ListPortalInstances", {}, username="member")[0], 403)
+            self.assertEqual(post_browser_instruction("ListPortalInstances", {}, username="member")[0], 404)
             self.assertEqual(post_browser_instruction("SubmitPortalInstanceAction", self.payload, username="member")[0], 403)
             command.assert_not_called()
             self.assertEqual(post_browser_instruction("SubmitPortalInstanceAction", self.payload, username="admin"),

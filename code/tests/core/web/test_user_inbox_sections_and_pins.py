@@ -219,9 +219,9 @@ def test_resident_updates_todo_only_with_target_user_permission(todo_isa, permis
     identifier = own["resource_id"]
     assert update(resident, identifier, expected_version=1).error["code"] == "instruction.forbidden"
     assert not todos.get("CASE-A", identifier)["completed"]
-    permissions.grant(resident, "CASE-A", "@admin")
+    permissions.grant(resident, "personal_space:CASE-A", "@write")
     opts = {"idempotency_key": "complete-authorized-todo", "expected_version": 1}
-    assert permissions.holds(resident, "@admin", "CASE-A")
+    assert permissions.holds(resident, "@write", "personal_space:CASE-A")
     assert todos.get(resident, identifier) == own
     first, replay = update(resident, identifier, **opts), update(resident, identifier, **opts)
     assert first.status == replay.status == "committed", first.error
@@ -238,7 +238,7 @@ def test_resident_updates_todo_only_with_target_user_permission(todo_isa, permis
     assert spoof.status == "failed" and not todos.get("CASE-B", foreign["resource_id"])["completed"]
     assert update(resident, identifier).status == "failed"
     assert update("CASE-B", foreign["resource_id"], expected_version=1).status == "committed"
-    permissions.grant("CASE-B", "CASE-A", "@admin")
+    permissions.grant("CASE-B", "personal_space:CASE-A", "@write")
     assert update("CASE-B", identifier, expected_version=2).error["code"] == "instruction.forbidden"
     assert todos.get("CASE-A", identifier) == changed
 

@@ -149,7 +149,7 @@ def test_home_drive_login_uses_live_permission_and_status(monkeypatch, tmp_path,
         document={"dependencies": {"drive_login_config": str(config_path)}}, resolve=Path))
     monkeypatch.setattr(drive, "settings", lambda: {"drive_device_id": "drive"})
     monkeypatch.setattr(ResourceAccessPolicy, "readable_ids", lambda self, ids, actor: set(ids))
-    monkeypatch.setattr(permission_system, "allows_roles", lambda caller, roles: admin and roles == [("@admin", "drive")])
+    monkeypatch.setattr(permission_system, "allows_roles", lambda caller, roles: admin and roles == [("@full", "drive")])
     monkeypatch.setattr(drive, "active_drive_transfers", lambda: None)
 
     def collect(*, force_refresh, device_id, include_transfers):

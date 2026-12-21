@@ -42,7 +42,7 @@ links:
 | --- | --- | --- | --- |
 | `ListInstructions` | 否 | 列出指令目录 | 免检 |
 | `GetInstructionSchema` | 否 | 读取一条指令的完整定义 | 免检 |
-| `GetInstructionExecution` | 否 | 读取一次指令执行的当前状态 | 对 `instruction_id` 所指指令执行回执的 lineage 有 @viewer；无所属对象时免检 |
+| `GetInstructionExecution` | 否 | 读取一次指令执行的当前状态 | 对 `instruction_id` 所指指令执行回执的 lineage 有 @read；无所属对象时免检 |
 
 ## 指令说明
 

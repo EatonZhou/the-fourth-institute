@@ -83,7 +83,9 @@ def contents(scheme_id, **filters):
 
 def test_authorized_scheme_edit_and_version_conflict(off):
     """已授权的调用者可以复制、修改方案，过期版本产生冲突。"""
-    system = call("GetPermissionSystem")
+    # Before instance generation Alice has no grant to edit schemes.
+    assert not call("GetPermissionSystem")["allows"]["CreatePermissionScheme"]
+    system = call("GetPermissionSystem", actor="portal")
     assert system["needs_regenerate"] is True
     assert system["enabled"] is True and "mode" not in system
     assert all(system["allows"].values())
@@ -291,7 +293,11 @@ def test_a_builtin_scheme_is_used_as_it_is_and_a_release_keeps_its_edits(off, mo
     assert list(generated) == ["default"] and generated["default"]["instance"]["entries"] > 0
     assert ResourceService.ensure_permission_instance(service) is None
     added = call("CreatePermissionEntry", p="carol", a="@full", r="@operations")["entry"]
-    [disabled] = call("ListPermissionEntries", scheme_id="default", p="@principals", a="@read", r="@infrastructure")["entries"]
+    filters = dict(scheme_id="default", p="@principals", a="@read", r="@infrastructure")
+    [ordinary] = call("ListPermissionEntries", **filters)["entries"]
+    assert ordinary["allows"] == {"UpdatePermissionEntry": False, "DeletePermissionEntry": False}
+    [disabled] = call("ListPermissionEntries", actor="portal", **filters)["entries"]
+    assert ordinary["entry_id"] == disabled["entry_id"]
     assert disabled["allows"] == {"UpdatePermissionEntry": True, "DeletePermissionEntry": True}
     call("UpdatePermissionEntry", scheme_id="default", entry_id=disabled["entry_id"], expected_version=1, disabled=True)
     [deleted] = call("ListPermissionEntries", scheme_id="default", p="@principals", a="@communicate", r="@personal")["entries"]

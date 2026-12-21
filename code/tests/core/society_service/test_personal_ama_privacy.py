@@ -57,7 +57,7 @@ def test_without_delegation_the_personal_boundary_only_opens_for_the_owner(monke
 def test_with_the_switch_on_the_rule_holds_and_the_scheme_judges_the_rest(monkeypatch):
     """权限系统开启时，规定照样独立生效，规定放行的再由方案判定
 
-    默认方案把个人 AMA 放在所有者的个人空间下：所有者和按所有者判定的 AMA Resident 通过，管理员和其他 User 都不通过；Project 里的 Lineage 管理员照常通过。
+    默认方案把个人 AMA 放在所有者的个人空间下：所有者和按所有者判定的 AMA Resident 通过，管理员和其他 User 都不通过；获得项目写权限的管理员可删除该项目的 Lineage。
     即使方案给了管理员这个 AMA 的权限，规定仍让它看不到。
     """
     from tests.support.permission_test_support import Fact
@@ -67,6 +67,7 @@ def test_with_the_switch_on_the_rule_holds_and_the_scheme_judges_the_rest(monkey
     try:
         permissions.users('owner', 'someone', 'admin')
         permissions.administrator('admin')
+        permissions.grant('admin', 'Team', '@write')
         permissions.place(Fact('lineage', AMA_LINEAGE, {'personal_space': 'personal_space:owner', 'user': 'owner'}),
                           Fact('resident', AMA, {'lineage': AMA_LINEAGE}),
                           Fact('project', 'Team'), Fact('lineage', TEAM, {'project': 'Team'}))
@@ -85,14 +86,14 @@ def test_with_the_switch_on_the_rule_holds_and_the_scheme_judges_the_rest(monkey
             assert lineage_access_policy.actor_can_manage_lineage(lineage, actor, operation='read') is expected, actor
             assert resident_access.resident_visible_to_actor(ama, actor) is expected, actor
         # A row giving the administrator the AMA does not get past the rule.
-        permissions.grant('admin', AMA_LINEAGE, '@admin')
-        permissions.grant('admin', AMA, '@admin')
+        permissions.grant('admin', AMA_LINEAGE, '@full')
+        permissions.grant('admin', AMA, '@full')
         assert permission_system.permitted_ids('admin', 'GetLineage', 'lineage_id', [AMA_LINEAGE]) == {AMA_LINEAGE}
         assert not lineage_access_policy.actor_can_manage_lineage(lineage, 'admin', operation='read')
         assert not resident_access.resident_visible_to_actor(ama, 'admin')
         assert lineage_access_policy.changeable_ids('admin', {AMA_LINEAGE: 'owner'}, 'GetLineage', 'lineage_id') == set()
         # And the scheme still judges the owner: a deny row on the owner refuses the AMA to it too.
-        permissions.deny('owner', AMA_LINEAGE, '@viewer')
+        permissions.deny('owner', AMA_LINEAGE, '@read')
         assert not lineage_access_policy.actor_can_manage_lineage(lineage, 'owner', operation='read')
     finally:
         permission_system.forget_implementation()
@@ -113,13 +114,14 @@ def test_an_ama_resident_is_judged_as_its_owner_under_any_scheme(monkeypatch):
         permissions.place(Fact('project', 'Team'), Fact('project', 'Other'),
                           Fact('lineage', AMA_LINEAGE, {'project': 'Team'}), Fact('resident', AMA, {'lineage': AMA_LINEAGE}),
                           Fact('lineage', TEAM, {'project': 'Other'}), Fact('resident', SIBLING, {'lineage': AMA_LINEAGE}))
-        assert not permissions.holds(AMA, '@admin', TEAM)
-        permissions.grant('owner', TEAM, '@admin')
-        assert permissions.holds('owner', '@admin', TEAM) and permissions.holds(AMA, '@admin', TEAM)
+        assert not permissions.holds(AMA, '@full', TEAM)
+        permissions.grant('owner', TEAM, '@full')
+        assert permissions.holds('owner', '@full', TEAM) and permissions.holds(AMA, '@full', TEAM)
         # Another Resident in the same place is not the owner's.
-        assert not permissions.holds(SIBLING, '@admin', TEAM)
-        permissions.deny('owner', TEAM, '@viewer')
-        assert not permissions.holds(AMA, '@viewer', TEAM)
+        assert not permissions.holds(SIBLING, '@full', TEAM)
+        assert permissions.holds(AMA, '@read', TEAM)
+        permissions.deny('owner', TEAM, '@read')
+        assert not permissions.holds(AMA, '@read', TEAM)
         effective = permission_system.manage('GetEffectivePermissions', {'principal_id': AMA}, actor='portal')
         assert effective['represents'] == 'owner' and 'owner' in effective['path']
     finally:
@@ -137,7 +139,7 @@ def test_an_administrators_ama_passes_the_administrator_guarantee_but_never_on_i
     accounts = {'chief': {'configured': True, 'status': 'active', 'category': 'portal_admin'},
                 'deputy': {'configured': True, 'status': 'active', 'category': 'portal_admin'},
                 'member': {'configured': True, 'status': 'active', 'category': 'member'}}
-    monkeypatch.setattr(administrators, '_account', lambda username: accounts.get(username, {}))
+    monkeypatch.setattr(administrators, '_account', lambda username, *, read_only=False: accounts.get(username, {}))
     assert administrators.is_administrator(AMA) and not administrators.is_administrator(WORKER)
     assert administrators.passes(AMA, 'SetPermissionSystemEnabled', {'enabled': True})
     assert administrators.passes(AMA, 'ActivatePermissionScheme', {'scheme_id': 'default'})
@@ -165,22 +167,22 @@ def test_temporary_credentials_count_an_ama_and_its_owner_as_one_party(monkeypat
         permissions.place(Fact('project', 'Team'), Fact('lineage', TEAM, {'project': 'Team'}),
                           Fact('lineage', AMA_LINEAGE, {'personal_space': 'personal_space:owner', 'user': 'owner'}),
                           Fact('resident', AMA, {'lineage': AMA_LINEAGE}))
-        permissions.grant('owner', TEAM, '@admin')
-        permissions.grant('lender', 'Team', '@admin')
+        permissions.grant('owner', TEAM, '@full')
+        permissions.grant('lender', 'Team', '@full')
         scheme, engine, _instance = permissions.implementation.current()
         for issuer, recipient in (('owner', AMA), (AMA, 'owner')):
             with pytest.raises(ValueError, match='同一身份'):
-                temporary.issue(engine, scheme, issuer=issuer, recipient=recipient, a='@admin', resource=TEAM)
-        lent = temporary.issue(engine, scheme, issuer=AMA, recipient='someone', a='@admin', resource=TEAM)
+                temporary.issue(engine, scheme, issuer=issuer, recipient=recipient, a='@full', resource=TEAM)
+        lent = temporary.issue(engine, scheme, issuer=AMA, recipient='someone', a='@full', resource=TEAM)
         assert lent['issued_by'] == AMA
         assert temporary.renew(engine.store, lent['credential_id'], actor='owner', seconds=600)['credential_id'] == lent['credential_id']
-        to_owner = temporary.issue(engine, scheme, issuer='lender', recipient='owner', a='@admin', resource='Team')
-        assert permissions.holds(AMA, '@admin', 'Team')
+        to_owner = temporary.issue(engine, scheme, issuer='lender', recipient='owner', a='@full', resource='Team')
+        assert permissions.holds(AMA, '@full', 'Team')
         assert to_owner['credential_id'] in {item['credential_id'] for item in temporary.listing(engine.store, AMA)}
         with pytest.raises(PermissionError):
             temporary.revoke(engine.store, to_owner['credential_id'], actor='someone')
         temporary.revoke(engine.store, to_owner['credential_id'], actor=AMA)
-        assert not permissions.holds(AMA, '@admin', 'Team')
+        assert not permissions.holds(AMA, '@full', 'Team')
     finally:
         permission_system.forget_implementation()
 
@@ -202,6 +204,7 @@ def test_listing_requests_names_the_residents(monkeypatch):
     try:
         permissions.users('owner', 'admin')
         permissions.administrator('admin')
+        permissions.grant('admin', 'Team', '@write')
         permissions.place(Fact('lineage', AMA_LINEAGE, {'personal_space': 'personal_space:owner', 'user': 'owner'}),
                           Fact('resident', AMA, {'lineage': AMA_LINEAGE}),
                           Fact('project', 'Team'), Fact('lineage', TEAM, {'project': 'Team'}),

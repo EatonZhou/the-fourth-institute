@@ -156,7 +156,7 @@ def execute(runtime, flow, *, captured, invocation_value=None, interrupted=""):
             assert runtime.repository.message(runtime.recipient, args["message"]["message_id"]) is None
         if request.instruction == "CreateTemporaryCredential" and result.status == "committed":
             if runtime.repository.message(runtime.recipient, args["message_id"]) is None:
-                assert not runtime.permissions.holds(runtime.recipient, "@contributor", WORKBENCH)
+                assert not runtime.permissions.holds(runtime.recipient, "@write", WORKBENCH)
             assert "expires_in_seconds" not in args
         if request.instruction == interrupted:
             raise OSError("lost instruction response")
@@ -176,9 +176,9 @@ def test_stock_flow_real_prepare_grant_deliver_and_task_end(prepared_runtime, fl
     grant = calls[1][2].result
     assert grant["issued_by"] == runtime.owner and grant["lifetime"] == "task"
     assert grant["expires_at"] is None and grant["state"] == "pending"
-    assert calls[1][1]["resource_id"] == WORKBENCH and calls[1][1]["a"] == "@contributor"
-    assert runtime.permissions.holds(runtime.recipient, "@contributor", WORKBENCH)
-    assert not runtime.permissions.holds(runtime.recipient, "@contributor", "workbench_222222222222")
+    assert calls[1][1]["resource_id"] == WORKBENCH and calls[1][1]["a"] == "@write"
+    assert runtime.permissions.holds(runtime.recipient, "@write", WORKBENCH)
+    assert not runtime.permissions.holds(runtime.recipient, "@write", "workbench_222222222222")
     assert set(outcome.outputs) == {"message_id", "resident_id"}
     mid = outcome.outputs["message_id"]
     accepted = runtime.repository.message(runtime.recipient, mid)
@@ -186,7 +186,7 @@ def test_stock_flow_real_prepare_grant_deliver_and_task_end(prepared_runtime, fl
     text = accepted["content_parts"][0]["text"]
     assert text == studio.FLOWS[flow][1] + "\n\n" + job()["request_prompt"]
     runtime.repository.set_input_state(runtime.recipient, mid, "completed")
-    assert not runtime.permissions.holds(runtime.recipient, "@contributor", WORKBENCH)
+    assert not runtime.permissions.holds(runtime.recipient, "@write", WORKBENCH)
 
 
 def test_interrupted_grant_resumes_same_task_and_rejects_foreign_issuer(prepared_runtime):
@@ -220,7 +220,7 @@ def test_denied_grant_never_releases_input(prepared_runtime):
     assert [n for n, _, _ in calls] == ["PrepareResidentInput", "CreateTemporaryCredential"]
     assert calls[-1][2].status != "committed"
     assert runtime.repository.input_states(runtime.recipient) == []
-    assert not runtime.permissions.holds(runtime.recipient, "@contributor", "workbench_222222222222")
+    assert not runtime.permissions.holds(runtime.recipient, "@write", "workbench_222222222222")
 
 
 def test_lost_delivery_receipt_does_not_duplicate_or_regrant_after_end(prepared_runtime):
@@ -230,7 +230,7 @@ def test_lost_delivery_receipt_does_not_duplicate_or_regrant_after_end(prepared_
     with pytest.raises(OSError):
         execute(runtime, "optimize", captured=calls, interrupted="DeliverMessage")
     delivery = calls[-1][2].raise_for_error()
-    assert runtime.permissions.holds(runtime.recipient, "@contributor", WORKBENCH)
+    assert runtime.permissions.holds(runtime.recipient, "@write", WORKBENCH)
     replay = []
     outcome = execute(runtime, "optimize", captured=replay)
     assert outcome.status == "succeeded"
@@ -239,7 +239,7 @@ def test_lost_delivery_receipt_does_not_duplicate_or_regrant_after_end(prepared_
     runtime.repository.set_input_state(runtime.recipient, delivery["message_id"], "completed")
     again = execute(runtime, "optimize", captured=[])
     assert again.outputs == outcome.outputs
-    assert not runtime.permissions.holds(runtime.recipient, "@contributor", WORKBENCH)
+    assert not runtime.permissions.holds(runtime.recipient, "@write", WORKBENCH)
     assert run("CreateTemporaryCredential", calls[1][1], actor=runtime.owner, key="cannot-renew-task").status != "committed"
     assert [row["message_id"] for row in runtime.repository.input_states(runtime.recipient)] == [delivery["message_id"]]
 
@@ -253,13 +253,13 @@ def test_cancel_prepared_input_leaves_no_runnable_task(prepared_runtime):
     mid = calls[0][1]["message"]["message_id"]
     # CancelInput has its own target permission; message permission alone
     # does not grant control over another Resident's tasks.
-    runtime.permissions.grant(runtime.owner, runtime.recipient, "@contributor")
+    runtime.permissions.grant(runtime.owner, runtime.recipient, "@write")
     cancelled = run("CancelInput", {"resident_id": runtime.recipient, "message_id": mid}, actor=runtime.owner,
                     key="cancel-studio").raise_for_error()
     assert cancelled
     assert execute(runtime, "reverse", captured=[]).status == "failed"
     assert runtime.repository.message(runtime.recipient, mid) is None
-    assert not runtime.permissions.holds(runtime.recipient, "@contributor", WORKBENCH)
+    assert not runtime.permissions.holds(runtime.recipient, "@write", WORKBENCH)
 
 
 def test_studio_installs_owned_scripts_in_real_graph_and_preserves_custom(future_creation_store, monkeypatch):
@@ -341,8 +341,8 @@ def test_resident_issuer_uses_own_authority_and_cannot_take_payload_actor(prepar
     from tests.support.resident_creation_test_support import _new_session_payload
     runtime = prepared_runtime
     issuer = resident_domain.register_resident(_new_session_payload("Studio issuer"), "sample_admin")["resident_id"]
-    runtime.permissions.grant(issuer, runtime.recipient, "@message")
-    runtime.permissions.grant(issuer, WORKBENCH, "@contributor")
+    runtime.permissions.grant(issuer, runtime.recipient, "@communicate")
+    runtime.permissions.grant(issuer, WORKBENCH, "@write")
     runtime.owner = issuer
     saved = {**job(runtime.recipient), "created_by": issuer}
     invoke = invocation(saved)
@@ -365,7 +365,8 @@ def test_generation_uses_saved_store_and_actual_trigger_event(prepared_runtime, 
     from tests.support.isa_test_support import ok
     runtime = prepared_runtime
     runtime.permissions.place(Fact("lineage", runtime.lineage_id, {"project": "StudioPrivate"}))
-    runtime.permissions.grant(runtime.owner, runtime.lineage_id, "@contributor")
+    runtime.permissions.grant(runtime.owner, runtime.lineage_id, "@write")
+    runtime.permissions.grant(runtime.owner, runtime.lineage_id, "@use")
     calls = []
     def local_call(caller, name, arguments=None, **options):
         calls.append((caller, name, copy.deepcopy(arguments), options))
@@ -389,7 +390,7 @@ def test_generation_uses_saved_store_and_actual_trigger_event(prepared_runtime, 
     accepted = runtime.repository.message(runtime.recipient, candidate["message_id"])
     assert accepted["author_id"] == runtime.owner
     assert accepted["content_parts"][0]["text"] == studio.FLOWS[flow][1] + "\n\n" + candidate["request_prompt"]
-    assert runtime.permissions.holds(runtime.recipient, "@contributor", WORKBENCH)
+    assert runtime.permissions.holds(runtime.recipient, "@write", WORKBENCH)
     saved_store.job(candidate["id"], runtime.owner, candidate)
     # Read-only recovery must retain the original event/input and need no Store
     # or new loan. It must not call TriggerEvent again.
@@ -421,7 +422,8 @@ def test_service_entry_passes_its_persisted_store_through_actual_event(prepared_
     from tests.support.isa_test_support import ok
     runtime = prepared_runtime
     runtime.permissions.place(Fact("lineage", runtime.lineage_id, {"project": "StudioPrivate"}))
-    runtime.permissions.grant(runtime.owner, runtime.lineage_id, "@contributor")
+    runtime.permissions.grant(runtime.owner, runtime.lineage_id, "@write")
+    runtime.permissions.grant(runtime.owner, runtime.lineage_id, "@use")
     dispatched = []
     def local_call(caller, name, arguments=None, **options):
         if name == "TriggerEvent":

@@ -78,6 +78,19 @@ def test_real_workflow_trigger_retains_metadata_and_replay(owners, monkeypatch):
     assert default_view(resident_protocol._target(slot['resident_id'], ACTOR), repository) == 'attempts'
 
 
+def _history_papers(owners, permissions):
+    from management_portal.permission_system.facts import Fact
+    from management_portal.resources.resource_index_records import resource_record
+
+    papers = ('paper_0123456789ab', 'paper_1123456789ab')
+    owners.index_store.publish_snapshot('paper', [
+        resource_record(resource_id=paper, resource_type='paper', adapter='paper', title='Same label')
+        for paper in papers
+    ], {})
+    permissions.place(*(Fact('paper', paper) for paper in papers))
+    return papers
+
+
 def test_attempt_list_subject_acl_and_detail_reauthorize(owners, monkeypatch):
     from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
     from management_portal.society_service.resident import business_history as history
@@ -85,10 +98,12 @@ def test_attempt_list_subject_acl_and_detail_reauthorize(owners, monkeypatch):
     _, create = prepare(owners, monkeypatch)
     slot = create('Attempt history fixture')
     repository = resident_conversation_stream.get_repository()
+    readable, hidden = _history_papers(owners, owners.permissions)
+    owners.permissions.deny(ACTOR, hidden)
     contexts = []
-    for index, who in enumerate([ACTOR, ACTOR, 'other-caller']):
-        context = {'application': 'paper.ccf', 'subject_ref': 'request:' + who + ':catalogue',
-                   'group_ref': 'ccf-group-' + who, 'attempt_ref': 'ccf-attempt-' + str(index)}
+    for index, subject in enumerate([readable, readable, hidden]):
+        context = {'application': 'paper.ccf', 'subject_ref': subject,
+                   'group_ref': 'ccf-group-' + subject, 'attempt_ref': 'ccf-attempt-' + str(index)}
         contexts.append(context)
         message = {'message_id': 'msg_' + str(index + 3) * 32, 'role': 'user', 'author_id': ACTOR,
             'content_parts': [{'type': 'text', 'text': 'Private catalogue input'}],
@@ -116,9 +131,7 @@ def test_attempt_list_subject_acl_and_detail_reauthorize(owners, monkeypatch):
         'input_message_id': 'msg_' + '3' * 32})
     assert len(detail['conversation']['messages']) == 1
     assert 'queue' not in detail['conversation']
-    def revoked(*args, **kwargs):
-        raise PermissionError('revoked')
-    monkeypatch.setattr(paper_business_history, '_resolve', revoked)
+    owners.permissions.deny(ACTOR, readable)
     assert history.page(slot['resident_id'], ACTOR)['attempts'] == []
     with pytest.raises(PermissionError):
         history.page(slot['resident_id'], ACTOR, input_message_id='msg_' + '3' * 32)
@@ -196,7 +209,8 @@ def test_same_figure_identity_changed_bytes_is_a_different_material_group(tmp_pa
     assert contexts[0]['group_ref']!=contexts[1]['group_ref']
 
 
-def test_business_history_reference_checks_subject_owner_independently_of_label():
+def test_business_history_reference_checks_subject_owner_independently_of_label(owners, monkeypatch):
+    from tests.support.permission_test_support import enable
     from management_portal.features.paper import business_history as paper_business_history
     reference = {'type': 'business.history', 'business_context': {
         'application': 'paper.deep-read', 'subject_ref': 'request:alice:hash',
@@ -205,6 +219,14 @@ def test_business_history_reference_checks_subject_owner_independently_of_label(
         return paper_business_history.resolve(actor=actor, target_resident_id='research', reference=ref)
     assert 'label' in resolve('alice', reference)
     assert resolve('alice', dict(reference, version='label')) == resolve('alice', reference)
-    assert resolve('bob', reference)['visible'] is False
+    # A catalogue request identifies its source without granting or restricting resource access.
+    assert resolve('bob', reference) == resolve('alice', reference)
+    permissions = enable(monkeypatch)
+    permissions.users('alice', 'bob')
+    paper, _ = _history_papers(owners, permissions)
+    reference['business_context']['subject_ref'] = paper
+    permissions.deny('bob', paper)
+    assert resolve('alice', reference)['label'] == 'Same label'
+    assert resolve('bob', dict(reference, version='label'))['visible'] is False
     with pytest.raises(ValueError):
         resolve('alice', {'type': 'business.history'})

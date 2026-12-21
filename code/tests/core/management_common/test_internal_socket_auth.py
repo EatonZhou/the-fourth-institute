@@ -94,7 +94,7 @@ def test_instruction_clients_sign_for_each_owner_socket(tmp_path, monkeypatch, o
     monkeypatch.setattr(socket_rpc, "owner_socket", lambda selected: path)
     context = InstructionContext(caller="alice", entry="web")
     params = {"context": context.to_payload(), "recovery_release": {"key": "run", "instruction_ids": []}}
-    auth = socket_rpc._signed(owner, params, context)["auth"]
+    auth = socket_rpc._signed(socket_rpc.owner_socket(owner), params, context)["auth"]
     assert receiver.authenticate(socket_rpc.METHOD, params, auth) == "alice"
 
 

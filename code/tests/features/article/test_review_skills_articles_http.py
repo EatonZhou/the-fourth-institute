@@ -62,7 +62,7 @@ def test_article_write_routes_need_contributor_not_only_viewer(monkeypatch):
         path = f"/api/articles/article_0123456789ab/{action}"
         status, _body = route.handler(SimpleNamespace(headers={}), urlparse(path), "ignored", route.template_params(path))
         assert status == 403, action
-    roles.assert_called_with("alice", [("@contributor", "article_0123456789ab")])
+    roles.assert_called_with("alice", [("@write", "article_0123456789ab")])
     save.assert_not_called()
     compile_.assert_not_called()
     stop.assert_not_called()

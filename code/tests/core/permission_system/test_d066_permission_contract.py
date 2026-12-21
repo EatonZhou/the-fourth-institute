@@ -31,8 +31,9 @@ def prepared_loan(permissions, monkeypatch):
 
     issuer, recipient = "resident_121212121212", "resident_343434343434"
     permissions.place(Fact("resident", issuer), Fact("resident", recipient))
-    permissions.grant(issuer, "@shared", "@admin")
-    assert not permissions.holds(recipient, "@admin", "@shared")
+    # Public resources already grant @full to both parties. Use an ungranted scope.
+    permissions.grant(issuer, "@operations", "@full")
+    assert not permissions.holds(recipient, "@full", "@operations")
     state = {"prepared": True}
     calls = []
 
@@ -45,7 +46,7 @@ def prepared_loan(permissions, monkeypatch):
 
     monkeypatch.setattr(policy_facts, "is_resident_input_open_for_issuer", eligible)
     args = {"principal_id": recipient, "message_id": "msg-prepared-grant",
-            "a": "@admin", "resource_id": "@shared"}
+            "a": "@full", "resource_id": "@operations"}
 
     def create(**changes):
         return permissions.implementation.manage("CreateTemporaryCredential", {**args, **changes},
@@ -63,11 +64,11 @@ def _approved_state(store, connection):
 def test_approved_credentials_exact_scope_atomic_activation_and_retry(prepared_loan):
     from management_portal import permission_system
     p, issuer, recipient, args, state, calls, create = prepared_loan
-    first, second = create(), create(a="@contributor")
+    first, second = create(), create(a="@write")
     store = p.store
     request = dict(issuer=issuer, resident_id=recipient, message_id=args["message_id"],
-                   credentials=[{"a": "@admin", "resource_id": "@shared"},
-                                {"a": "@contributor", "resource_id": "@shared"}])
+                   credentials=[{"a": "@full", "resource_id": "@operations"},
+                                {"a": "@write", "resource_id": "@operations"}])
     with store.read() as con:
         before = _approved_state(store, con)
     with pytest.raises(RuntimeError, match="acceptance failed"), store.transaction() as con:
@@ -75,16 +76,16 @@ def test_approved_credentials_exact_scope_atomic_activation_and_retry(prepared_l
         raise RuntimeError("acceptance failed")
     with store.read() as con:
         assert _approved_state(store, con) == before
-    assert not p.holds(recipient, "@admin", "@shared")
+    assert not p.holds(recipient, "@full", "@operations")
     with store.transaction() as con:
         assert permission_system.activate_approved_task_credentials(con, **request) == 2
-    assert p.holds(recipient, "@admin", "@shared")
+    assert p.holds(recipient, "@full", "@operations")
     with store.transaction() as con:
         before_retry = _approved_state(store, con)
         assert permission_system.activate_approved_task_credentials(con, **request) == 0
         assert _approved_state(store, con) == before_retry
     assert create()["credential_id"] == first["credential_id"]
-    assert create(a="@contributor")["deadline_at"] == second["deadline_at"]
+    assert create(a="@write")["deadline_at"] == second["deadline_at"]
 
 
 @pytest.mark.parametrize("damage", ["extra", "missing", "issuer", "recipient", "message", "expired",
@@ -94,15 +95,15 @@ def test_approved_credentials_reject_mismatched_or_dead_set_without_writes(prepa
     from management_portal.permission_system import temporary
     p, issuer, recipient, args, state, calls, create = prepared_loan
     first = create()
-    create(a="@contributor")
+    create(a="@write")
     store = p.store
     request = dict(issuer=issuer, resident_id=recipient, message_id=args["message_id"],
-                   credentials=[{"a": "@admin", "resource_id": "@shared"},
-                                {"a": "@contributor", "resource_id": "@shared"}])
+                   credentials=[{"a": "@full", "resource_id": "@operations"},
+                                {"a": "@write", "resource_id": "@operations"}])
     if damage == "extra":
         request["credentials"].pop()
     elif damage == "missing":
-        request["credentials"].append({"a": "@viewer", "resource_id": "@shared"})
+        request["credentials"].append({"a": "@read", "resource_id": "@operations"})
     elif damage in {"issuer", "recipient", "message"}:
         request[{"issuer": "issuer", "recipient": "resident_id", "message": "message_id"}[damage]] = "wrong-" + damage
     with store.transaction() as con:
@@ -140,15 +141,15 @@ def test_approved_credentials_rechecks_issuer_in_same_transaction(prepared_loan,
     from management_portal.permission_system.engine.store import new_entry_id
     p, issuer, recipient, args, state, calls, create = prepared_loan
     create()
-    assert p.holds(issuer, "@admin", "@shared")  # Warm the regular engine cache before the uncommitted change.
+    assert p.holds(issuer, "@full", "@operations")  # Warm the regular engine cache before the uncommitted change.
     store = p.store
     request = dict(issuer=issuer, resident_id=recipient, message_id=args["message_id"],
-                   credentials=[{"a": "@admin", "resource_id": "@shared"}])
+                   credentials=[{"a": "@full", "resource_id": "@operations"}])
     with store.transaction() as con:
         if loss == "delete":
             store.delete(con, where="p_node=%s AND expires_at IS NULL", parameters=(issuer,))
         elif loss == "deny":
-            store.add(con, [Entry(new_entry_id(), "deny", issuer, "@admin", "@shared")])
+            store.add(con, [Entry(new_entry_id(), "deny", issuer, "@full", "@operations")])
         elif loss == "expired":
             store.execute(con, "UPDATE {s}.scheme_entries SET expires_at=clock_timestamp()-interval '1 second' "
                           "WHERE p_node=%s", (issuer,))
@@ -161,7 +162,7 @@ def test_approved_credentials_rechecks_issuer_in_same_transaction(prepared_loan,
         with pytest.raises(temporary.LoanRefused, match="签发者"):
             permission_system.activate_approved_task_credentials(con, **request)
         assert _approved_state(store, con) == before
-    assert not p.holds(recipient, "@admin", "@shared")
+    assert not p.holds(recipient, "@full", "@operations")
 
 
 @pytest.mark.parametrize("ending", ["revoke", "terminal"])
@@ -172,7 +173,7 @@ def test_approved_credentials_never_restore_revoked_active_grant(prepared_loan, 
     receipt = create()
     store = p.store
     request = dict(issuer=issuer, resident_id=recipient, message_id=args["message_id"],
-                   credentials=[{"a": "@admin", "resource_id": "@shared"}])
+                   credentials=[{"a": "@full", "resource_id": "@operations"}])
     with store.transaction() as con:
         permission_system.activate_approved_task_credentials(con, **request)
     if ending == "revoke":
@@ -196,11 +197,11 @@ def test_approved_credentials_current_resource_path_and_concurrent_retry(prepare
     store, scheme = p.store, p.scheme
     resource = "article_121212121212"
     with store.transaction() as con:
-        store.place(con, "R", resource, scheme.trees["R"].element_path("@shared"))
+        store.place(con, "R", resource, scheme.trees["R"].element_path("@operations"))
     create(resource_id=resource)
     request = dict(issuer=issuer, resident_id=recipient, message_id=args["message_id"],
-                   credentials=[{"a": "@admin", "resource_id": resource}])
-    assert p.holds(issuer, "@admin", resource)
+                   credentials=[{"a": "@full", "resource_id": resource}])
+    assert p.holds(issuer, "@full", resource)
     with pytest.raises(RuntimeError, match="rollback path"), store.transaction() as con:
         store.place(con, "R", resource, scheme.trees["R"].element_path(scheme.trees["R"].root))
         before = _approved_state(store, con)
@@ -215,12 +216,12 @@ def test_approved_credentials_current_resource_path_and_concurrent_retry(prepare
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(lambda _: accept(), range(2))) == [0, 1]
-    assert p.holds(recipient, "@admin", resource)
+    assert p.holds(recipient, "@full", resource)
 
 
-@pytest.mark.parametrize("scope", [[{"a": "@admin", "resource_id": "@shared"}] * 2,
-                                  [{"a": "@admin", "resource_id": "@shared", "issuer": "spoof"}],
-                                  [{"a": "@admin", "resource_id": " @shared"}], None])
+@pytest.mark.parametrize("scope", [[{"a": "@full", "resource_id": "@operations"}] * 2,
+                                  [{"a": "@full", "resource_id": "@operations", "issuer": "spoof"}],
+                                  [{"a": "@full", "resource_id": " @operations"}], None])
 def test_approved_credentials_invalid_scope_rejected_before_sql(prepared_loan, monkeypatch, scope):
     from management_portal import permission_system
     from management_portal.permission_system import inline
@@ -266,7 +267,7 @@ def test_approved_credentials_deadline_after_owner_read_is_rejected(prepared_loa
         before = _approved_state(store, con)
         with pytest.raises(temporary.LoanRefused, match="过期"):
             permission_system.activate_approved_task_credentials(con, issuer=issuer, resident_id=recipient,
-                message_id=args["message_id"], credentials=[{"a": "@admin", "resource_id": "@shared"}])
+                message_id=args["message_id"], credentials=[{"a": "@full", "resource_id": "@operations"}])
         assert _approved_state(store, con) == before
 
 
@@ -274,18 +275,18 @@ def test_prepared_credential_is_inactive_until_acceptance(prepared_loan):
     from management_portal import permission_system
     p, issuer, recipient, args, state, calls, create = prepared_loan
     receipt = create()
-    assert not p.holds(recipient, "@admin", "@shared")
+    assert not p.holds(recipient, "@full", "@operations")
     assert receipt["state"] == "pending" and receipt["expires_at"] is None
     assert calls[-1]["issuer"] == issuer
     assert create() == receipt
     with pytest.raises(RuntimeError), p.store.transaction() as con:
         assert permission_system.activate_prepared_task_credentials(con, recipient, args["message_id"]) == 1
         raise RuntimeError("admission transaction failed")
-    assert not p.holds(recipient, "@admin", "@shared")
+    assert not p.holds(recipient, "@full", "@operations")
     with p.store.transaction() as con:
         assert permission_system.activate_prepared_task_credentials(con, recipient, args["message_id"]) == 1
     state["prepared"] = False
-    assert p.holds(recipient, "@admin", "@shared")
+    assert p.holds(recipient, "@full", "@operations")
     replay = create()
     assert replay["credential_id"] == receipt["credential_id"]
     assert replay["deadline_at"] == receipt["deadline_at"] and replay["state"] == "active"
@@ -324,13 +325,13 @@ def test_prepared_credential_terminal_receipt_prevents_regrant(prepared_loan, en
         create()
     with p.store.transaction() as con:
         assert permission_system.activate_prepared_task_credentials(con, recipient, args["message_id"]) == 0
-    assert not p.holds(recipient, "@admin", "@shared")
+    assert not p.holds(recipient, "@full", "@operations")
 
 
 def test_prepared_credential_rechecks_grant_and_closes_release_window(prepared_loan):
     from management_portal.permission_system import temporary
     p, issuer, recipient, args, state, calls, create = prepared_loan
-    p.deny(issuer, "@shared", "@admin")
+    p.deny(issuer, "@operations", "@full")
     with pytest.raises(temporary.LoanRefused):
         create()
     with p.store.transaction() as con:
@@ -371,12 +372,12 @@ def test_prepared_credential_concurrent_retry_and_acceptance(prepared_loan, monk
         admission = pool.submit(accept)
         retry = pool.submit(create)
         assert not admission.done()
-        assert not p.holds(recipient, "@admin", "@shared")
+        assert not p.holds(recipient, "@full", "@operations")
         proceed.set()
         initial, repeated = first.result(timeout=10), retry.result(timeout=10)
         assert admission.result(timeout=10) == 1
     assert initial["credential_id"] == repeated["credential_id"]
-    assert p.holds(recipient, "@admin", "@shared")
+    assert p.holds(recipient, "@full", "@operations")
     with p.store.read() as con:
         assert len(p.store.entries(con, where="message_id=%s", parameters=(args["message_id"],))) == 1
 
@@ -388,12 +389,12 @@ def test_prepared_credential_acceptance_never_enables_unrelated_or_tampered_rows
 
     p, issuer, recipient, args, state, calls, create = prepared_loan
     receipt = create()
-    unrelated = Entry(new_entry_id(), "permit", recipient, "@admin", "@shared", disabled=True,
+    unrelated = Entry(new_entry_id(), "permit", recipient, "@full", "@operations", disabled=True,
                       issued_by=issuer, issued_at=time.time(), expires_at=time.time()+3600,
                       message_id=args["message_id"])
     with p.store.transaction() as con:
         p.store.add(con, [unrelated])
-        p.store.execute(con, "UPDATE {s}.scheme_entries SET a_node='@viewer' WHERE entry_id=%s",
+        p.store.execute(con, "UPDATE {s}.scheme_entries SET a_node='@read' WHERE entry_id=%s",
                         (receipt["credential_id"],))
     with pytest.raises(ValueError, match="不匹配"), p.store.transaction() as con:
         permission_system.activate_prepared_task_credentials(con, recipient, args["message_id"])
@@ -412,12 +413,12 @@ def test_prepared_credential_keeps_duration_and_trusted_input_contract(prepared_
     temporary.revoke(p.store, duration["credential_id"], actor=issuer)
     scheme, engine, _ = p.implementation.current()
     with pytest.raises(temporary.LoanRefused):
-        temporary.issue(engine, scheme, issuer=issuer, recipient=recipient, a="@admin", resource="@shared",
+        temporary.issue(engine, scheme, issuer=issuer, recipient=recipient, a="@full", resource="@operations",
                         message_id="trusted-input", input_open=lambda *args: False)
-    trusted = temporary.issue(engine, scheme, issuer=issuer, recipient=recipient, a="@admin", resource="@shared",
+    trusted = temporary.issue(engine, scheme, issuer=issuer, recipient=recipient, a="@full", resource="@operations",
                               message_id="trusted-input", input_open=lambda *args: True)
     assert trusted["state"] == "active" and trusted["expires_at"] is None
-    assert p.holds(recipient, "@admin", "@shared")
+    assert p.holds(recipient, "@full", "@operations")
 
 
 @pytest.fixture
@@ -435,8 +436,8 @@ def prepared_admission(delivery_resident, monkeypatch):
     issuer = sender["resident_id"]
     p = enable(monkeypatch)
     p.place(Fact("resident", recipient), Fact("resident", issuer))
-    p.grant(issuer, recipient, "@message")
-    p.grant(issuer, "@shared", "@admin")
+    p.grant(issuer, recipient, "@communicate")
+    p.grant(issuer, "@operations", "@full")
     client = SocietyServiceClient()
     def dispatch(self, method, params=None, **kwargs):
         assert method == "domain.call"
@@ -447,7 +448,7 @@ def prepared_admission(delivery_resident, monkeypatch):
     monkeypatch.setattr(SocietyServiceClient, "_request", dispatch)
     monkeypatch.setattr(society_service, "get_society_service", lambda: client)
     args = {"principal_id": recipient, "message_id": "msg_abcdef123456abcdef123456abcdef12",
-            "a": "@admin", "resource_id": "@shared"}
+            "a": "@full", "resource_id": "@operations"}
     message = {"message_id": args["message_id"], "content_parts": [{"type": "text", "text": "Exact prepared task"}]}
 
     def create(**changes):
@@ -467,17 +468,17 @@ def test_prepared_actual_admission_activation_and_completion(prepared_admission)
     arguments = {"resident_id": recipient, "message": message}
     assert run("PrepareResidentInput", arguments, actor=issuer, key="credential-prepare").raise_for_error()["status"] == "prepared"
     receipt = create()
-    assert receipt["state"] == "pending" and not p.holds(recipient, "@admin", "@shared")
+    assert receipt["state"] == "pending" and not p.holds(recipient, "@full", "@operations")
     with prepared.release(recipient, issuer, message):
         result = resident_protocol.deliver_resident_input(arguments, issuer)
     assert result["message_id"] == args["message_id"]
-    assert p.holds(recipient, "@admin", "@shared")
+    assert p.holds(recipient, "@full", "@operations")
     assert not resident_policy_facts.is_resident_input_open_for_issuer(recipient, args["message_id"], issuer)
     assert create()["credential_id"] == receipt["credential_id"]
     with pytest.raises(temporary.LoanRefused):
-        create(a="@viewer")
+        create(a="@read")
     resident_conversation_stream.get_repository().set_input_state(recipient, args["message_id"], "completed")
-    assert not p.holds(recipient, "@admin", "@shared")
+    assert not p.holds(recipient, "@full", "@operations")
     with pytest.raises(temporary.LoanRefused):
         create()
 
@@ -501,7 +502,7 @@ def test_prepared_actual_admission_cancel_and_failed_commit(prepared_admission, 
         patch.setattr(permission_system, "activate_prepared_task_credentials", fail_after_activation)
         with pytest.raises(RuntimeError, match="acceptance failed"), prepared.release(recipient, issuer, message):
             resident_protocol.deliver_resident_input({"resident_id": recipient, "message": message}, issuer)
-    assert not p.holds(recipient, "@admin", "@shared")
+    assert not p.holds(recipient, "@full", "@operations")
     assert create() == receipt
     assert resident_conversation_stream.get_repository().input_states(recipient) == []
     assert prepared.cancel(recipient, issuer, args["message_id"])["status"] == "cancelled"
@@ -519,7 +520,7 @@ def test_prepared_public_create_receipt_listing_and_forged_issuer(prepared_admis
     prepared.prepare(recipient, issuer, message)
     outsider = "resident_787878787878"
     p.place(Fact("resident", outsider))
-    p.grant(outsider, "@shared", "@admin")
+    p.grant(outsider, "@operations", "@full")
     denied = run("CreateTemporaryCredential", args, actor=outsider, key="wrong-prepared-issuer")
     assert denied.status != "committed"
     assert temporary.listing(p.store, recipient) == []
@@ -527,12 +528,12 @@ def test_prepared_public_create_receipt_listing_and_forged_issuer(prepared_admis
     assert receipt["state"] == "pending" and receipt["expires_at"] is None
     listed = temporary.listing(p.store, recipient)
     assert len(listed) == 1 and listed[0]["state"] == "pending"
-    assert not p.holds(recipient, "@admin", "@shared")
+    assert not p.holds(recipient, "@full", "@operations")
     repeated = run("CreateTemporaryCredential", args, actor=issuer, key="public-stage-owner-retry").raise_for_error()
     assert repeated == receipt
     prepared.cancel(recipient, issuer, args["message_id"])
     refused = run("CreateTemporaryCredential", args, actor=issuer, key="public-stage-after-cancel")
-    assert refused.status != "committed" and not p.holds(recipient, "@admin", "@shared")
+    assert refused.status != "committed" and not p.holds(recipient, "@full", "@operations")
 
 
 def test_readonly_categories_use_one_normalized_owner_snapshot(monkeypatch):
@@ -574,7 +575,7 @@ def cold_fact_owners(permissions, monkeypatch):
     from management_portal.society_service.transport import SocietyServiceClient
 
     permissions.users("reader", "author", category="intern")
-    permissions.grant("reader", "@shared", a="@admin")
+    permissions.grant("reader", "@permissions", a="@manage")
     registry = get_registry_store()
     with registry.writer(project_registry.COLLECTION) as writer:
         writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, {
@@ -808,9 +809,9 @@ def test_builtin_classifies_installed_contract_and_no_retired_aliases():
     owner = repo.Schemes(None)
     assert owner.compiled("default").unmapped() == []
     mapped = document()["instructions"]
-    assert mapped["UpdateDeviceSshCredential"] == {"a": "@admin"}
-    assert mapped["CheckDeviceSsh"] == {"a": "@viewer"}
-    assert mapped["ReplyToFacadeMessage"] == {"a": "@message"}
+    assert mapped["UpdateDeviceSshCredential"] == {"a": "@manage"}
+    assert mapped["CheckDeviceSsh"] == {"a": "@read"}
+    assert mapped["ReplyToFacadeMessage"] == {"a": "@communicate"}
     assert "RunResourceAction" not in mapped
 
 
@@ -892,13 +893,13 @@ def test_pure_merge_preview_matches_write_and_preserves_edits():
     old["scheme_id"] = "custom"
     previous = compile_scheme(repo.installed(old))
     new = copy.deepcopy(old)
-    new["entries"].append({"id": "new", "effect": "permit", "p": "@interns", "a": "@contributor", "r": "@shared"})
+    new["entries"].append({"id": "new", "effect": "permit", "p": "@interns", "a": "@write", "r": "@operations"})
     compiled = compile_scheme(repo.installed(new))
     store = Store().scoped("custom")
     Instance(previous, store).generate([])
     with store.transaction() as con:
-        store.add(con, [Entry("edit", "deny", "@interns", "@viewer", "@shared", disabled=True),
-                        Entry("temporary", "permit", "@interns", "@viewer", "@shared", issued_by="bob", expires_at=time.time()+300)])
+        store.add(con, [Entry("edit", "deny", "@interns", "@read", "@operations", disabled=True),
+                        Entry("temporary", "permit", "@interns", "@read", "@operations", issued_by="bob", expires_at=time.time()+300)])
         generated = store.entries(con, where="expires_at IS NULL")
         removed = next(row for row in generated if row.entry_id != "edit")
         store.delete(con, where="entry_id=%s", parameters=(removed.entry_id,))
@@ -956,12 +957,12 @@ def test_update_lineage_project_move_needs_target_project_admin_and_login_result
     lineage, target ="lineage_bbbbbbbbbbbb", "project_bbbbbbbbbbbb"
     permissions.users("alice", category="intern")
     permissions.place(Fact("project", target), Fact("lineage", lineage))
-    permissions.grant("alice", lineage, a="@contributor")
+    permissions.grant("alice", lineage, a="@write")
     assert api.allows("alice", "UpdateLineage", {"lineage_id": lineage, "changes": {"title": "x"}})
     move = {"lineage_id": lineage, "changes": {"project_id": target}}
-    permissions.grant("alice", target, a="@contributor")
+    permissions.grant("alice", target, a="@write")
     assert not api.allows("alice", "UpdateLineage", move)
-    permissions.grant("alice", target, a="@admin")
+    permissions.grant("alice", target, a="@manage")
     assert api.allows("alice", "UpdateLineage", move)
     permissions.users("bob", category="intern")
     # The login of an account is judged on the AI backend the account belongs to.
@@ -970,18 +971,18 @@ def test_update_lineage_project_move_needs_target_project_admin_and_login_result
     permissions.place(Fact("aibackend", backend))
     monkeypatch.setattr(backends, "account_backends", lambda ids, arguments=None: {"account_a": {"aibackend": backend}})
     assert not api.allows("bob", "GetProviderAccountLogin", {"account_id": "account_a"})
-    permissions.grant("bob", "@shared", a="@admin")
+    permissions.grant("bob", backend, a="@manage")
     assert api.allows("bob", "GetProviderAccountLogin", {"account_id": "account_a"})
 
 
 @pytest.mark.parametrize("name", ["CreateWorkspace", "RegisterWorkspace"])
 def test_workspace_registration_needs_shared_admin_even_without_an_owner(permissions, name):
-    """省略 owner_id 不再免检：目录登记注销时会清理文件，固定槽要求对“共享”有 @admin"""
+    """省略 owner_id 不再免检：目录登记注销时会清理文件，固定槽要求对 @operations 有 @manage"""
     from management_portal import permission_system as api
     permissions.users("alice", category="intern")
     arguments = {"path": "/tmp/tt/ws", "operation_id": "op-one"}
     assert not api.allows("alice", name, arguments)
-    permissions.grant("alice", "@shared", a="@admin")
+    permissions.grant("alice", "@operations", a="@manage")
     assert api.allows("alice", name, arguments)
 
 
@@ -990,7 +991,7 @@ def test_workspace_registration_needs_shared_admin_even_without_an_owner(permiss
     ("UpdateUserCategory", {"user_id": "bob", "category": "intern"}),
 ])
 def test_user_status_and_category_are_decided_on_shared_for_portal_administrators(permissions, name, arguments):
-    """Portal 管理员对“共享”有 @admin，因此默认方案放行改普通成员；其他 User 不放行，也不能改自己"""
+    """Portal 管理员对 @user_directory 有 @manage，因此默认方案放行改普通成员；其他 User 不放行，也不能改自己"""
     from management_portal import permission_system as api
     permissions.users("alice", "bob", "root")
     permissions.administrator("root")
@@ -1027,7 +1028,7 @@ def test_public_preview_authorization_and_execution_are_readonly(permissions, mo
     from management_portal import permission_system as api
     from management_portal.hatg.catalog.permission import DECLARATIONS
     permissions.users("alice", category="intern")
-    permissions.grant("alice", "@shared", a="@admin")
+    permissions.grant("alice", "@permissions", a="@manage")
     before = snapshot(permissions.store)
     database = permissions.store.database
     def forbidden(*args, **kwargs):
@@ -1065,8 +1066,8 @@ def test_lineage_preview_keeps_every_operation_readonly(permissions, monkeypatch
     permissions.users("alice", "bob", category="intern")
     permissions.place(Fact("lineage", lineage), Fact("resident", resident, owners={"lineage": lineage}))
     for user in ("alice", "bob"):
-        permissions.grant(user, lineage, a="@contributor")
-    permissions.grant("alice", resident, a="@admin")
+        permissions.grant(user, lineage, a="@write")
+    permissions.grant("alice", resident, a="@manage")
     payload = {"_permission_operations": [
         {"element": "ApplyLineageChanges:lineage_id", "resource_id": lineage},
         {"element": "ApplyLineageChanges:delete_resident.lineage_id", "resource_id": lineage},

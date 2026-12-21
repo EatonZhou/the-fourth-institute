@@ -162,25 +162,18 @@ def test_every_legal_call_makes_a_permission_request():
     from management_portal.permission_system.scheme.repository import Schemes
 
     scheme = Schemes(None).compiled("default")
-    original_grants = {
-        "GetPortalAccessControl": scheme.slots("CreateUser")[0],
-    }
-    # Everyone registers an account in the directory Portal makes; looking through the host's own
-    # directories is judged on its own elements, with those who administer shared resources.
-    host_directories = {"DiscoverProviderAccountDirectories", "BrowseProviderAccountDirectories"}
     assert (scheme.slots("RegisterProviderAccount")[0].a, scheme.slots("RegisterProviderAccount")[0].resource) == ("@free", "@portal")
+    instance_commands = {"ListPortalInstances", "GetPortalDataDirectories", "SubmitPortalDataAreaMove",
+                         "GetPortalInstanceOperation", "MeasurePortalDataDirectory", "SubmitPortalInstanceAction"}
     for command in administration.DECLARATIONS:
-        assert routing.instruction_schema(command.name)["page_access"] == "session"
+        assert "page_access" not in routing.instruction_schema(command.name)
         slot, = scheme.slots(command.name)
-        if command.name in original_grants:
-            original = original_grants[command.name]
-            assert (slot.a, slot.resource) == (original.a, original.resource)
-        elif command.name in host_directories:
-            assert (slot.a, slot.resource) == ("@admin", "@shared")
+        if command.name in instance_commands:
+            assert (slot.a, slot.resource) == ("@manage", "@instances")
         elif command.name == "GetKnowledgeTagsBinding":
-            assert (slot.a, slot.resource) == ("@viewer", "@shared")
+            assert (slot.a, slot.resource) == ("@read", "@public")
         else:
-            assert (slot.a, slot.resource) == ("@admin", "@operations")
+            assert (slot.a, slot.resource) == ("@manage", "@settings")
         assert slot.classified and not slot.argument
 
 
@@ -272,23 +265,24 @@ def test_admin_page_grants_keep_the_original_delegation(permissions):
     def authorize(name):
         admin_isa.authorize(declaration(name), {}, context)
 
-    permissions.grant(actor, "@shared", "CreateUser")
+    permissions.grant(actor, "@user_directory", "CreateUser")
+    with pytest.raises(InstructionError):
+        authorize("GetPortalAccessControl")
+    permissions.grant(actor, "@settings", "GetPortalAccessControl")
     authorize("GetPortalAccessControl")
-    with pytest.raises(InstructionError, match="浏览主机账号目录"):
+    with pytest.raises(InstructionError):
         authorize("BrowseProviderAccountDirectories")
-    # Registering an account is open to everyone and opens no host directory.
     assert permission_system.allows(actor, "RegisterProviderAccount", {})
-    permissions.grant(actor, "@shared", "BrowseProviderAccountDirectories")
+    permissions.grant(actor, "@settings", "BrowseProviderAccountDirectories")
     authorize("BrowseProviderAccountDirectories")
-    with pytest.raises(InstructionError, match="浏览主机账号目录"):
+    with pytest.raises(InstructionError):
         authorize("DiscoverProviderAccountDirectories")
-    permissions.grant(actor, "@shared", "DiscoverProviderAccountDirectories")
+    permissions.grant(actor, "@settings", "DiscoverProviderAccountDirectories")
     authorize("DiscoverProviderAccountDirectories")
-    # A scheme entry for a newly classified operation cannot turn a
-    # delegated human into the Portal administrator required by the owner.
-    permissions.grant(actor, "@operations", "GetPortalWallScheduling")
-    with pytest.raises(InstructionError, match="administrator"):
+    with pytest.raises(InstructionError):
         authorize("GetPortalWallScheduling")
+    permissions.grant(actor, "@settings", "GetPortalWallScheduling")
+    authorize("GetPortalWallScheduling")
 
 
 def test_each_object_has_one_parameter_name():

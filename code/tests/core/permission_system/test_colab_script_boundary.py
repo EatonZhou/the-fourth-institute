@@ -44,9 +44,9 @@ def domain(monkeypatch, tmp_path):
     owner = PARPermissions(store)
     monkeypatch.setattr(permission_system, 'active', lambda: owner)
     with store.transaction() as con:
-        store.add(con, [Entry('colab-contributor', 'permit', 'alice', '@contributor', DEVICE),
-                        Entry('colab-viewer', 'permit', 'bob', '@viewer', DEVICE),
-                        Entry('other-device', 'permit', 'carol', '@contributor', 'device_aaaaaaaaaaaa')])
+        store.add(con, [Entry('colab-write', 'permit', 'alice', '@write', DEVICE),
+                        Entry('colab-read', 'permit', 'bob', '@read', DEVICE),
+                        Entry('other-device', 'permit', 'carol', '@write', 'device_aaaaaaaaaaaa')])
         store.bump(con)
     # No public action decision is needed after retirement; the real PAR role check is decisive.
     monkeypatch.setattr(permission_system, 'allows', lambda *a, **k: pytest.fail('Retired action authorization used'))
@@ -92,12 +92,12 @@ def test_script_uses_device_role_and_rechecks_deny_and_revocation(domain, runnin
     assert domain.outputs == [{'session': 'portal-colab', 'running': running, 'changed': True}]
     n = len(domain.calls)
     with domain.store.transaction() as con:
-        domain.store.add(con, [Entry('deny-colab', 'deny', 'alice', '@contributor', DEVICE)])
+        domain.store.add(con, [Entry('deny-colab', 'deny', 'alice', '@write', DEVICE)])
         domain.store.bump(con)
     with pytest.raises(PermissionError):
         colab_session.main()
     with domain.store.transaction() as con:
-        domain.store.delete(con, where="entry_id IN ('deny-colab','colab-contributor')")
+        domain.store.delete(con, where="entry_id IN ('deny-colab','colab-write')")
         domain.store.bump(con)
     with pytest.raises(PermissionError):
         colab_session.main()
@@ -106,7 +106,7 @@ def test_script_uses_device_role_and_rechecks_deny_and_revocation(domain, runnin
 
 def test_domain_keeps_binding_hardware_and_cli_failure_closed(domain, monkeypatch):
     with domain.store.transaction() as con:
-        domain.store.add(con, [Entry('other-grant', 'permit', 'alice', '@contributor', 'device_aaaaaaaaaaaa')])
+        domain.store.add(con, [Entry('other-grant', 'permit', 'alice', '@write', 'device_aaaaaaaaaaaa')])
         domain.store.bump(con)
     with pytest.raises(ValueError, match='configured Colab device'):
         cloud.change_colab_session('device_aaaaaaaaaaaa', 'colab.start', {'hardware': 'A100'}, actor='alice')

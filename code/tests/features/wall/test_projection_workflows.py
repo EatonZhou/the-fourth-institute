@@ -369,7 +369,7 @@ def test_workflow_credentials_survive_manual_event_envelope(workflow_runtime, mo
     assert prepare[1] == deliver[1]
     assert prepare[1]["resident_id"] == RESIDENT
     assert prepare[1]["message"]["message_id"] == request["message_id"]
-    assert grant[1] == {"a": "@contributor", "principal_id": RESIDENT, "resource_id": request["workbench_id"],
+    assert grant[1] == {"a": "@write", "principal_id": RESIDENT, "resource_id": request["workbench_id"],
                         "message_id": request["message_id"]}
 
 
@@ -927,6 +927,9 @@ def test_authenticated_access_preserves_creator_and_request_identity(tmp_path, p
     permissions.administrator("test-actor")
     permissions.place(Fact("project", "Demo", creator="owner"), Fact("lineage", "lineage_111111111111", {"project": "Demo"}),
                       Fact("workbench", app["workbench_id"], {"lineage": "lineage_111111111111"}, creator="owner"))
+    permissions.grant("owner", "Demo", "@full")
+    permissions.grant("test-actor", "Demo", "@full")
+    permissions.grant("visitor", "Demo", "@read")
     assert [item["workbench_id"] for item in store.list("test-actor")] == [app["workbench_id"]]
     assert store.list("visitor") == []  # a draft is listed only to those who may change it
     changed = store.update(app["workbench_id"], {"title": "Managed"}, "test-actor", app["revision"])

@@ -36,7 +36,8 @@ def test_item_graph_resolves_late_page_without_losing_actor(tmp_path, monkeypatc
     calls = []
 
     def query(*, actor, offset=0, limit=5000, **kwargs):
-        assert kwargs == {'facets': ['knowledge'], 'include_attributes': True}
+        from management_portal.resources.resource_views import _KNOWLEDGE_TYPES
+        assert kwargs == {'resource_types': sorted(_KNOWLEDGE_TYPES), 'facets' : ['knowledge'], 'include_attributes': True}
         calls.append((actor, offset, limit))
         return {'resources': visible[actor][offset:offset + limit], 'total': len(visible[actor])}
 

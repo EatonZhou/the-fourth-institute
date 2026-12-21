@@ -82,28 +82,28 @@ Lineage 定义的合并提交、显式 `expected_version`、冲突详情和多 L
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `CreateLineage` | 是 | 创建一个新的 Lineage，并分配独立的 Lineage ID。 | 对 `project_id` 有 @contributor |
-| `GetLineage` | 否 | 读取完整的 Lineage 定义 | 对 `lineage_id` 有 @viewer |
-| `UpdateLineage` | 是 | 修改 Lineage 的元数据、头像 | 对 `lineage_id` 有 @contributor；指定 `changes.project_id` 时，对目标项目有 @admin |
-| `UpdateLineageLayout` | 是 | 保存画布坐标 | 对 `lineage_id` 有 @contributor |
-| `DeleteLineage` | 是 | 删除一个 Lineage | 对 `lineage_id` 有 @admin |
-| `ListComponentTypes` | 否 | 读取可用的组件类型与事件类型 | 对“共享”有 @viewer |
-| `GenerateSeedCandidates` | 是 | 从 Seed 的候选来源派出探索者生成候选 | 对 `lineage_id` 有 @contributor |
-| `CreateCandidateFork` | 是 | 建立或替换 Seed 的候选 Fork | 对 `lineage_id` 有 @contributor |
-| `DeleteCandidateFork` | 是 | 删除 Seed 的候选 Fork | 对 `lineage_id` 有 @contributor |
-| `CreateWorkspaceHandoff` | 是 | 创建两个 Resident 之间的交接关系 | 对 `lineage_id` 有 @contributor |
-| `UpdateWorkspaceHandoff` | 是 | 修改交接内容或说明 | 对 `lineage_id` 有 @contributor |
-| `DeleteWorkspaceHandoff` | 是 | 删除交接关系 | 对 `lineage_id` 有 @contributor |
-| `RunWorkspaceHandoff` | 是 | 准备交接材料，并为目标 Resident 建立工作区绑定。 | 对 `lineage_id` 有 @contributor |
-| `GetWorkspaceHandoff` | 否 | 读取交接定义和最近一次准备结果 | 对“共享”有 @viewer |
-| `GetLineageDiagnostics` | 否 | 读取当前定义的诊断，包括 Effect 脚本的字面量参数校验 | 对 `lineage_id` 有 @viewer |
-| `ConfigureFlowControl` | 是 | 在一次定义提交中保存流控节点及受影响的连线和职责 | 对 `lineage_id` 有 @contributor；另校验实际涉及的修改权限 |
-| `ApplyLineageChanges` | 是 | 原子提交一组图和职责修改；成功时版本只推进一次。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。 | 组件、连线、职责和画布操作要求对 `lineage_id` 有 @contributor；删除 Resident 时还要求对该 Resident 有 @admin |
-| `WatchLineage` | 否（流式） | 订阅 Lineage 定义的变化 | 对 `lineage_id` 有 @viewer |
-| `MoveWorkspaceHandoff` | 是 | 将已有交接副本归位到所属 Lineage 的 handoff-workspaces，保留 Workspace ID、内容、绑定和尝试历史；活跃使用者阻止搬迁。 | 对 `lineage_id` 有 `@contributor`；对 `workspace_id` 有 `@contributor` |
-| `ConfirmComponentScript` | 是 | 由指定确认人采纳 Effect 候选脚本，须携带 Lineage expected_version。 | 对 `lineage_id` 有 @contributor |
-| `CancelComponentScriptDraft` | 是 | 由确认人或发起者撤销 Effect 候选脚本草稿，须携带 Lineage expected_version。 | 对 `lineage_id` 有 @contributor |
-| `GetLineageChangesPreview` | 否 | 预览一组图和职责修改；使用与提交相同的逐项权限和版本前提，不写入。 | 组件、连线、职责和画布操作要求对 `lineage_id` 有 @contributor；删除 Resident 时还要求对该 Resident 有 @admin |
+| `CreateLineage` | 是 | 创建一个新的 Lineage，并分配独立的 Lineage ID。 | 对 `project_id` 有 @write |
+| `GetLineage` | 否 | 读取完整的 Lineage 定义 | 对 `lineage_id` 有 @read |
+| `UpdateLineage` | 是 | 修改 Lineage 的元数据、头像 | 对 `lineage_id` 有 @write；指定 `changes.project_id` 时，对目标项目有 @manage |
+| `UpdateLineageLayout` | 是 | 保存画布坐标 | 对 `lineage_id` 有 @write |
+| `DeleteLineage` | 是 | 删除一个 Lineage | 对 `lineage_id` 有 @write |
+| `ListComponentTypes` | 否 | 读取可用的组件类型与事件类型 | 对“公共内容”有 @read |
+| `GenerateSeedCandidates` | 是 | 从 Seed 的候选来源派出探索者生成候选 | 对 `lineage_id` 有 @use |
+| `CreateCandidateFork` | 是 | 建立或替换 Seed 的候选 Fork | 对 `lineage_id` 有 @write |
+| `DeleteCandidateFork` | 是 | 删除 Seed 的候选 Fork | 对 `lineage_id` 有 @write |
+| `CreateWorkspaceHandoff` | 是 | 创建两个 Resident 之间的交接关系 | 对 `lineage_id` 有 @write |
+| `UpdateWorkspaceHandoff` | 是 | 修改交接内容或说明 | 对 `lineage_id` 有 @write |
+| `DeleteWorkspaceHandoff` | 是 | 删除交接关系 | 对 `lineage_id` 有 @write |
+| `RunWorkspaceHandoff` | 是 | 准备交接材料，并为目标 Resident 建立工作区绑定。 | 对 `lineage_id` 有 @use |
+| `GetWorkspaceHandoff` | 否 | 读取交接定义和最近一次准备结果 | 对“公共内容”有 @read |
+| `GetLineageDiagnostics` | 否 | 读取当前定义的诊断，包括 Effect 脚本的字面量参数校验 | 对 `lineage_id` 有 @read |
+| `ConfigureFlowControl` | 是 | 在一次定义提交中保存流控节点及受影响的连线和职责 | 对 `lineage_id` 有 @manage；另校验实际涉及的修改权限 |
+| `ApplyLineageChanges` | 是 | 原子提交一组图和职责修改；成功时版本只推进一次。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。 | 组件、连线、职责和画布操作要求对 `lineage_id` 有 @write；删除 Resident 时还要求对该 Resident 有 @write |
+| `WatchLineage` | 否（流式） | 订阅 Lineage 定义的变化 | 对 `lineage_id` 有 @read |
+| `MoveWorkspaceHandoff` | 是 | 将已有交接副本归位到所属 Lineage 的 handoff-workspaces，保留 Workspace ID、内容、绑定和尝试历史；活跃使用者阻止搬迁。 | 对 `lineage_id` 有 `@write`；对 `workspace_id` 有 `@write` |
+| `ConfirmComponentScript` | 是 | 由指定确认人采纳 Effect 候选脚本，须携带 Lineage expected_version。 | 对 `lineage_id` 有 @write |
+| `CancelComponentScriptDraft` | 是 | 由确认人或发起者撤销 Effect 候选脚本草稿，须携带 Lineage expected_version。 | 对 `lineage_id` 有 @write |
+| `GetLineageChangesPreview` | 否 | 预览一组图和职责修改；使用与提交相同的逐项权限和版本前提，不写入。 | 组件、连线、职责和画布操作要求对 `lineage_id` 有 @write；删除 Resident 时还要求对该 Resident 有 @manage |
 | `GetLineageDirectory` | 否 | 读取调用者可见的 Lineage 目录。可选 team_lineage_ids 只取指定团队的标识、标题、负责人和节点数，每批最多 128 个。空数组返回空列表，省略时保留完整目录。 | 免检；核验页面主体与领域权限 |
 | `GetLineageNodeMessageCounts` | 否 | 读取 Lineage 的节点消息数。 | 免检；核验页面主体与领域权限 |
 | `GetLineageNodeMetadata` | 否 | 读取 Lineage 中指定 Resident 的节点资料。 | 免检；核验页面主体与领域权限 |

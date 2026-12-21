@@ -17,8 +17,8 @@ from tests.support.permission_test_support import enable, user_fact
 def web(monkeypatch):
     permissions = enable(monkeypatch)
     permissions.users('registrar', 'viewer')
-    permissions.grant('registrar', '@shared', 'BrowseProviderAccountDirectories')
-    permissions.grant('viewer', '@shared', '@viewer')
+    permissions.grant('registrar', '@settings', 'BrowseProviderAccountDirectories')
+    permissions.grant('viewer', '@settings', '@read')
     monkeypatch.setattr(http.http_responses, '_serve_json', lambda request, status, body: (status, body))
     monkeypatch.setattr(http.http_responses, '_serve_exception_json', lambda request, exc: (400, {'error': str(exc)}))
     return permissions
@@ -37,7 +37,7 @@ def test_http_discovery_excludes_all_registrations_and_requires_directory_permis
     for actor in ('viewer', ''):
         assert query('action=discover&provider=codex', actor)[0] == 403
     assert len(calls) == 1
-    web.deny('registrar', '@shared', 'BrowseProviderAccountDirectories')
+    web.deny('registrar', '@settings', 'BrowseProviderAccountDirectories')
     assert query('action=discover&provider=codex')[0] == 403
 
 
@@ -45,18 +45,18 @@ def test_custom_scheme_and_deny_apply_to_directory_browsing(web, monkeypatch, tm
     implementation = web.implementation
     document = installed(copy.deepcopy(builtin_documents()['default']))
     document.update(scheme_id='directory_http', title='directory HTTP fixture')
-    document['instructions']['BrowseProviderAccountDirectories'] = {'a': '@viewer', 'r': '@shared'}
+    document['instructions']['BrowseProviderAccountDirectories'] = {'a': '@read', 'r': '@settings'}
     implementation.manage('CreatePermissionScheme', {'scheme_id': 'directory_http', 'rules': document}, actor='portal', collect_facts=lambda: [user_fact('viewer')])
     implementation.schemes.activate('directory_http', actor='portal')
     implementation.regenerate([user_fact('viewer')]); implementation.forget()
-    web.grant('viewer', '@shared', 'BrowseProviderAccountDirectories')
+    web.grant('viewer', '@settings', 'BrowseProviderAccountDirectories')
     for name in ('first', 'second'):
         (tmp_path / name).mkdir()
     arguments = {'action': 'browse', 'path': str(tmp_path), 'limit': 1}
     status, page = query(urlencode(arguments), 'viewer')
     assert status == 200
     assert page['next_cursor']
-    web.deny('viewer', '@shared', 'BrowseProviderAccountDirectories')
+    web.deny('viewer', '@settings', 'BrowseProviderAccountDirectories')
     arguments['cursor'] = page['next_cursor']
     monkeypatch.setattr(discovery, 'browse', lambda *a, **kw: pytest.fail('denied continuation read filesystem'))
     assert query(urlencode(arguments), 'viewer')[0] == 403
@@ -109,7 +109,8 @@ def test_directory_instructions_require_a_session_and_http_route_is_protected():
     catalog = instruction_catalog()
     for name in ('DiscoverProviderAccountDirectories', 'BrowseProviderAccountDirectories'):
         instruction = catalog[name]
-        assert instruction.owner == "web" and instruction.page_access == "session"
+        assert instruction.owner == "web" and instruction.page_access == ""
+        assert builtin_documents()["default"]["instructions"][name] == {"a": "@manage", "r": "@settings"}
         assert not instruction.mutates
     routes = PortalSessionHttp().routes()
     route = next(r for r in routes if r.path == '/api/management/account-directories')

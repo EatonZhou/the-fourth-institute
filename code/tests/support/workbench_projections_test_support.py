@@ -31,11 +31,14 @@ def store():
 def place_workbenches(permissions, *app_ids, creator="alice"):
     """Turn the permission system on for workbenches of a Lineage in the Project ``creator`` made (so ``creator`` manages them).
 
-    Both Users are 实习用户: a 一般用户 would manage every Project anyway.
+    Grant the creator full access and the other users read access explicitly.
     """
     permissions.users("alice", "bob", category="intern")
     permissions.place(Fact("project", "WorkbenchProject", creator=creator), Fact("lineage", LINEAGE, {"project": "WorkbenchProject"}),
                       *(Fact("workbench", app_id, {"lineage": LINEAGE}, creator=creator) for app_id in app_ids or (APP,)))
+    permissions.grant(creator, "WorkbenchProject", "@full")
+    for user in {"alice", "bob"} - {creator}:
+        permissions.grant(user, "WorkbenchProject", "@read")
 
 
 def fake_team(monkeypatch, nodes, *, create=None, reads=None):

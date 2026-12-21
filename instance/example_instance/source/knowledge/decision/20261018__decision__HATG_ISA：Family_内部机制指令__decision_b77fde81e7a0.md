@@ -34,15 +34,15 @@ Family 门面接收对外请求。从仍有效的 Family 名册中，以门面�
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `RelayRequest` | 是 | 以原作者身份把门面原请求交给成员 | 对 `resident_id` 有 @contributor |
-| `KeepFacadeNotice` | 是 | 在门面收下告知，保存为摘要来源 | 对 `resident_id` 有 @contributor |
-| `ReassignRequest` | 是 | 将可改派的原请求交给新成员，保留原承接记录 | 对 `resident_id` 有 @contributor，领域另核验改派身份 |
-| `ReplyToFacadeMessage` | 是 | 按指定外发消息把回复交给其原写作者 | 对 `resident_id` 有 @message |
-| `CheckRelayTarget` | 否 | 判定一个转交对象现在能否承接：可承接或不可用 | 对 `resident_id` 有 @viewer，领域再次核验门面可读 |
-| `GetRelayContext` | 否 | 按需读取转交所需的候选对象、原请求或冻结的上一轮 | 对 `resident_id` 有 @viewer，领域再次核验门面可读 |
-| `ResolveRelayedRequest` | 是 | 将已经完成的复核成果归档到原失败请求，保留原失败回执且不重新执行 | 对 `resident_id` 有 @contributor |
-| `GetFacadeSummaryStatus` | 否 | 读取门面汇总状态、材料与来源版本 | 对 `resident_id` 有 @viewer，领域另核验读取身份 |
-| `GetFacadeSummaryInputs` | 否 | 已保存程序使用的兼容名称，与 GetFacadeSummaryStatus 共用读取入口 | 对 `resident_id` 有 @viewer，领域另核验读取身份 |
+| `RelayRequest` | 是 | 以原作者身份把门面原请求交给成员 | 对 `resident_id` 有 @write |
+| `KeepFacadeNotice` | 是 | 在门面收下告知，保存为摘要来源 | 对 `resident_id` 有 @write |
+| `ReassignRequest` | 是 | 将可改派的原请求交给新成员，保留原承接记录 | 对 `resident_id` 有 @write，领域另核验改派身份 |
+| `ReplyToFacadeMessage` | 是 | 按指定外发消息把回复交给其原写作者 | 对 `resident_id` 有 @communicate |
+| `CheckRelayTarget` | 否 | 判定一个转交对象现在能否承接：可承接或不可用 | 对 `resident_id` 有 @read，领域再次核验门面可读 |
+| `GetRelayContext` | 否 | 按需读取转交所需的候选对象、原请求或冻结的上一轮 | 对 `resident_id` 有 @read，领域再次核验门面可读 |
+| `ResolveRelayedRequest` | 是 | 将已经完成的复核成果归档到原失败请求，保留原失败回执且不重新执行 | 对 `resident_id` 有 @write |
+| `GetFacadeSummaryStatus` | 否 | 读取门面汇总状态、材料与来源版本 | 对 `resident_id` 有 @read，领域另核验读取身份 |
+| `GetFacadeSummaryInputs` | 否 | 已保存程序使用的兼容名称，与 GetFacadeSummaryStatus 共用读取入口 | 对 `resident_id` 有 @read，领域另核验读取身份 |
 
 失败输入的重开使用 `RequeueMessage`，它同样作用于门面的失败输入，见下文“重开门面的失败输入”。读取原请求经转交链后的实际状态与回复使用 `GetInputState`。
 

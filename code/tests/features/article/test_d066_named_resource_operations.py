@@ -394,7 +394,7 @@ def test_knowledge_permission_refusals_and_lock_recheck(knowledge_domain, permis
     @contextmanager
     def revoke_while_waiting(resource_id):
         with original(resource_id):
-            permissions.deny(ACTOR, rid, '@contributor')
+            permissions.deny(ACTOR, rid, '@write')
             yield
     monkeypatch.setattr(locking, 'mutation_projection_scope', revoke_while_waiting)
     with pytest.raises(PermissionError):
@@ -405,6 +405,14 @@ def test_knowledge_permission_refusals_and_lock_recheck(knowledge_domain, permis
 
 @pytest.mark.parametrize('operation', ['credential_save', 'credential_delete'])
 def test_ssh_real_par_viewer_admin_and_revoke(monkeypatch, permissions, operation):
+    # Exercise explicit grants in a private copy without implicit device management.
+    from copy import deepcopy
+    from tests.support.permission_test_support import ACTIVE_COPY
+    rules = deepcopy(permissions.implementation.schemes.get(ACTIVE_COPY)["rules"])
+    rules["entries"] = [row for row in rules["entries"]
+                        if row.get("id") not in {"manage_devices"}]
+    permissions.implementation.manage("UpdatePermissionScheme", {"scheme_id": ACTIVE_COPY, "rules": rules},
+                                      actor="portal", collect_facts=lambda: [])
     from management_portal.resources import device_identity_backend as backend
     permissions.place(Fact('project', 'Other'), Fact('lineage', 'lineage_0123456789ab', {'project': 'Other'}),
                       Fact('resident', ACTOR, {'lineage': 'lineage_0123456789ab'}),
@@ -420,16 +428,16 @@ def test_ssh_real_par_viewer_admin_and_revoke(monkeypatch, permissions, operatio
         'credential_save': lambda: service.update_device_ssh_credential(DEVICE, 'test-only-password', actor=ACTOR),
         'credential_delete': lambda: service.delete_device_ssh_credential(DEVICE, actor=ACTOR),
     }[operation]
-    permissions.grant(ACTOR, DEVICE, '@viewer')
+    permissions.grant(ACTOR, DEVICE, '@read')
     assert service.check_device_ssh(DEVICE, actor=ACTOR) == {'ok': True}
     with pytest.raises(PermissionError):
         invoke()
-    permissions.grant(ACTOR, DEVICE, '@contributor')
+    permissions.grant(ACTOR, DEVICE, '@write')
     with pytest.raises(PermissionError):
         invoke()
-    permissions.grant(ACTOR, DEVICE, '@admin')
+    permissions.grant(ACTOR, DEVICE, '@manage')
     invoke()
-    permissions.deny(ACTOR, DEVICE, '@admin')
+    permissions.deny(ACTOR, DEVICE, '@manage')
     with pytest.raises(PermissionError):
         invoke()
     assert save.call_count == int(operation == 'credential_save')
@@ -454,12 +462,12 @@ def test_article_git_preserves_contributor_role_without_retired_instruction(perm
                       Fact('lineage', 'lineage_0123456789ab', {'project': 'Home'}),
                       Fact('resident', ACTOR, {'lineage': 'lineage_0123456789ab'}),
                       Fact('article', article, {'project': 'Other'}))
-    permissions.grant(ACTOR, article, '@viewer')
+    permissions.grant(ACTOR, article, '@read')
     with pytest.raises(PermissionError):
         require_git_write(article, ACTOR)
-    permissions.grant(ACTOR, article, '@contributor')
+    permissions.grant(ACTOR, article, '@write')
     require_git_write(article, ACTOR)
-    permissions.deny(ACTOR, article, '@contributor')
+    permissions.deny(ACTOR, article, '@write')
     with pytest.raises(PermissionError):
         require_git_write(article, ACTOR)
 
@@ -476,7 +484,7 @@ def test_knowledge_detail_uses_exact_rename_permission(permissions):
     service = Mock()
     service.resolve.return_value = resolved
     service.read_content.return_value = (b'# Example', 'text/markdown', resolved)
-    permissions.grant(ACTOR, rid, '@viewer')
+    permissions.grant(ACTOR, rid, '@read')
     permissions.grant(ACTOR, rid, 'CreateKnowledgeFile')
     assert knowledge_detail(rid, service=service, actor=ACTOR)['can_edit'] is False
     permissions.grant(ACTOR, rid, 'UpdateKnowledgeFileName')

@@ -279,24 +279,26 @@ def test_family_permission_follows_its_current_lineage_and_deletes(lineage, char
     destination = 'lineage_aaaaaaaaaaaa'
     permissions = permission_test_support.enable(monkeypatch)
     steward = made['steward_resident_id']
-    # Only a live Resident gets steward entries: the steward is placed like every Resident.  Lineages are
+    # A regular Family steward has no automatic personal AMA grant. Lineages are
     # registered before the objects in them (decision_b820faf42218 §5.7), so both Lineages are placed first.
     permissions.place(permission_test_support.Fact('lineage', lineage), permission_test_support.Fact('lineage', destination),
                       permission_test_support.Fact('resident', steward, {'lineage': lineage}))
     permission_system.sync_resource(record, resource_type='family')
-    permissions.grant('bob', lineage, '@contributor')
-    assert permissions.holds('bob', '@contributor', rid) and not permissions.holds('bob', '@admin', rid)
-    assert permissions.holds(steward, '@admin', lineage)
+    permissions.grant('bob', lineage, '@write')
+    permissions.grant('bob', destination, '@read')
+    permissions.grant(steward, destination, '@read')
+    assert permissions.holds('bob', '@write', rid) and not permissions.holds('bob', '@manage', rid)
+    assert not permissions.holds(steward, '@manage', lineage)
     rebound = {**record, 'attributes': {**record['attributes'], 'lineage_id': destination},
                'relations': [{'kind': 'lineage', 'target_id': destination}]}
     permission_system.sync_resource(rebound, resource_type='family')
     store = permissions.store
     assert store.paths('R', [rid])[rid][-2] == destination
-    assert permissions.holds('bob', '@viewer', rid) and not permissions.holds('bob', '@contributor', rid)
-    assert permissions.holds(steward, '@admin', destination)
+    assert permissions.holds('bob', '@read', rid) and not permissions.holds('bob', '@write', rid)
+    assert not permissions.holds(steward, '@manage', destination)
     permission_system.unregister_resources([rid])
     assert store.paths('R', [rid]) == {}
-    assert permissions.holds(steward, '@viewer', destination) and not permissions.holds(steward, '@contributor', destination)
+    assert permissions.holds(steward, '@read', destination) and not permissions.holds(steward, '@write', destination)
 
 
 def test_family_current_personal_scope_is_applied_before_descriptor_access(lineage, charters):

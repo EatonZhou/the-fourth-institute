@@ -35,10 +35,10 @@ def reporting(workspace, monkeypatch, tmp_path):
     permissions.place(Fact('project', 'ReportTeam'),
         Fact('lineage', 'lineage_123456789abc', {'project': 'ReportTeam'}),
         Fact('resident', AUTHOR, {'lineage': 'lineage_123456789abc'}), Fact('resident', OTHER))
-    permissions.grant('alice', AUTHOR, '@viewer')
+    permissions.grant('alice', AUTHOR, '@read')
     permissions.place(Fact('workspace', WID))
-    permissions.grant(AUTHOR, WID, '@viewer')
-    permissions.grant('alice', WID, '@viewer')
+    permissions.grant(AUTHOR, WID, '@read')
+    permissions.grant('alice', WID, '@read')
     page = b'<html><body>Authored package fixture</body></html>'
     (tmp_path/'page.html').write_bytes(page)
     package = {'schema': 'portal-explanation/v1', 'quality': 'medium', 'title': 'Authored', 'revision': 1,
@@ -77,7 +77,8 @@ def test_http_and_isa_creation_use_authenticated_creator_and_keep_source_checks(
     fields = {'explanation_target': reporting.ref}
     args = {'resource_type': 'report', 'fields': fields}
     parent = AUTHOR if actor == AUTHOR else personal_space(actor)
-    assert not p.holds(actor, '@contributor', '@shared')
+    p.deny(actor, '@shared', '@write')
+    assert not p.holds(actor, '@write', '@shared')
     assert permission_system.allows(actor, 'RegisterResource', args)
     asked = requests(p.scheme, 'RegisterResource', args, caller=actor)
     assert [r.resource for r in asked] == [parent]
@@ -102,8 +103,8 @@ def test_http_and_isa_creation_use_authenticated_creator_and_keep_source_checks(
     second = reporting.workspace.call('RegisterResource', {'resource_type': 'report',
         'fields': {'explanation_target': second_ref}}, actor=actor).raise_for_error()
     assert second['resource_id'] != identifier
-    p.deny(actor, AUTHOR, '@viewer')
-    p.deny(actor, WID, '@viewer')  # Authored source bytes remain protected.
+    p.deny(actor, AUTHOR, '@read')
+    p.deny(actor, WID, '@read')  # Authored source bytes remain protected.
     with pytest.raises((InstructionError, PermissionError)):
         store.get(identifier, actor)
     denied = reporting.workspace.call('RegisterResource', args, actor=actor)
@@ -119,11 +120,13 @@ def test_payload_cannot_choose_creator_placement_and_deny_is_enforced(reporting)
     invalid = reporting.workspace.call('RegisterResource', {
         'resource_type': 'report', 'fields': forged['fields']}, actor=AUTHOR)
     assert invalid.status == 'failed'
-    p.deny(AUTHOR, AUTHOR, '@contributor')
+    p.deny(AUTHOR, AUTHOR, '@write')
     assert not permission_system.allows(AUTHOR, 'RegisterResource', {'resource_type': 'report'})
     assert reporting.workspace.call('RegisterResource', {'resource_type': 'report',
         'fields': {'explanation_target': reporting.ref}}, actor=AUTHOR).status == 'failed'
     # Other registerable types retain their original placement.
+    assert permission_system.allows(AUTHOR, 'RegisterResource', {'resource_type': 'device'})
+    p.deny(AUTHOR, '@devices', '@write')
     assert not permission_system.allows(AUTHOR, 'RegisterResource', {'resource_type': 'device'})
     assert [r.resource for r in requests(p.scheme, 'RegisterResource',
         {'resource_type': 'article', 'fields': {}}, caller=AUTHOR)] == ['@public']

@@ -517,8 +517,11 @@ def test_verified_responsible_resident_is_not_the_user_and_cannot_review(rig):
     feedback_args = next(call[2] for call in reversed(calls) if call[2].get('user_id') == 'fixture-user')
     feedback = feedback_args['message']['content_parts'][0]['text']
     assert feedback == '需要修改\nAdd the missing explanation.\n附件可在审核详情中查看。'
+    assert reviews.read(record['id'], AUTHOR)['requested_by'] == 'fixture-user'
+    resources.denied.add(AUTHOR)
     with pytest.raises(PermissionError):
         reviews.read(record['id'], AUTHOR)
+    resources.denied.remove(AUTHOR)
     assert asset['sha256'] not in feedback and 'CheckPermission' not in feedback
     assert 'temporary_credentials' not in feedback_args and 'token' not in feedback_args
     from management_portal.features.home_report import home_explanation_media as module
@@ -630,10 +633,10 @@ def test_isa_review_rounds_bind_current_actor_and_replay_without_dispatch(rig, m
 
     resources, reviews, media, deliveries, renders, put, package, done = rig
     permissions = enable(monkeypatch)
-    permissions.place(Fact(RID, "workspace", {}))
-    permissions.grant(AUTHOR, RID, "@contributor")
+    permissions.place(Fact("workspace", RID), Fact("resident", AUTHOR))
+    permissions.grant(AUTHOR, RID, "@write")
     permissions.users("reader")
-    permissions.grant("reader", RID, "@contributor")
+    permissions.grant("reader", RID, "@write")
     monkeypatch.setattr(explanation_web_isa, "Media", lambda: media)
     monkeypatch.setattr(explanation_web_isa, "ReviewService", lambda: reviews)
 
@@ -665,7 +668,10 @@ def test_isa_review_rounds_bind_current_actor_and_replay_without_dispatch(rig, m
     assert "正式作者" in other_writer.error["message"]
     old = {"review_id": review["id"]}
     reviews.verdict(review["id"], CHECKER, digest=ref["sha256"], status="blocked", evidence=[], feedback="Missing step.")
-    assert call("ResumeExplanationReview", old, "wrong", actor="reader").status == "failed"
+    # Resume and cancel recheck the fixed inputs with the current caller.
+    resources.denied.add("reader")
+    denied = call("ResumeExplanationReview", old, "revoked-resume", actor="reader")
+    assert denied.error["code"] == "instruction.forbidden"
     resume = call("ResumeExplanationReview", old, "resume")
     assert resume.status == "committed", resume.error
     child = resume.result["review"]
@@ -674,10 +680,18 @@ def test_isa_review_rounds_bind_current_actor_and_replay_without_dispatch(rig, m
     assert call("ResumeExplanationReview", old, "resume").result == resume.result
     assert len(deliveries) == count
     current = {"review_id": child["id"]}
-    assert call("CancelExplanationReview", current, "wrong", actor="reader").status == "failed"
-    cancelled = call("CancelExplanationReview", current, "cancel")
+    denied = call("CancelExplanationReview", current, "revoked-cancel", actor="reader")
+    assert denied.error["code"] == "instruction.forbidden"
+    resources.denied.remove("reader")
+    cancelled = call("CancelExplanationReview", current, "cancel", actor="reader")
     assert cancelled.result["review"]["status"] == "cancelled"
-    assert call("CancelExplanationReview", current, "cancel").result == cancelled.result
+    replay = call("CancelExplanationReview", current, "cancel", actor="reader")
+    assert replay.replayed
+    assert replay.result["review"] == reviews.read(child["id"], "reader")
+    assert {key: replay.result["review"][key] for key in ("id", "status", "cancelled_at")} == cancelled.result["review"]
+    resources.denied.add("reader")
+    revoked = call("CancelExplanationReview", current, "cancel", actor="reader")
+    assert revoked.error["code"] == "instruction.forbidden"
 
     missing_video = call("SubmitExplanationMediaReview", {**ref, "quality": "high"}, "not-ready")
     assert missing_video.status == "failed"

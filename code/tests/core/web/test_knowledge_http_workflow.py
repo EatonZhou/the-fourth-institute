@@ -479,7 +479,7 @@ def test_knowledge_detail_mutation_routes_use_root_and_session(monkeypatch, perm
     permissions.account(actor)
     permissions.place(Fact("thinking", root), Fact("skill", skill))
     permissions.grant(actor, root)
-    permissions.grant(actor, skill, "@admin")
+    permissions.grant(actor, skill, "@write")
     service = mock.Mock()
     service.update.return_value = {"resource_id": root, "address": address, "text": "saved", "version": {"number": 4}}
     service.unregister.return_value = {"resource_id": skill, "deleted": True}
@@ -511,7 +511,8 @@ def test_knowledge_detail_mutation_routes_use_root_and_session(monkeypatch, perm
         "resource.mutation_post_commit_failed", "index unavailable", 500, details=details)
     status, error = save(payload)
     assert status == 500 and error["details"] == {**details, "reason": "resource.mutation_post_commit_failed"}
-    permissions.deny(actor, root, "@admin")
+    permissions.deny(actor, root, "@write")
+    permissions.deny(actor, experiment, "@write")
     assert delete(root)[0] == 403
     assert delete(experiment)[0] == 403
     service.unregister.assert_not_called()

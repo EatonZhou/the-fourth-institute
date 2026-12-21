@@ -63,23 +63,23 @@ Project 角色和系统能力及其 ISA 已删除；资源授权见 decision_222
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `ListUsers` | 否 | 列出用户 | 对“共享”有 @viewer |
-| `GetUser` | 否 | 读取一个用户的资料与账号状态 | 对 `user_id` 有 @viewer |
-| `CreateUser` | 是 | 创建一个用户账号 | 对“共享”有 @admin |
-| `UpdateUser` | 是 | 修改用户的显示名称、恢复邮箱或头像；状态和分类分别使用 UpdateUserStatus、UpdateUserCategory。 | 对 `user_id` 有 @admin |
-| `ResetUserPassword` | 是 | 重置他人密码并撤销会话 | 对“共享”有 @admin |
-| `RevokeUserSessions` | 是 | 撤销用户的浏览器会话 | 对“共享”有 @admin |
-| `DeleteUser` | 是 | 永久删除一个用户账号 | 对“共享”有 @admin |
-| `GetUserNavigation` | 否 | 读取用户的收藏 | 对 `user_id` 有 @admin |
-| `CreateUserInvitation` | 是 | 创建绑定用户名的一次性邀请 | 对“共享”有 @admin |
-| `ListUserInvitations` | 否 | 列出邀请状态，不返回密钥 | 对“共享”有 @admin |
-| `RevokeUserInvitation` | 是 | 撤销邀请 | 对“共享”有 @admin |
-| `CreateUserAccessToken` | 是 | 为一位 User 创建个人访问凭据 | 对 `user_id` 有 @admin |
-| `ListUserAccessTokens` | 否 | 列出一位 User 的个人访问凭据 | 对 `user_id` 有 @admin |
+| `ListUsers` | 否 | 列出用户 | 对“用户管理”有 @read |
+| `GetUser` | 否 | 读取一个用户的资料与账号状态 | 对 `user_id` 有 @read |
+| `CreateUser` | 是 | 创建一个用户账号 | 对“用户管理”有 @manage |
+| `UpdateUser` | 是 | 修改用户的显示名称、恢复邮箱或头像；状态和分类分别使用 UpdateUserStatus、UpdateUserCategory。 | 对 `user_id` 有 @manage |
+| `ResetUserPassword` | 是 | 重置他人密码并撤销会话 | 对“用户管理”有 @manage |
+| `RevokeUserSessions` | 是 | 撤销用户的浏览器会话 | 对“用户管理”有 @manage |
+| `DeleteUser` | 是 | 永久删除一个用户账号 | 对“用户管理”有 @manage |
+| `GetUserNavigation` | 否 | 读取用户的收藏 | 对 `user_id` 有 @manage |
+| `CreateUserInvitation` | 是 | 创建绑定用户名的一次性邀请 | 对“用户管理”有 @manage |
+| `ListUserInvitations` | 否 | 列出邀请状态，不返回密钥 | 对“用户管理”有 @manage |
+| `RevokeUserInvitation` | 是 | 撤销邀请 | 对“用户管理”有 @manage |
+| `CreateUserAccessToken` | 是 | 为一位 User 创建个人访问凭据 | 对 `user_id` 有 @manage |
+| `ListUserAccessTokens` | 否 | 列出一位 User 的个人访问凭据 | 对 `user_id` 有 @manage |
 | `RevokeUserAccessToken` | 是 | 撤销当前 User 个人访问凭据 | 免检 |
-| `UpdateUserStatus` | 是 | 由 Portal 管理员启用或停用用户；停用时撤销其会话。变更管理员账号保留本人和最后一位启用管理员保护。 | 对“共享”有 @admin |
-| `UpdateUserCategory` | 是 | 由 Portal 管理员修改用户分类；管理员名单变更在同一账号事务内校验，不能取消本人的管理员身份，并保留一位启用中的管理员。 | 对“共享”有 @admin |
-| `SetUserNavigationFavorite` | 是 | 为一位 User 收藏或取消收藏一个 Project、Lineage 或 Resident。 | 对 `user_id` 有 @admin |
+| `UpdateUserStatus` | 是 | 由 Portal 管理员启用或停用用户；停用时撤销其会话。变更管理员账号保留本人和最后一位启用管理员保护。 | 对“用户管理”有 @manage |
+| `UpdateUserCategory` | 是 | 由 Portal 管理员修改用户分类；管理员名单变更在同一账号事务内校验，不能取消本人的管理员身份，并保留一位启用中的管理员。 | 对“用户管理”有 @manage |
+| `SetUserNavigationFavorite` | 是 | 为一位 User 收藏或取消收藏一个 Project、Lineage 或 Resident。 | 对 `user_id` 有 @write |
 | `ApplyWorkbenchPlan` | 是 | 确认并应用指定版本的计划。 | 免检；核验页面主体与领域权限 |
 | `BrowseWorkbenchDirectories` | 否 | 按工作台与目录的读取授权浏览目录。 | 免检；核验页面主体与领域权限 |
 | `DeleteWorkbenchDefinition` | 是 | 删除可管理的工作台。 | 免检；核验页面主体与领域权限 |

@@ -24,12 +24,12 @@ LINEAGE = "lineage_111111111111"
 
 def test_all_builtin_templates_explicitly_classify_deleted_history():
     for document in builtin_documents().values():
-        assert document["instructions"][ACTION] == {"a": "@admin"}
+        assert document["instructions"][ACTION] == {"a": "@manage"}
         assert compile_scheme(document).unmapped() == []
 
 
 def test_formal_schema_uses_target_management_without_changing_live_reads(permissions):
-    for name, level in ((ACTION, "@admin"), ("GetConversation", "@viewer")):
+    for name, level in ((ACTION, "@manage"), ("GetConversation", "@read")):
         result = routing.execute(
             {"instruction": "GetInstructionSchema", "arguments": {"instruction": name}},
             InstructionContext(caller=CALLER, entry="web"),
@@ -61,11 +61,11 @@ def test_target_admin_required_and_explicit_deny_wins(permissions):
         # Read denial hides even the existence of the historical target.
         assert error.value.code == "instruction.not_found"
 
-    permissions.grant(CALLER, TARGET, "@viewer")
+    permissions.grant(CALLER, TARGET, "@read")
     refused()
-    permissions.grant(CALLER, TARGET, "@contributor")
+    permissions.grant(CALLER, TARGET, "@write")
     refused()
-    permissions.grant(CALLER, TARGET, "@admin")
+    permissions.grant(CALLER, TARGET, "@manage")
     assert authorize() is None
     refused(OTHER)
     permissions.deny(CALLER, TARGET, ACTION)
@@ -83,18 +83,18 @@ def private_world(permissions, monkeypatch):
         Fact("resident", OTHER, {"lineage": LINEAGE}),
         Fact("resident", CALLER),
     )
-    permissions.grant("history-owner", LINEAGE, "@admin")
+    permissions.grant("history-owner", LINEAGE, "@manage")
     return permissions
 
 
 def test_shared_admin_and_read_loan_do_not_open_private_history(private_world):
     world = private_world
-    world.administrator(CALLER)
+    world.grant(CALLER, "@operations", "@full")
     assert not personal_ama.reaches(CALLER, "history-owner", TARGET, action=ACTION)
     scheme, engine, _instance = world.implementation.current()
     temporary.issue(engine, scheme, issuer="history-owner", recipient=CALLER,
-                    a="@viewer", resource=TARGET, seconds=60)
-    # A viewer loan cannot piggyback on an unrelated shared admin grant.
+                    a="@read", resource=TARGET, seconds=60)
+    # A viewer loan cannot piggyback on an unrelated operations grant.
     assert not personal_ama.reaches(CALLER, "history-owner", TARGET, action=ACTION)
     assert not personal_ama.reaches(CALLER, "history-owner", OTHER, action=ACTION)
 

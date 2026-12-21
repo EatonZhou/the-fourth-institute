@@ -266,7 +266,7 @@ def test_registered_report_rechecks_dependency_acl_before_delivery(authoring_cas
     (e.workspace.root / 'page.html').write_bytes(data)
     e.permissions.place(Fact('workspace', WID))
     for actor in ('newcomer', e.author):
-        e.permissions.grant(actor, WID, '@viewer')
+        e.permissions.grant(actor, WID, '@read')
     ref = e.package(interaction={'address': WID + '/file/page.html',
                                 'sha256': hashlib.sha256(data).hexdigest()})
     e.api.register(ref, e.author)
@@ -294,7 +294,7 @@ def test_authoring_dispatch_still_checks_formal_delivery_permission(authoring_ca
     e = authoring_case
     ref = e.package()
     e.api.register(ref, e.author)
-    e.permissions.deny('newcomer', e.author, '@message')
+    e.permissions.deny('newcomer', e.author, '@communicate')
     assert not permission_system.allows('newcomer', 'DeliverMessage', {'resident_id': e.author})
     e.authoring.call = review.invoke
     task = e.media.start(**ref, actor='newcomer')['authoring']
@@ -342,7 +342,7 @@ def test_retry_preserves_formal_delivery_denial_regardless_of_prompt_setting(aut
     e = authoring_case
     ref = e.package()
     e.api.register(ref, e.author)
-    e.permissions.deny('newcomer', e.author, '@message')
+    e.permissions.deny('newcomer', e.author, '@communicate')
     attempted = []
     def dispatch(actor, name, args, key=''):
         attempted.append((actor, name, args['resident_id'], key))

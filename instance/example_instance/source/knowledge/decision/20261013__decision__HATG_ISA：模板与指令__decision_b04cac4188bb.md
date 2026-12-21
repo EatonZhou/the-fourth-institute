@@ -316,25 +316,25 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 
 | 指令 | 改变状态 | 说明 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `ListTemplates` | 否 | 列出共享模板与模块描述，可按施加目标过滤。 | 对“共享”有 @viewer |
-| `GetTemplate` | 否 | 读取一份模板、行为预览与编辑字段。 | 对“共享”有 @viewer |
-| `CreateTemplate` | 是 | 新建模板；from_selection 从选区生成结构模板。 | 对“公共内容”有 @contributor；对 `from_selection.lineage_id` 有 @viewer |
-| `UpdateTemplate` | 是 | 修改模板并保留已有 Function Block。 | 对“公共内容”有 @contributor |
-| `DeleteTemplate` | 是 | 删除模板，保留已经施加的结果。 | 对“公共内容”有 @admin |
-| `RestoreTemplate` | 是 | 从代码恢复内置模板，包括已删除的内置条目。 | 对“公共内容”有 @contributor |
-| `ApplyTemplate` | 是 | 在指定 Lineage 上向目标施加模板。预览使用只读指令 `GetTemplateApplyPreview`。 | 对 `lineage_id` 有 @contributor |
-| `ListTemplateStore` | 否 | 浏览已上架的模板快照及当前调用者的安装状态。 | 对“公共内容”有 @viewer |
-| `PublishTemplate` | 是 | 发布本人创建的非内置模板快照，公共内容管理员也可发布 Resident 自建源模板；再次发布递增商店版本并恢复上架。 | 对“公共内容”有 @contributor |
-| `InstallStoreTemplate` | 是 | 将上架快照安装到个人工具箱；已安装时返回现有副本。 | 对“公共内容”有 @contributor |
-| `UpdateInstalledTemplate` | 是 | 用商店当前快照原地覆盖已安装的模板，保留模板 ID。 | 对“公共内容”有 @contributor |
-| `InstallStoreTemplateAsNew` | 是 | 解除已安装副本与商店的关联以保留本地修改，并另装跟踪商店新版的模板。 | 对“公共内容”有 @contributor |
-| `UnpublishTemplate` | 是 | 下架商店条目，保留各用户已安装的副本。 | 对“公共内容”有 @contributor |
-| `ConfirmTemplateScript` | 是 | 由指定确认人采纳模板中 Effect 的候选脚本，须携带模板 expected_version。 | 对“公共内容”有 @contributor |
-| `CancelTemplateScriptDraft` | 是 | 由确认人或发起者撤销模板中 Effect 的候选脚本，须携带模板 expected_version。 | 对“公共内容”有 @contributor |
-| `GetTemplateStoreItem` | 否 | 读取已上架的单个模板及当前调用者的安装状态。 | 对“公共内容”有 @viewer |
-| `GetTemplateCreatePreview` | 否 | 校验新模板并返回规范结果。 | 对“公共内容”有 @contributor；对 `from_selection.lineage_id` 有 @viewer |
-| `GetTemplateUpdatePreview` | 否 | 预览修改后的模板与行为。 | 对“公共内容”有 @contributor |
-| `GetTemplateApplyPreview` | 否 | 预览结构模板的匹配和改动。 | 对 `lineage_id` 有 @contributor |
+| `ListTemplates` | 否 | 列出共享模板与模块描述，可按施加目标过滤。 | 对“公共内容”有 @read |
+| `GetTemplate` | 否 | 读取一份模板、行为预览与编辑字段。 | 对“公共内容”有 @read |
+| `CreateTemplate` | 是 | 新建模板；from_selection 从选区生成结构模板。 | 对“公共内容”有 @write；对 `from_selection.lineage_id` 有 @read |
+| `UpdateTemplate` | 是 | 修改模板并保留已有 Function Block。 | 对“公共内容”有 @write |
+| `DeleteTemplate` | 是 | 删除模板，保留已经施加的结果。 | 对“公共内容”有 @write |
+| `RestoreTemplate` | 是 | 从代码恢复内置模板，包括已删除的内置条目。 | 对“公共内容”有 @write |
+| `ApplyTemplate` | 是 | 在指定 Lineage 上向目标施加模板。预览使用只读指令 `GetTemplateApplyPreview`。 | 对 `lineage_id` 有 @write |
+| `ListTemplateStore` | 否 | 浏览已上架的模板快照及当前调用者的安装状态。 | 对“公共内容”有 @read |
+| `PublishTemplate` | 是 | 发布本人创建的非内置模板快照，公共内容管理员也可发布 Resident 自建源模板；再次发布递增商店版本并恢复上架。 | 对“公共内容”有 @write |
+| `InstallStoreTemplate` | 是 | 将上架快照安装到个人工具箱；已安装时返回现有副本。 | 对“公共内容”有 @write |
+| `UpdateInstalledTemplate` | 是 | 用商店当前快照原地覆盖已安装的模板，保留模板 ID。 | 对“公共内容”有 @write |
+| `InstallStoreTemplateAsNew` | 是 | 解除已安装副本与商店的关联以保留本地修改，并另装跟踪商店新版的模板。 | 对“公共内容”有 @write |
+| `UnpublishTemplate` | 是 | 下架商店条目，保留各用户已安装的副本。 | 对“公共内容”有 @write |
+| `ConfirmTemplateScript` | 是 | 由指定确认人采纳模板中 Effect 的候选脚本，须携带模板 expected_version。 | 对“公共内容”有 @write |
+| `CancelTemplateScriptDraft` | 是 | 由确认人或发起者撤销模板中 Effect 的候选脚本，须携带模板 expected_version。 | 对“公共内容”有 @write |
+| `GetTemplateStoreItem` | 否 | 读取已上架的单个模板及当前调用者的安装状态。 | 对“公共内容”有 @read |
+| `GetTemplateCreatePreview` | 否 | 校验新模板并返回规范结果。 | 对“公共内容”有 @write；对 `from_selection.lineage_id` 有 @read |
+| `GetTemplateUpdatePreview` | 否 | 预览修改后的模板与行为。 | 对“公共内容”有 @write |
+| `GetTemplateApplyPreview` | 否 | 预览结构模板的匹配和改动。 | 对 `lineage_id` 有 @write |
 
 ## 参数名契约
 
@@ -343,12 +343,12 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 | 指令名 | arguments 参数名 |
 | --- | --- |
 | `ListTemplates` | `target_kind` |
-| `GetTemplate` | `template_id` |
+| `GetTemplate` | `template_id`、`version` |
 | `CreateTemplate` | `template`、`from_selection` |
-| `UpdateTemplate` | `template_id`、`template`、`kind`、`category`、`title`、`description`、`targets`、`parameters`、`body` |
+| `UpdateTemplate` | `template_id`、`refresh_dependencies`、`template`、`kind`、`category`、`title`、`description`、`targets`、`parameters`、`body` |
 | `DeleteTemplate` | `template_id`、`confirmed_reference_ids` |
 | `RestoreTemplate` | `template_id` |
-| `ApplyTemplate` | `lineage_id`、`template_id`、`target`、`parameters`、`title`、`resident_settings` |
+| `ApplyTemplate` | `lineage_id`、`template_id`、`template_version`、`target`、`parameters`、`title`、`resident_settings` |
 | `ListTemplateStore` | `search`、`group` |
 | `PublishTemplate` | `template_id`、`release_note` |
 | `InstallStoreTemplate` | `store_id` |
@@ -357,10 +357,10 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 | `UnpublishTemplate` | `store_id` |
 | `ConfirmTemplateScript` | `template_id`、`effect_id`、`draft_hash` |
 | `CancelTemplateScriptDraft` | `template_id`、`effect_id`、`draft_hash` |
-| `GetTemplateStoreItem` | `store_id` |
+| `GetTemplateStoreItem` | `store_id`、`version` |
 | `GetTemplateCreatePreview` | `template`、`from_selection` |
-| `GetTemplateUpdatePreview` | `template_id`、`template`、`kind`、`category`、`title`、`description`、`targets`、`parameters`、`body` |
-| `GetTemplateApplyPreview` | `lineage_id`、`template_id`、`target`、`parameters`、`title`、`resident_settings` |
+| `GetTemplateUpdatePreview` | `template_id`、`refresh_dependencies`、`template`、`kind`、`category`、`title`、`description`、`targets`、`parameters`、`body` |
+| `GetTemplateApplyPreview` | `lineage_id`、`template_id`、`template_version`、`target`、`parameters`、`title`、`resident_settings` |
 
 ### ListTemplates
 

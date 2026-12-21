@@ -187,7 +187,7 @@ def test_direct_settings_keep_admin_check_without_adding_it_to_component_command
     permissions = enable(monkeypatch)
     permissions.users(ACTOR)
     permissions.place(Fact("lineage", lineage_id))
-    permissions.grant(ACTOR, lineage_id, "@contributor")
+    permissions.grant(ACTOR, lineage_id, "@manage")
     result = call("UpdateExecutionSettings", {FIELDS[TIMING]: False})
     assert result.status == "failed" and result.error["code"] == "instruction.forbidden"
     assert settings.get()[FIELDS[TIMING]] is True

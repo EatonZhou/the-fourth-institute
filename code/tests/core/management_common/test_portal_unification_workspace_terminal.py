@@ -106,10 +106,13 @@ def test_terminal_rejects_oversized_input_without_silent_truncation(session, mon
 
 
 def test_terminal_write_failure_does_not_retry_and_other_actors_cannot_write(session, monkeypatch):
-    """终端写入失败时不重试，其他用户不能向该终端写入
+    """终端写入失败时不重试，未获授权的用户不能向该终端写入
 
     :design: decision_f22e45dfd382"""
     monkeypatch.setitem(terminal._SESSIONS, session.session_id, session)
+    from management_portal import permission_system
+    monkeypatch.setattr(permission_system, "allows",
+                        lambda actor, name, args: actor == session.actor and name == "CreateTerminal" and args == {})
     with mock.patch.object(session.process, "write", side_effect=BlockingIOError()) as write:
         with pytest.raises(KeyError):
             terminal.write_terminal("another-actor", session.session_id, "command")

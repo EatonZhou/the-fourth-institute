@@ -65,10 +65,12 @@ def test_allow_credits_persists_and_manual_binding_close_keeps_option(scheduler,
     configure(restored)  # Old clients omit the new option.
     binding = 'resident:resident_0123456789ab'
     for revision, enabled in enumerate((True, False, True), 1):
-        put_quota_policy({'binding_id': binding, 'revision': revision, 'enabled': enabled})
+        put_quota_policy({'binding_id': binding, 'revision': revision, 'enabled': enabled,
+                          'threshold_scope': {'account_id': 'paid_test', 'valid_until': None}})
         state = restored.binding_quota_states({binding: 'paid_test'})[binding]
         assert state['state'] == 'open'
-        assert state['override_enabled'] is enabled
+        # An exhausted subscription using credits is not a low-threshold reopening.
+        assert state['override_enabled'] is False
         assert quota(restored)['allow_credits'] is True
     assert quota(restored)['used_up'] and quota(restored)['remaining'] == 0
     assert quota(restored)['credits_active']

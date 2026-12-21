@@ -28,7 +28,7 @@ def delivery(resident_record, permissions, monkeypatch):
     resident = resident_record["resident_id"]
     permissions.users("lender")
     permissions.place(Fact("resident", resident))
-    permissions.grant("lender", resident, "@admin")
+    permissions.grant("lender", resident, "@full")
     requests = [{"a": "@contributor", "resource_id": f"decision_{index:012x}"} for index in (1, 2, 3)]
     for item in requests:
         permissions.place(Fact("decision", item["resource_id"]))
@@ -99,7 +99,7 @@ def test_isa_audit_keeps_authenticated_plain_input_without_auto_grant(delivery):
     call = InstructionCall("DeliverMessage", deepcopy(delivery.arguments), idempotency_key="plain-input-audit")
     context = InstructionContext(caller="lender", entry="web")
     result = kernel.execute(call, context)
-    assert result.status == "committed", result.to_dict()
+    assert result.status == "committed", result.to_payload()
     assert result.result["message_id"] == delivery.arguments["message"]["message_id"]
     assert kernel.store.get(result.instruction_id)["caller"] == "lender"
     stored = delivery.repository.message(delivery.resident, result.result["message_id"])

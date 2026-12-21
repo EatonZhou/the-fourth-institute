@@ -595,13 +595,16 @@ def test_lineage_list_offers_changes_only_where_the_permission_system_allows(
 ) -> None:
     """权限系统开启时，Lineage 列表按每个按钮自己的指令报告 allows，can_manage 只对能修改它的人为真
 
-    contributor 能修改 Lineage、新建和修改 Resident，删除 Lineage 要 admin。
+    写权限允许修改和删除 Lineage，以及新建和修改 Resident。
     """
     created = lineage_lifecycle.create_lineage(sample_lineage_payload(), "sample_admin")
     lineage_id = created["lineage_id"]
     permissions.users("sample_admin", "CASE-A", category="intern")
-    # sample_admin manages the Project he created, and with it the Lineage; creating the Lineage alone gives nothing.
+    # Explicit project grants apply to the Lineage. Creating it alone gives nothing.
     permissions.place(Fact("project", "Demo", creator="sample_admin"), Fact("lineage", lineage_id, {"project": "Demo"}, creator="CASE-A"))
+
+    permissions.grant("sample_admin", "Demo", "@full")
+    permissions.grant("CASE-A", lineage_id, "@read")
 
     def listed(actor):
         return {item["lineage_id"]: item for item in lineage_reads.list_lineages(actor)["lineages"]}[lineage_id]
@@ -609,7 +612,7 @@ def test_lineage_list_offers_changes_only_where_the_permission_system_allows(
     assert all(listed("sample_admin")["allows"].values()) and "can_manage" not in listed("sample_admin")
     assert not any(listed("CASE-A")["allows"].values())
     permissions.grant("CASE-A", lineage_id)
-    assert listed("CASE-A")["allows"] == {"UpdateLineage": True, "DeleteLineage": False, "CreateResident": True,
+    assert listed("CASE-A")["allows"] == {"UpdateLineage": True, "DeleteLineage": True, "CreateResident": True,
                                       "UpdateResident": True, "CreateWorkspaceHandoff": True}
 
 
@@ -627,6 +630,7 @@ def test_resident_pages_offer_changes_only_where_the_permission_system_allows(
     permissions.place(Fact("project", "Demo", creator="sample_admin"), Fact("lineage", "lineage_123456789abc", {"project": "Demo"}),
                       Fact("resident", resident_id, {"lineage": "lineage_123456789abc"}, creator="CASE-A"))
     record = {"resident_id": resident_id}
+    permissions.grant("sample_admin", "Demo", "@full")
     assert may_change_resident(record, "sample_admin") is True
     assert may_change_resident(record, "CASE-A") is False
     # A personal AMA sits under its owner in the scheme's trees (decision_b820faf42218 §5.5).

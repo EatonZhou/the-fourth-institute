@@ -16,6 +16,8 @@ def test_notice_shared_positions_stream_and_deletion(monkeypatch):
         with psycopg.connect(dsn) as conn:
             conn.execute("CREATE SCHEMA resource_registry")
             deletions.initialize(conn)
+        from management_portal.permission_system.engine.store import Store
+        Store().install()
         reads.install()
         store.install()
         monkeypatch.setattr(backend.NoticeBoardBackend, "_sync_permissions", staticmethod(lambda *a, **kw: None))

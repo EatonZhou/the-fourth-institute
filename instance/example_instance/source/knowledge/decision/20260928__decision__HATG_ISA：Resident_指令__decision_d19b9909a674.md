@@ -58,33 +58,33 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `CreateResident` | 是 | 创建 Resident 并加入 Lineage | 对 `lineage_id` 有 @contributor |
-| `ForkResident` | 是 | 从已有 Resident Fork 出新 Resident | 对 `lineage_id` 有 @contributor；对 `source_resident_id` 有 @viewer；对 `context_source_resident_id` 有 @viewer |
-| `PromoteSeed` | 是 | 把 Seed 提升为待命的 Resident | 对 `lineage_id` 有 @contributor |
-| `GetResident` | 否 | 读取 Resident 的基本信息 | 对 `resident_id` 有 @viewer |
-| `SearchResidents` | 否 | 按关键词查找 Resident，并说明调用者能否给它发消息 | 对“共享”有 @viewer |
-| `UpdateResident` | 是 | 修改 Resident 名称、描述或头像 | 对 `lineage_id` 有 @contributor |
-| `GetResidentSummaries` | 否 | 批量读取与工作查看共用的累计摘要，供搜索、路由和摘要维护复用；可附带内容版本与漏写轮次 | 对 `resident_ids` 有 @viewer |
+| `CreateResident` | 是 | 创建 Resident 并加入 Lineage | 对 `lineage_id` 有 @write |
+| `ForkResident` | 是 | 从已有 Resident Fork 出新 Resident | 对 `lineage_id` 有 @write；对 `source_resident_id` 有 @read；对 `context_source_resident_id` 有 @read |
+| `PromoteSeed` | 是 | 把 Seed 提升为待命的 Resident | 对 `lineage_id` 有 @write |
+| `GetResident` | 否 | 读取 Resident 的基本信息 | 对 `resident_id` 有 @read |
+| `SearchResidents` | 否 | 按关键词查找 Resident，并说明调用者能否给它发消息 | 对“公共内容”有 @read |
+| `UpdateResident` | 是 | 修改 Resident 名称、描述或头像 | 对 `lineage_id` 有 @write |
+| `GetResidentSummaries` | 否 | 批量读取与工作查看共用的累计摘要，供搜索、路由和摘要维护复用；可附带内容版本与漏写轮次 | 对 `resident_ids` 有 @read |
 | `UpdateResidentWorkSummary` | 是 | 本人替换近期事实。各层各字段合计上限默认 5000 字符。省略 summary 表示仅登记覆盖轮次。 | 免检 |
 | `UpdateResidentSummaryConsolidation` | 是 | 本 Family Steward 归纳业务成员的阶段与长期层 | 免检；处理器核验调用者是该 Family 的 Steward |
 | `UpdateFacadeSummary` | 是 | 本 Family Steward 写入门面摘要并保存来源版本 | 免检；处理器核验调用者是该 Family 的 Steward |
-| `RequestResidentSummaryRebuild` | 是 | 请求完整重建独立 Resident 的累计摘要；Family 使用自身维护者 | 对 `resident_id` 有 @contributor |
-| `GetResidentSummaryQueue` | 否 | 读取摘要队列中各状态的份数 | 对“共享”有 @viewer |
+| `RequestResidentSummaryRebuild` | 是 | 请求完整重建独立 Resident 的累计摘要；Family 使用自身维护者 | 对 `resident_id` 有 @use |
+| `GetResidentSummaryQueue` | 否 | 读取摘要队列中各状态的份数 | 对“公共内容”有 @read |
 | `ClaimResidentSummaryJobs` | 是 | 认领待写的独立 Resident 摘要并取得写作说明与证据（仅限全局摘要职责承担者） | 免检 |
 | `SubmitResidentSummary` | 是 | 提交一份已认领的摘要 | 免检 |
 | `ReleaseResidentSummaryJob` | 是 | 放弃一份已认领的摘要并说明原因 | 免检 |
-| `GetResidentSettings` | 否 | 读取目标 Resident 的汇报策略、可见的运行与 Prompt 注入设置、能力、生效状态及独立版本 | 对 `resident_id` 有 @viewer |
-| `GetResidentTextInputSnapshot` | 否 | 读取显式 fresh 文本的当前配置和完整系统 parts 版本，不提交模型 | 对 `resident_id` 有 @viewer |
-| `UpdateResidentSettings` | 是 | 修改目标自身的运行设置，包括 Prompt 注入；门面需显式改用 Router | 对 `resident_id` 有 @contributor |
-| `UpdateResidentReporting` | 是 | 修改目标自身的汇报策略，支持门面与普通成员 | 对 `resident_id` 有 @contributor |
-| `GetPromptInjectionPreview` | 否 | 预览一轮实际带上的注入内容 | 对 `resident_id` 有 @viewer |
-| `GetResidentInitialization` | 否 | 读取既有初始化状态与执行身份 | 对 `resident_id` 有 @viewer |
-| `RetryResidentInitialization` | 是 | 恢复初始化并保留原队列 | 对 `resident_id` 有 @contributor |
-| `RestartSession` | 是 | 等当前轮结束后重启或切换 Resident 后端或账号，保留上下文；保存配置不调用模型，首条新消息交付历史。 | 对 `resident_id` 有 @contributor |
-| `GetSessionRestart` | 否 | 读取会话重启进度 | 对 `resident_id` 有 @viewer |
-| `CancelSessionRestart` | 是 | 取消尚未完成的会话重启 | 对 `resident_id` 有 @contributor |
-| `BindWorkspace` | 是 | 为 Resident 绑定一个工作目录 | 对 `resident_id` 有 @contributor |
-| `UnbindWorkspace` | 是 | 解除一个工作目录绑定 | 对 `resident_id` 有 @contributor |
+| `GetResidentSettings` | 否 | 读取目标 Resident 的汇报策略、可见的运行与 Prompt 注入设置、能力、生效状态及独立版本 | 对 `resident_id` 有 @read |
+| `GetResidentTextInputSnapshot` | 否 | 读取显式 fresh 文本的当前配置和完整系统 parts 版本，不提交模型 | 对 `resident_id` 有 @read |
+| `UpdateResidentSettings` | 是 | 修改目标自身的运行设置，包括 Prompt 注入；门面需显式改用 Router | 对 `resident_id` 有 @manage |
+| `UpdateResidentReporting` | 是 | 修改目标自身的汇报策略，支持门面与普通成员 | 对 `resident_id` 有 @write |
+| `GetPromptInjectionPreview` | 否 | 预览一轮实际带上的注入内容 | 对 `resident_id` 有 @read |
+| `GetResidentInitialization` | 否 | 读取既有初始化状态与执行身份 | 对 `resident_id` 有 @read |
+| `RetryResidentInitialization` | 是 | 恢复初始化并保留原队列 | 对 `resident_id` 有 @use |
+| `RestartSession` | 是 | 等当前轮结束后重启或切换 Resident 后端或账号，保留上下文；保存配置不调用模型，首条新消息交付历史。 | 对 `resident_id` 有 @use |
+| `GetSessionRestart` | 否 | 读取会话重启进度 | 对 `resident_id` 有 @read |
+| `CancelSessionRestart` | 是 | 取消尚未完成的会话重启 | 对 `resident_id` 有 @use |
+| `BindWorkspace` | 是 | 为 Resident 绑定一个工作目录 | 对 `resident_id` 有 @manage |
+| `UnbindWorkspace` | 是 | 解除一个工作目录绑定 | 对 `resident_id` 有 @manage |
 | `GetResidentChatProjection` | 否 | 读取当前调用者可见的 Resident 会话投影。 | 免检；核验页面主体与领域权限 |
 | `GetResidentNavigationTarget` | 否 | 读取 Resident 的导航身份。 | 免检；核验页面主体与领域权限 |
 | `GetResidentRestartOptions` | 否 | 读取 Resident 可用的会话重启选项。 | 免检；核验页面主体与领域权限 |
@@ -93,7 +93,7 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 | `GetResidentSidebar` | 否 | 读取当前调用者的 Resident 侧栏。 | 免检；核验页面主体与领域权限 |
 | `GetResidentToolSettings` | 否 | 读取 Resident 的当前工具配置与编辑能力。 | 免检 |
 | `GetResidentWatchboard` | 否 | 读取 Resident 观察面板及安装描述。 | 免检；核验页面主体与领域权限 |
-| `ListAgentContextOptions` | 否 | 列出聊天引用选择器可用的共享 Skill 和 Agent。 | 对“共享”有 @viewer |
+| `ListAgentContextOptions` | 否 | 列出聊天引用选择器可用的共享 Skill 和 Agent。 | 对“公共内容”有 @read |
 | `ListResidentForwardTargets` | 否 | 列出调用者可以转发到的目标。 | 免检；核验页面主体与领域权限 |
 | `SearchResidentDiscoveries` | 否 | 按需求搜索合适的 Resident。 | 免检；核验页面主体与领域权限 |
 

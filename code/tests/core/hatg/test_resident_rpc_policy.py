@@ -39,8 +39,9 @@ def test_system_entry_keeps_user_and_resident_policy_checks(permissions, actor):
     denied = kernel.execute(call, InstructionContext(caller=actor, entry='system'))
     assert denied.error['code'] == 'instruction.forbidden'
     mutation.assert_not_called()
-    permissions.grant(actor, RID, '@admin')
+    permissions.grant(actor, RID, '@write')
     assert kernel.execute(call, InstructionContext(caller=actor, entry='system')).status == 'committed'
+    mutation.assert_called_once()
     assert kernel.execute(call, InstructionContext(caller='portal', entry='system')).status == 'committed'
 
 

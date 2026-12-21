@@ -36,8 +36,8 @@ def _setup(monkeypatch, tmp_path, permissions):
         reg["projects"].append({"id": "Other", "path": str(tmp_path / "Other"), "directory": {"owner_id": "Other"}})
     permissions.users("alice", "bob", category="intern")
     permissions.place(Fact("project", "Example"), Fact("project", "Other"))
-    permissions.grant("alice", "Example", a="@admin")
-    permissions.grant("bob", "Other", a="@admin")
+    permissions.grant("alice", "Example", a="@full")
+    permissions.grant("bob", "Other", a="@full")
     monkeypatch.setattr(wall, "WALL_LOCK_ROOT", tmp_path / "locks")
     return root
 

@@ -46,7 +46,9 @@ def test_all_owners_partial_failure_and_same_source_retry(engineering_tool_bundl
     edited = store.save({}, 'alice', template_id=template_id, transform=lambda previous: {**previous, 'title': 'My edit'})
     assert edited['title'] == 'My edit'
     assert content.install_engineering_content(engineering_tool_bundle, os.environ['PORTAL_INSTANCE_ROOT']) == result
-    assert store.get(template_id) == edited
+    # An empty dependency map has no stored rows for a template without references.
+    persisted = store.get(template_id)
+    assert {**persisted, "dependency_versions": persisted.get("dependency_versions", {})} == edited
     assert store.restore(template_id, 'alice')['title'] == published['title']
 
 

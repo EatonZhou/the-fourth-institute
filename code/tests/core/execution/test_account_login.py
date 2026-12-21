@@ -499,9 +499,9 @@ def test_login_receipt_and_permissions_do_not_contain_authorization_code():
     assert mappings["CreateProviderAccountLogin"] == mappings["UpdateProviderAccount"]
     assert mappings["UpdateProviderAccountLogin"] == mappings["UpdateProviderAccount"]
     assert mappings["CancelProviderAccountLogin"] == mappings["UpdateProviderAccount"]
-    # Judged on the AI backend the account belongs to: its registrant and Portal administrators.
-    assert mappings["GetProviderAccountLogin"] == mappings["UpdateProviderAccount"] == {"a": "@admin"}
-    assert mappings["ListProviderAccounts"] == {"a": "@viewer", "r": "@shared"}
+    # Login operations require management of the specific backend.
+    assert mappings["GetProviderAccountLogin"] == mappings["UpdateProviderAccount"] == {"a": "@manage"}
+    assert mappings["ListProviderAccounts"] == {"a": "@read", "r": "@ai_backends"}
 
 
 def test_deferred_login_hook_expires_only_its_login_generation(isolated_login):

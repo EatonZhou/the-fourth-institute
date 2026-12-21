@@ -135,10 +135,10 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 | 调用入口 |
 | --- | --- | --- | --- | --- |
-| `GetResearchMap` | 否 | 读取地图、历史修订或当前方向的产出概览 | 对 `project_id` 有 @viewer | `builtin:research_map` |
-| `ApplyResearchMapChanges` | 是 | 以一组改动修改地图，成为一次新修订 | 对 `project_id` 有 @contributor | `builtin:research_map` |
-| `ListResearchMapChanges` | 否 | 分页读取修订，或按时间窗分页读取产出 | 对 `project_id` 有 @viewer | `builtin:research_map` |
-| `UpdateResearchMapLayout` | 是 | 保存方向在画布上的位置 | 对 `project_id` 有 @contributor | `builtin:research_map` |
+| `GetResearchMap` | 否 | 读取地图、历史修订或当前方向的产出概览 | 对 `project_id` 有 @read | `builtin:research_map` |
+| `ApplyResearchMapChanges` | 是 | 以一组改动修改地图，成为一次新修订 | 对 `project_id` 有 @write | `builtin:research_map` |
+| `ListResearchMapChanges` | 否 | 分页读取修订，或按时间窗分页读取产出 | 对 `project_id` 有 @read | `builtin:research_map` |
+| `UpdateResearchMapLayout` | 是 | 保存方向在画布上的位置 | 对 `project_id` 有 @write | `builtin:research_map` |
 
 ### GetResearchMap
 

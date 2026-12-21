@@ -2,7 +2,7 @@
 
 :module: platform.core
 """
-from tests.support.permission_test_support import portal_admin
+from tests.support.permission_test_support import portal_admin, permissions  # noqa: F401
 from tests.support.portal_asgi_test_support import post_browser_instruction
 import importlib
 import json
@@ -121,11 +121,11 @@ def test_router_listener_uses_manifest_port_and_bind(network):
     assert {'0.0.0.0/0', '::/0'} <= {str(item) for item in networks}
 
 
-def test_admin_http_shows_network_settings_to_administrators_only(network):
+def test_admin_http_shows_network_settings_to_administrators_only(network, permissions):
     portal_admin("admin")
     read = "GetPortalNetworkSettings"
     assert post_browser_instruction(read, {}, username=None)[0] == 401
-    assert post_browser_instruction(read, {}, username="ordinary")[0] == 403
+    assert post_browser_instruction(read, {}, username="ordinary")[0] == 404
     assert post_browser_instruction(read, {}, username="admin") == (
         200, {"administration": network.read_settings()},
     )
@@ -178,7 +178,7 @@ def test_proxy_stale_revision_and_failed_replace_keep_previous_values(network, m
     assert not list(network.config_path().parent.glob('.network-*'))
 
 
-def test_network_save_requires_session_admin_and_rejects_other_settings(network):
+def test_network_save_requires_session_admin_and_rejects_other_settings(network, permissions):
     portal_admin("admin")
     write = "UpdatePortalNetworkProxy"
     args = {"proxy": dict.fromkeys(network.PROXY_FIELDS, ""), "expected_revision": network.read_settings()["revision"]}

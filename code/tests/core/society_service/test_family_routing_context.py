@@ -142,10 +142,10 @@ def test_read_permission_is_enforced_before_accessing_messages(configured_family
     args = request(family)
     permissions = enable(monkeypatch)
     permissions.place(Fact('lineage', body['lineage_id']), Fact('resident', family['facade']))
-    permissions.grant(family['router'], body['lineage_id'], '@viewer')
-    permissions.grant(family['router'], family['facade'], '@viewer')
+    permissions.grant(family['router'], body['lineage_id'], '@read')
+    permissions.grant(family['router'], family['facade'], '@read')
     assert ok('GetRelayContext', args, actor=family['router'])['members']
-    permissions.deny(family['router'], family['facade'], '@viewer')
+    permissions.deny(family['router'], family['facade'], '@read')
     monkeypatch.setattr(resident_conversation_stream.get_repository(), 'message',
                         lambda *a: pytest.fail('unauthorized message read'))
     assert run('GetRelayContext', args, actor=family['router']).status != 'committed'

@@ -55,62 +55,62 @@ links:
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `SearchResources` | 否 | 按关键词、类型、项目和状态查找调用者可以看到的资源。 | 对“共享”有 @viewer |
-| `ResolveResource` | 否 | 把地址解析为资源记录 | 对 `address` 有 @viewer |
-| `SetBackendUseScope` | 是 | 替换指定 AI 接入的使用范围 | 对 `resource_id` 有 @admin |
+| `SearchResources` | 否 | 按关键词、类型、项目和状态查找调用者可以看到的资源。 | 对“公共内容”有 @read |
+| `ResolveResource` | 否 | 把地址解析为资源记录 | 对 `address` 有 @read |
+| `SetBackendUseScope` | 是 | 替换指定 AI 接入的使用范围 | 对 `resource_id` 有 @manage |
 | `GetBusinessTask` | 否 | 按种类和任务 ID 读取任务。 | 免检；核验发起者或对象读取权 |
 | `ListBusinessTasks` | 否 | 分页读取对象或发起者的任务。 | 免检；逐项核验可见性 |
-| `ReadResource` | 否 | 读取资源正文或资源内部文件 | 对 `address` 有 @viewer |
-| `ListResourceFiles` | 否 | 分页列出目录的直接子项 | 对 `address` 有 @viewer |
-| `ListResourceTypes` | 否 | 列出全部资源类型声明、状态、实例数和提供者能力。 | 对“共享”有 @viewer |
-| `GetResourceType` | 否 | 读取一个资源类型是否可以登记、修改和撤销登记。 | 对“共享”有 @viewer |
-| `SetResourceTypeEnabled` | 是 | 启用或停用一个资源类型，可选信封版本前提 | 对“共享”有 @admin |
-| `RegisterResource` | 是 | 登记一个新资源 | 对新对象的所属位置有 @contributor |
-| `CreateWorkspace` | 是 | 在空位置创建 Workspace | 固定槽要求对“共享”有 @admin；给出 `owner_id` 时对该所属对象有 @contributor |
-| `RegisterWorkspace` | 是 | 将现成目录接入为新的 Workspace | 固定槽要求对“共享”有 @admin；给出 `owner_id` 时对该所属对象有 @contributor |
+| `ReadResource` | 否 | 读取资源正文或资源内部文件 | 对 `address` 有 @read |
+| `ListResourceFiles` | 否 | 分页列出目录的直接子项 | 对 `address` 有 @read |
+| `ListResourceTypes` | 否 | 列出全部资源类型声明、状态、实例数和提供者能力。 | 对“公共内容”有 @read |
+| `GetResourceType` | 否 | 读取一个资源类型是否可以登记、修改和撤销登记。 | 对“公共内容”有 @read |
+| `SetResourceTypeEnabled` | 是 | 启用或停用一个资源类型，可选信封版本前提 | 对“系统设置”有 @manage |
+| `RegisterResource` | 是 | 登记一个新资源 | 对新对象的所属位置有 @write |
+| `CreateWorkspace` | 是 | 在空位置创建 Workspace | 固定槽要求对“Portal 运维”有 @manage；给出 `owner_id` 时对该所属对象有 @write |
+| `RegisterWorkspace` | 是 | 将现成目录接入为新的 Workspace | 固定槽要求对“Portal 运维”有 @manage；给出 `owner_id` 时对该所属对象有 @write |
 | `GetDirectoryCleanup` | 否 | 读取对象的目录文件清理进度 | 固定槽免检；领域只向原操作调用者或有对象读取权限的调用者返回清理记录 |
-| `UpdateResource` | 是 | 修改资源的正文或元数据 | 对 `resource_id` 有 @contributor |
-| `UnregisterResource` | 是 | 撤销资源登记 | 对 `resource_id` 有 @admin |
-| `CreateKnowledgeFile` | 是 | 在知识条目的附件目录内新增文本文件 | 对 `resource_id` 有 @contributor |
-| `UpdateKnowledgeFileName` | 是 | 重命名知识条目的 Markdown 主文件 | 对 `resource_id` 有 @contributor |
-| `MoveKnowledgeItems` | 是 | 把一批知识条目和 Skill 迁入目标 Project | 对 `project_id` 有 @contributor；源条目另核 |
-| `UpdateDeviceSshCredential` | 是 | 保存设备的 SSH 密码凭据，不回显内容 | 对 `resource_id` 有 @admin |
-| `DeleteDeviceSshCredential` | 是 | 删除设备的 SSH 密码凭据 | 对 `resource_id` 有 @admin |
-| `CheckDeviceSsh` | 否 | 测试到设备的 SSH 连接 | 对 `resource_id` 有 @viewer |
-| `RunDeviceCommand` | 是 | 用设备绑定的 SSH 身份在远端执行一条命令 | 对 `resource_id` 有 @use_device（默认全员拥有） |
+| `UpdateResource` | 是 | 修改资源的正文或元数据 | 对 `resource_id` 有 @write |
+| `UnregisterResource` | 是 | 撤销资源登记 | 对 `resource_id` 有 @write |
+| `CreateKnowledgeFile` | 是 | 在知识条目的附件目录内新增文本文件 | 对 `resource_id` 有 @write |
+| `UpdateKnowledgeFileName` | 是 | 重命名知识条目的 Markdown 主文件 | 对 `resource_id` 有 @write |
+| `MoveKnowledgeItems` | 是 | 把一批知识条目和 Skill 迁入目标 Project | 对 `project_id` 有 @write；源条目另核 |
+| `UpdateDeviceSshCredential` | 是 | 保存设备的 SSH 密码凭据，不回显内容 | 对 `resource_id` 有 @manage |
+| `DeleteDeviceSshCredential` | 是 | 删除设备的 SSH 密码凭据 | 对 `resource_id` 有 @manage |
+| `CheckDeviceSsh` | 否 | 测试到设备的 SSH 连接 | 对 `resource_id` 有 @read |
+| `RunDeviceCommand` | 是 | 用设备绑定的 SSH 身份在远端执行一条命令 | 对 `resource_id` 有 @use（默认全员拥有） |
 | `AuthorizeSshHost` | 否 | Resident shell 中 Portal 的 ssh 包装静默调用：按 SSH 目标和端口匹配设备，检查使用权限和设备使用范围；未登记的目标放行 | 免检（处理器判定） |
-| `UpdateWorkbenchPage` | 是 | 保存一次页面生成结果 | 对 `resource_id` 有 @contributor |
-| `UpdateWorkbenchReversePlan` | 是 | 保存一份反向整理计划 | 对 `resource_id` 有 @contributor |
+| `UpdateWorkbenchPage` | 是 | 保存一次页面生成结果 | 对 `resource_id` 有 @write |
+| `UpdateWorkbenchReversePlan` | 是 | 保存一份反向整理计划 | 对 `resource_id` 有 @write |
 | `CreateUpload` | 是 | 开始一次文件上传，返回上传句柄和写入字节的数据通道地址。 | 免检 |
-| `UpdateWorkspaceFile` | 是 | 写入工作区中的文本文件 | 对 `address` 有 @contributor |
-| `GetResourceCreation` | 否 | 读取父 Lineage 中的资源创建状态与 writer 证据状态。 | 对 `lineage_id` 有 `@viewer` |
-| `CancelResourceCreation` | 是 | 持久撤销未登记的资源创建并阻止继续或重试；文件清理须证明 writer 已停止，证据不足保持 pending。 | 对 `lineage_id` 有 `@contributor` |
+| `UpdateWorkspaceFile` | 是 | 写入工作区中的文本文件 | 对 `address` 有 @write |
+| `GetResourceCreation` | 否 | 读取父 Lineage 中的资源创建状态与 writer 证据状态。 | 对 `lineage_id` 有 `@read` |
+| `CancelResourceCreation` | 是 | 持久撤销未登记的资源创建并阻止继续或重试；文件清理须证明 writer 已停止，证据不足保持 pending。 | 对 `lineage_id` 有 `@write` |
 | `CreateUploadFromFile` | 是 | 按调用者当前权限读取已有资源文件，复制为已完成的上传；不创建字节上传通道。 | 免检 |
-| `ApplyArticleCommentAction` | 是 | 创建/回复/解决/重开/编辑/删除评论。作者取认证主体；edit/delete/resolve/reopen 必须传线程 version，冲突409；锚点为UTF-16偏移。相同请求重试沿同一 idempotency_key。 | 对 `article_id` 有 @contributor |
-| `CancelExplanationMedia` | 是 | 原请求者取消指定档位的视频任务。 | 对 `address` 有 @contributor |
+| `ApplyArticleCommentAction` | 是 | 创建/回复/解决/重开/编辑/删除评论。作者取认证主体；edit/delete/resolve/reopen 必须传线程 version，冲突409；锚点为UTF-16偏移。相同请求重试沿同一 idempotency_key。 | 对 `article_id` 有 @write |
+| `CancelExplanationMedia` | 是 | 原请求者取消指定档位的视频任务。 | 对 `address` 有 @use |
 | `CancelExplanationReview` | 是 | 原请求者取消审核并关闭本轮交接。 | 免检 |
-| `CompileArticle` | 是 | 编译 Article；需协作权限。失败返回422及有限日志，同键重试不重新编译。新尝试使用新键。 | 对 `article_id` 有 @contributor |
+| `CompileArticle` | 是 | 编译 Article；需协作权限。失败返回422及有限日志，同键重试不重新编译。新尝试使用新键。 | 对 `article_id` 有 @use |
 | `DeleteCatalogSemanticSearch` | 是 | 取消并删除一个目录语义检索。 | 免检；核验页面主体与领域权限 |
 | `DeleteKnowledgeDetail` | 是 | 移除知识条目及其所属文件。 | 免检；核验同源网页登录与领域权限 |
-| `GetArticleBuild` | 否 | 读取构建报告和可用PDF URL；下载保留认证HTTP。 | 对 `article_id` 有 @viewer |
-| `GetArticleBuildPreflight` | 否 | 读取已登记 Article 的构建和依赖预检，不安装依赖。 | 对 `article_id` 有 @viewer |
-| `GetArticleBuildSettings` | 否 | 读取 Article 当前构建设置及工具链信息。 | 对 `article_id` 有 @viewer |
+| `GetArticleBuild` | 否 | 读取构建报告和可用PDF URL；下载保留认证HTTP。 | 对 `article_id` 有 @read |
+| `GetArticleBuildPreflight` | 否 | 读取已登记 Article 的构建和依赖预检，不安装依赖。 | 对 `article_id` 有 @read |
+| `GetArticleBuildSettings` | 否 | 读取 Article 当前构建设置及工具链信息。 | 对 `article_id` 有 @read |
 | `GetCatalogRecord` | 否 | 读取目录记录及其展示属性。 | 免检；核验页面主体与领域权限 |
-| `GetExplanationMedia` | 否 | 读取固定解释包指定档位的视频状态。 | 对 `address` 有 @viewer |
-| `GetExplanationPageReview` | 否 | 读取当前调用者可见的解释页审核状态。 | 对 `address` 有 @viewer |
+| `GetExplanationMedia` | 否 | 读取固定解释包指定档位的视频状态。 | 对 `address` 有 @read |
+| `GetExplanationPageReview` | 否 | 读取当前调用者可见的解释页审核状态。 | 对 `address` 有 @read |
 | `GetKnowledgeChat` | 否 | 读取知识条目绑定的聊天。 | 免检；核验同源网页登录与领域权限 |
 | `GetKnowledgeDetail` | 否 | 读取知识文件详情。 | 免检；核验同源网页登录与领域权限 |
 | `GetKnowledgeGraph` | 否 | 读取整个可见知识图或条目邻接图。 | 免检；核验同源网页登录与领域权限 |
 | `GetKnowledgeIndex` | 否 | 读取可见知识的索引页。 | 免检；核验同源网页登录与领域权限 |
 | `GetKnowledgeItem` | 否 | 按 ID 读取知识条目。 | 免检；核验同源网页登录与领域权限 |
-| `GetProjectDiscussions` | 否 | 读取当前调用者已有且仍可见的项目资源讨论。 | 对 `project_id` 有 @viewer |
+| `GetProjectDiscussions` | 否 | 读取当前调用者已有且仍可见的项目资源讨论。 | 对 `project_id` 有 @read |
 | `GetResourceBackupOverview` | 否 | 读取当前登录用户可见的历史备份状态、运行记录与恢复指南。 | 免检 |
 | `GetResourceIndexStatus` | 否 | 读取当前资源索引状态。 | 免检；核验页面主体与领域权限 |
 | `GetResourceReference` | 否 | 读取资源引用及其可导航入口，包括 Resident 门面。批量读取逐项检查当前主体权限，返回同序 items；无法读取的位置为 null。 | 免检；核验页面主体与领域权限 |
-| `InstallArticleDependencies` | 是 | 安装由Article现有预检确定的缺失依赖；需协作权限，不接受包名或命令，同键重试不重复执行。 | 对 `article_id` 有 @contributor |
-| `ListArticleComments` | 否 | 读取 Article 评论及认证 actor、当前 can_write。 | 对 `article_id` 有 @viewer |
-| `ListArticleFiles` | 否 | 分页列出 Article 递归文件树及构建/登记主文件；每页核验当前权限与根绑定。 | 对 `article_id` 有 @viewer |
-| `ListArticles` | 否 | 列出调用者可读的 Article 登记及已编译 PDF 元数据；PDF URL 保持 HTTP 下载权限。 | 对“共享”有 @viewer |
+| `InstallArticleDependencies` | 是 | 安装由Article现有预检确定的缺失依赖；需协作权限，不接受包名或命令，同键重试不重复执行。 | 对 `article_id` 有 @use |
+| `ListArticleComments` | 否 | 读取 Article 评论及认证 actor、当前 can_write。 | 对 `article_id` 有 @read |
+| `ListArticleFiles` | 否 | 分页列出 Article 递归文件树及构建/登记主文件；每页核验当前权限与根绑定。 | 对 `article_id` 有 @read |
+| `ListArticles` | 否 | 列出调用者可读的 Article 登记及已编译 PDF 元数据；PDF URL 保持 HTTP 下载权限。 | 对“公共内容”有 @read |
 | `ListCatalogSemanticSearches` | 否 | 列出当前调用者可见的目录语义检索。 | 免检；核验页面主体与领域权限 |
 | `PrepareKnowledgeChat` | 是 | 准备条目聊天的发送或设置操作。 | 免检；核验同源网页登录与领域权限 |
 | `QueryResourceCatalog` | 否 | 读取带属性和分面的资源目录页。 | 免检；核验页面主体与领域权限 |
@@ -120,14 +120,14 @@ links:
 | `RegisterPaper` | 是 | 以调用者身份登记论文元数据，已有文献沿用其统一 ID。重试复用 idempotency_key。 | 免检 |
 | `ResumeExplanationReview` | 是 | 原请求者续接受阻的审核轮次。 | 免检 |
 | `SaveKnowledgeDetail` | 是 | 保存知识文件并通知目录。`text`（完整文件）和 `body`（仅正文）须恰好提供一个，均允许空字符串。 | 免检；核验同源网页登录与领域权限 |
-| `SearchArticleFiles` | 否 | 搜索 Article 可编辑源码，沿完整递归树，最多 200 条；空查询返回空结果。 | 对 `article_id` 有 @viewer |
+| `SearchArticleFiles` | 否 | 搜索 Article 可编辑源码，沿完整递归树，最多 200 条；空查询返回空结果。 | 对 `article_id` 有 @read |
 | `StartCatalogSemanticSearch` | 是 | 在所选资源目录启动语义检索。Paper 目录支持按 `project_id` 筛选。 | 免检；核验页面主体与领域权限 |
-| `StartExplanationMedia` | 是 | 生成视频或向已绑定作者请求分镜。 | 对 `address` 有 @contributor |
-| `StopArticleBuild` | 是 | 停止该 Article 的在途编译；需协作权限，保留原进程树停止行为。 | 对 `article_id` 有 @contributor |
-| `SubmitExplanationMediaReview` | 是 | 提交或重试已生成视频的独立审核。 | 对 `address` 有 @contributor |
-| `SubmitExplanationPageReview` | 是 | 提交固定 high 解释页的独立审核。 | 对 `address` 有 @contributor |
+| `StartExplanationMedia` | 是 | 生成视频或向已绑定作者请求分镜。 | 对 `address` 有 @use |
+| `StopArticleBuild` | 是 | 停止该 Article 的在途编译；需协作权限，保留原进程树停止行为。 | 对 `article_id` 有 @use |
+| `SubmitExplanationMediaReview` | 是 | 提交或重试已生成视频的独立审核。 | 对 `address` 有 @write |
+| `SubmitExplanationPageReview` | 是 | 提交固定 high 解释页的独立审核。 | 对 `address` 有 @write |
 | `SuggestCatalogResources` | 否 | 在调用者可见的资源中补全输入。 | 免检；核验页面主体与领域权限 |
-| `UpdateArticleBuildSettings` | 是 | 修改构建设置并通知资源索引；需协作权限。只填写需要改变的字段。 | 对 `article_id` 有 @contributor |
+| `UpdateArticleBuildSettings` | 是 | 修改构建设置并通知资源索引；需协作权限。只填写需要改变的字段。 | 对 `article_id` 有 @manage |
 
 ## 业务任务历史
 

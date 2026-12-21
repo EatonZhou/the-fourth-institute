@@ -1,12 +1,10 @@
-"""An AI backend is managed by its registrant and used by its use scope (decision_09ddd61a51e4).
+"""AI backend permissions under the default PAR scheme.
 
-Each execution account or model API has one ``aibackend`` resource.  The
-default scheme places it under "每个 AI 接入", gives its registrant ``@admin``
-and gives every principal in its use scope "使用 AI 接入".  The use scope is
-the backend's own ``grantees``; ``EVERYONE`` reaches every User and Resident.
+Registration records the creator. The use scope grants @use, while operators
+have @full on infrastructure. An explicit @manage grant does not confer @use.
 
 :module: security.identity-access
-:design: decision_09ddd61a51e4
+:design: decision_600ae27b0538
 """
 import pytest
 
@@ -36,58 +34,71 @@ def backend(resource_id, *grantees, registrant="owner"):
 
 
 def test_default_scheme_places_backends_and_names_who_manages_and_uses_them(permissions):
-    """默认方案：AI 接入在“共享”下，登记人管理，使用范围内的主体持有“使用 AI 接入”"""
+    """默认方案将 AI 接入放在共享基础设施下，管理员有完整权限，使用范围授予使用权"""
     from management_portal.permission_system.scheme.repository import builtin_documents
 
     document = builtin_documents()["default"]
     actions = {node["id"]: node for node in document["trees"]["A"]["nodes"]}
     resources = {node["id"]: node for node in document["trees"]["R"]["nodes"]}
     rules = {entry["id"]: entry for entry in document["entries"]}
-    assert actions["@use_backend"]["parent"] == "@contributor"
+    assert actions["@use"]["parent"] == "@full"
     assert (resources["@backends"]["parent"], resources["@backends"]["each"]) == ("@ai_backends", "aibackend")
-    assert resources["@ai_backends"]["parent"] == "@shared"
-    assert (rules["aibackend_registrant"]["relation"], rules["aibackend_registrant"]["a"]) == ("creator", "@admin")
-    assert (rules["aibackend_grantees"]["relation"], rules["aibackend_grantees"]["a"]) == ("grantees", "@use_backend")
+    assert resources["@ai_backends"]["parent"] == "@infrastructure"
+    assert actions["@manage"]["parent"] == "@full"
+    maintenance = rules["maintain_infrastructure"]
+    assert (maintenance["p"], maintenance["a"], maintenance["r"]) == ("@operators", "@full", "@infrastructure")
+    scope = rules["aibackend_grantees"]
+    assert (scope["relation"], scope["a"], scope["r"]) == ("grantees", "@use", "@backends")
     # No rule opens every backend at once: a public backend is public by its own use scope.
     assert not [entry for entry in document["entries"] if entry.get("r") == "@backends" and "p" in entry]
 
 
 def test_a_public_backend_is_used_by_everyone_and_managed_by_its_registrant(placed):
-    """使用范围为所有人：每个 User 和 Resident 都能用；只有登记人和 Portal 管理员能管理"""
+    """所有人都能使用公开接入，登记人获得明确授权后能管理"""
     placed.place(backend(PUBLIC, EVERYONE))
     for principal in ("owner", "member", "root", RESIDENT, OTHER_RESIDENT):
-        assert placed.holds(principal, "@use_backend", PUBLIC)
-    assert placed.holds("owner", "@admin", PUBLIC) and placed.holds("root", "@admin", PUBLIC)
+        assert placed.holds(principal, "@use", PUBLIC)
+    assert not placed.holds("owner", "@manage", PUBLIC)
+    placed.grant("owner", PUBLIC, "@manage")
+    assert placed.holds("owner", "@manage", PUBLIC) and placed.holds("root", "@manage", PUBLIC)
     for principal in ("member", RESIDENT):
-        assert not placed.holds(principal, "@admin", PUBLIC)
+        assert not placed.holds(principal, "@manage", PUBLIC)
 
 
 def test_a_private_backend_is_used_only_by_those_who_manage_it(placed):
-    """使用范围为空：只有登记人和 Portal 管理员能用"""
+    """空使用范围下管理员能用，单独授予登记人管理权不会授予使用权"""
     placed.place(backend(PRIVATE))
-    assert placed.holds("owner", "@use_backend", PRIVATE) and placed.holds("root", "@use_backend", PRIVATE)
+    assert placed.holds("root", "@use", PRIVATE)
+    assert not placed.holds("owner", "@use", PRIVATE)
+    placed.grant("owner", PRIVATE, "@manage")
+    assert placed.holds("owner", "@manage", PRIVATE)
+    assert not placed.holds("owner", "@use", PRIVATE)
+    placed.grant("owner", PRIVATE, "@use")
+    assert placed.holds("owner", "@use", PRIVATE)
     for principal in ("member", RESIDENT, OTHER_RESIDENT):
-        assert not placed.holds(principal, "@use_backend", PRIVATE)
+        assert not placed.holds(principal, "@use", PRIVATE)
 
 
 def test_the_use_scope_names_users_residents_lineages_and_projects(placed):
     """使用范围可以点名 User、Resident、Lineage 或 Project；Project 覆盖其中全部 Resident"""
     placed.place(backend(PRIVATE, "member", "Team"))
-    assert placed.holds("member", "@use_backend", PRIVATE) and placed.holds(RESIDENT, "@use_backend", PRIVATE)
-    assert not placed.holds(OTHER_RESIDENT, "@use_backend", PRIVATE)
+    assert placed.holds("member", "@use", PRIVATE) and placed.holds(RESIDENT, "@use", PRIVATE)
+    assert not placed.holds(OTHER_RESIDENT, "@use", PRIVATE)
     # Being in the use scope gives no way to manage the backend or hand it on.
-    assert not placed.holds("member", "@admin", PRIVATE)
+    assert not placed.holds("member", "@manage", PRIVATE)
 
 
 def test_changing_the_use_scope_swaps_its_entries_and_keeps_the_registrant(placed):
     """使用范围改变时旧范围的表项换成新范围的；登记人的管理权不变"""
     placed.place(backend(PUBLIC, EVERYONE))
-    assert placed.holds("member", "@use_backend", PUBLIC)
+    placed.grant("owner", PUBLIC, "@manage")
+    assert placed.holds("member", "@use", PUBLIC)
     placed.place(backend(PUBLIC, OTHER_RESIDENT))
-    assert not placed.holds("member", "@use_backend", PUBLIC) and not placed.holds(RESIDENT, "@use_backend", PUBLIC)
-    assert placed.holds(OTHER_RESIDENT, "@use_backend", PUBLIC) and placed.holds("owner", "@admin", PUBLIC)
+    assert not placed.holds("member", "@use", PUBLIC) and not placed.holds(RESIDENT, "@use", PUBLIC)
+    assert placed.holds(OTHER_RESIDENT, "@use", PUBLIC) and placed.holds("owner", "@manage", PUBLIC)
+    assert not placed.holds("owner", "@use", PUBLIC)
     placed.place(backend(PUBLIC, EVERYONE))
-    assert placed.holds("member", "@use_backend", PUBLIC) and placed.holds(RESIDENT, "@use_backend", PUBLIC)
+    assert placed.holds("member", "@use", PUBLIC) and placed.holds(RESIDENT, "@use", PUBLIC)
 
 
 def test_a_backend_made_for_an_existing_account_is_public_and_has_no_registrant(placed):
@@ -96,18 +107,20 @@ def test_a_backend_made_for_an_existing_account_is_public_and_has_no_registrant(
     assert aibackend_store.reconcile({"account:codex_one": "codex_one", "api:kimi_primary": "kimi_primary"}) == first
     record = aibackend_store.get(first["account:codex_one"])
     assert record["grantees"] == [EVERYONE] and "created_by" not in record
-    assert placed.holds("member", "@use_backend", record["resource_id"]) and placed.holds(RESIDENT, "@use_backend", record["resource_id"])
-    assert not placed.holds("member", "@admin", record["resource_id"]) and placed.holds("root", "@admin", record["resource_id"])
+    assert placed.holds("member", "@use", record["resource_id"]) and placed.holds(RESIDENT, "@use", record["resource_id"])
+    assert not placed.holds("member", "@manage", record["resource_id"]) and placed.holds("root", "@manage", record["resource_id"])
     assert aibackend_store.reconcile({"api:kimi_primary": "kimi_primary"}) == {"api:kimi_primary": first["api:kimi_primary"]}
     assert aibackend_store.by_key("account:codex_one") is None
-    assert not placed.holds("member", "@use_backend", record["resource_id"])
+    assert not placed.holds("member", "@use", record["resource_id"])
 
 
 def test_a_registered_account_names_its_registrant_and_routes_share_their_api_backend(placed):
     """登记账号的调用者成为登记人；调用同一模型 API 的各条路线属于同一个 AI 接入"""
     own = aibackend_store.ensure(aibackend_store.registration_key({"account_id": "codex_mine", "kind": "subscription_login"}),
                                  actor="owner")
-    assert own["created_by"] == "owner" and placed.holds("owner", "@admin", own["resource_id"])
+    assert own["created_by"] == "owner"
+    assert not placed.holds("owner", "@manage", own["resource_id"])
+    assert placed.holds("root", "@manage", own["resource_id"])
     # Registering it again keeps the first registrant.
     assert aibackend_store.ensure("account:codex_mine", actor="member")["created_by"] == "owner"
     routes = [{"account_id": name, "kind": "api_profile", "config": {"api_id": "kimi_primary"}} for name in ("kimi_a", "kimi_b")]
@@ -115,7 +128,7 @@ def test_a_registered_account_names_its_registrant_and_routes_share_their_api_ba
 
 
 def test_account_instructions_are_judged_on_the_backend_of_the_account(placed, monkeypatch):
-    """按账号或模型 API 调用的指令按它所属的 AI 接入判定：管理要 admin，使用要“使用 AI 接入”"""
+    """账号与模型 API 指令在所属接入上分别检查 @manage 和 @use"""
     from management_portal import permission_system
     from management_portal.execution.accounts import backends
 
@@ -124,6 +137,10 @@ def test_account_instructions_are_judged_on_the_backend_of_the_account(placed, m
     monkeypatch.setattr(backends, "account_backends", lambda ids, arguments=None: {"codex_mine": {"aibackend": mine}})
     monkeypatch.setattr(backends, "api_backends", lambda ids, arguments=None: {"kimi_primary": {"aibackend": shared}})
     account, api = {"account_id": "codex_mine"}, {"api_id": "kimi_primary"}
+    assert not permission_system.allows("owner", "UpdateProviderAccount", account)
+    placed.grant("owner", mine, "@manage")
+    assert not permission_system.allows("owner", "CheckProviderAccount", account)
+    placed.grant("owner", mine, "@use")
     for instruction in ("UpdateProviderAccount", "DeleteProviderAccount", "CreateProviderAccountLogin", "CheckProviderAccount"):
         assert permission_system.allows("owner", instruction, account) and permission_system.allows("root", instruction, account)
         assert not permission_system.allows("member", instruction, account)
@@ -142,29 +159,33 @@ def test_account_instructions_are_judged_on_the_backend_of_the_account(placed, m
 def test_setting_the_use_scope_replaces_it_and_refuses_unknown_principals(placed):
     """SetBackendUseScope 整体替换使用范围，重复提交不产生变化；不认识的对象被拒绝"""
     backend_id = aibackend_store.ensure("account:codex_mine", actor="owner")["resource_id"]
-    assert not placed.holds("member", "@use_backend", backend_id)
+    assert not placed.holds("member", "@use", backend_id)
     record = aibackend_store.set_grantees(backend_id, [EVERYONE])
-    assert record["grantees"] == [EVERYONE] and placed.holds("member", "@use_backend", backend_id) and placed.holds(RESIDENT, "@use_backend", backend_id)
+    assert record["grantees"] == [EVERYONE] and placed.holds("member", "@use", backend_id) and placed.holds(RESIDENT, "@use", backend_id)
     assert aibackend_store.set_grantees(backend_id, [EVERYONE])["version"] == record["version"]
     narrowed = aibackend_store.set_grantees(backend_id, ["member", OTHER_RESIDENT])
     assert narrowed["grantees"] == sorted(["member", OTHER_RESIDENT]) and narrowed["version"] == record["version"] + 1
-    assert placed.holds("member", "@use_backend", backend_id) and placed.holds(OTHER_RESIDENT, "@use_backend", backend_id)
-    assert not placed.holds(RESIDENT, "@use_backend", backend_id)
+    assert placed.holds("member", "@use", backend_id) and placed.holds(OTHER_RESIDENT, "@use", backend_id)
+    assert not placed.holds(RESIDENT, "@use", backend_id)
     with pytest.raises(ValueError):
         aibackend_store.set_grantees(backend_id, ["nobody_registered"])
     assert aibackend_store.set_grantees(backend_id, [])["grantees"] == []
-    assert not placed.holds("member", "@use_backend", backend_id) and placed.holds("owner", "@use_backend", backend_id)
+    for principal in ("member", OTHER_RESIDENT, "owner"):
+        assert not placed.holds(principal, "@use", backend_id)
+    assert placed.holds("root", "@use", backend_id)
 
 
 def test_access_reports_what_each_caller_may_do_and_hides_the_scope_from_users(placed):
     """账号列表按调用者过滤：只有使用范围内的人和管理者看得到；使用范围只对管理者返回"""
     from management_portal.execution.accounts import backends
 
-    aibackend_store.ensure("account:codex_mine", actor="owner", grantees=("member",))
+    mine = aibackend_store.ensure("account:codex_mine", actor="owner", grantees=("member",))
+    placed.grant("owner", mine["resource_id"], "@manage")
     aibackend_store.ensure("account:codex_site", grantees=(EVERYONE,))
     keys = ["account:codex_mine", "account:codex_site"]
     owner, member, other = (backends.access(actor, keys) for actor in ("owner", "member", RESIDENT))
     assert owner["account:codex_mine"]["manage"] and owner["account:codex_mine"]["use_scope"] == ["member"]
+    assert not owner["account:codex_mine"]["use"]
     assert member["account:codex_mine"] == {"aibackend_id": owner["account:codex_mine"]["aibackend_id"], "use": True, "manage": False}
     assert not other["account:codex_mine"]["use"] and other["account:codex_site"]["use"]
     rows = [{"account_id": "codex_mine"}, {"account_id": "codex_site"}, {"account_id": "builtin_without_backend"}]
@@ -218,7 +239,7 @@ def test_the_backend_picker_offers_only_accounts_the_principal_may_use(placed, m
             for name in ("codex_mine", "codex_site")]
     monkeypatch.setattr(registration_store, "registrations", lambda provider=None: rows)
     monkeypatch.setattr(registration_store, "backend_registrations", lambda ids: registration_store.registrations())
-    aibackend_store.ensure("account:codex_mine", actor="owner")
+    aibackend_store.ensure("account:codex_mine", actor="owner", grantees=("owner",))
     aibackend_store.ensure("account:codex_site", grantees=(EVERYONE,))
     catalog = {"models": ["m"], "backends": [{"backend": "codex", "recommended_route": "codex_mine", "routes": [
         {"account_id": "codex_mine", "backend_route_id": "codex_mine"}, {"account_id": "codex_site", "backend_route_id": "codex_site"}]}]}
@@ -240,7 +261,7 @@ def test_browser_and_isa_pick_routes_for_the_target_principal(placed, monkeypatc
              "kind": "subscription_login", "config": {}} for account in ("private", "public")]
     monkeypatch.setattr(registration_store, "registrations", lambda provider=None: rows)
     monkeypatch.setattr(registration_store, "backend_registrations", lambda ids: registration_store.registrations())
-    aibackend_store.ensure("account:private", actor="owner")
+    aibackend_store.ensure("account:private", actor="owner", grantees=("owner",))
     aibackend_store.ensure("account:public", grantees=(EVERYONE,))
     catalog = {"backends": [{"backend": "codex", "recommended_route": "private", "routes": [
         {"account_id": row["account_id"], "backend_route_id": row["route_id"]} for row in rows]}]}

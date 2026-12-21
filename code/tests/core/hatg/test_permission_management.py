@@ -30,7 +30,8 @@ def world(permissions):  # noqa: F811
     permissions.users("alice")
     permissions.users("bob", "carol", category="intern")
     permissions.place(Fact("project", PROJECT), Fact("lineage", LINEAGE, {"project": PROJECT}))
-    permissions.grant("alice", LINEAGE, "@admin")
+    permissions.grant("alice", PROJECT, "@full")
+    permissions.grant("bob", LINEAGE, "@read")
     return permissions
 
 
@@ -42,26 +43,26 @@ def test_entries_name_a_nodes_and_ask_the_instruction_on_their_resource(world):
     不能在那里写入表项的主体不能修改或删除那里的表项；指向不存在的表项按不存在返回。
     调用信封给出 expected_version 时按表项版本比较，版本已变化返回 instruction.version_conflict；不给时按当前内容提交。
     """
-    entry = call("CreatePermissionEntry", "alice", p="bob", a="@contributor", r=LINEAGE)["entry"]
+    entry = call("CreatePermissionEntry", "alice", p="bob", a="@write", r=LINEAGE)["entry"]
     entry_id = entry["entry_id"]
-    assert entry["a"] == "@contributor" and entry["version"] == 1 and entry["disabled"] is False and "origin" not in entry
+    assert entry["a"] == "@write" and entry["version"] == 1 and entry["disabled"] is False and "origin" not in entry
     with pytest.raises(ValueError, match="A 树"):
         call("CreatePermissionEntry", "alice", p="bob", a="contributor", r=LINEAGE)
-    for name, arguments in (("CreatePermissionEntry", {"p": "carol", "a": "@viewer", "r": LINEAGE}),
+    for name, arguments in (("CreatePermissionEntry", {"p": "carol", "a": "@read", "r": LINEAGE}),
                             ("UpdatePermissionEntry", {"entry_id": entry_id, "disabled": True}),
                             ("DeletePermissionEntry", {"entry_ids": [entry_id]})):
         with pytest.raises(InstructionError) as refused:
             attempt(name, "bob", arguments)
         assert refused.value.code == "instruction.forbidden"
     with pytest.raises(InstructionError) as refused:
-        attempt("UpdatePermissionEntry", "alice", {"entry_id": entry_id, "r": "@shared"})
-    assert refused.value.code == "instruction.forbidden" and refused.value.details["target_id"] == "@shared"
+        attempt("UpdatePermissionEntry", "alice", {"entry_id": entry_id, "r": "@operations"})
+    assert refused.value.code == "instruction.forbidden" and refused.value.details["target_id"] == "@operations"
     with pytest.raises(InstructionError) as missing:
         attempt("DeletePermissionEntry", "alice", {"entry_ids": ["entry_000000000000"]})
     assert missing.value.code == "instruction.not_found"
-    assert world.holds("bob", "@contributor", LINEAGE)
+    assert world.holds("bob", "@write", LINEAGE)
     disabled = call("UpdatePermissionEntry", "alice", entry_id=entry_id, expected_version=1, disabled=True)["entry"]
-    assert disabled["disabled"] is True and disabled["version"] == 2 and not world.holds("bob", "@contributor", LINEAGE)
+    assert disabled["disabled"] is True and disabled["version"] == 2 and not world.holds("bob", "@write", LINEAGE)
     with pytest.raises(InstructionError) as stale:
         call("UpdatePermissionEntry", "alice", entry_id=entry_id, expected_version=1, disabled=False)
     assert stale.value.code == "instruction.version_conflict"
@@ -73,15 +74,15 @@ def test_entries_name_a_nodes_and_ask_the_instruction_on_their_resource(world):
 
 
 def administrators_entry(world):
-    [entry] = call("ListPermissionEntries", "portal", p="@portal_admins", a="@actions", r="@shared")["entries"]
+    [entry] = call("ListPermissionEntries", "portal", p="@operators", a="@full", r="@operations")["entries"]
     return entry
 
 
 def test_a_member_cannot_delete_the_administrators_entry(world):
     """一般用户不能删除管理员表项
 
-    默认方案中 (@portal_admins, @actions, @shared) 让 Portal 管理员拥有全部权限。删除在入口
-    按表项已保存的 r 判定：一般用户 alice 在“共享”上没有 @admin，删除被拒绝，表项还在。
+    默认方案中 (@operators, @full, @operations) 让 Portal 管理员拥有运维权限。删除在入口
+    按表项已保存的 r 判定：一般用户 alice 在运维资源上没有 @manage，删除被拒绝，表项还在。
     """
     entry = administrators_entry(world)
     with pytest.raises(InstructionError) as refused:
@@ -93,14 +94,14 @@ def test_a_member_cannot_delete_the_administrators_entry(world):
 def test_a_member_cannot_take_over_the_administrators_entry(world):
     """一般用户不能把管理员表项的 p 改成自己、r 改到自己管理的 Project
 
-    一般用户 alice 管理所有 Project，在新的 r 上能写入表项；修改在入口还按表项已保存的 r 判定，
-    alice 在“共享”上没有 @admin，修改被拒绝，表项原样保留。
+    alice 获得了目标 Project 的完整权限，在新的 r 上能写入表项；修改在入口还按表项已保存的 r 判定，
+    alice 在运维资源上没有 @manage，修改被拒绝，表项原样保留。
     """
     entry = administrators_entry(world)
     with pytest.raises(InstructionError) as refused:
         attempt("UpdatePermissionEntry", "alice", {"entry_id": entry["entry_id"], "expected_version": entry["version"],
                                                    "p": "alice", "r": PROJECT})
-    assert refused.value.code == "instruction.forbidden" and refused.value.details["target_id"] == "@shared"
+    assert refused.value.code == "instruction.forbidden" and refused.value.details["target_id"] == "@operations"
     assert administrators_entry(world) == entry
 
 
@@ -109,12 +110,12 @@ def test_a_batch_delete_writes_nothing_when_one_entry_is_refused(world):
 
     alice 能删除自己 Lineage 上的表项，但不能删除管理员表项；两条一起删除时被拒绝，自己 Lineage 上的那条也还在。
     """
-    own = call("CreatePermissionEntry", "alice", p="carol", a="@viewer", r=LINEAGE)["entry"]
+    own = call("CreatePermissionEntry", "alice", p="carol", a="@read", r=LINEAGE)["entry"]
     entry = administrators_entry(world)
     with pytest.raises(InstructionError) as refused:
         attempt("DeletePermissionEntry", "alice", {"entry_ids": [own["entry_id"], entry["entry_id"]]})
     assert refused.value.code == "instruction.forbidden"
-    assert world.holds("carol", "@viewer", LINEAGE) and administrators_entry(world) == entry
+    assert world.holds("carol", "@read", LINEAGE) and administrators_entry(world) == entry
     assert attempt("DeletePermissionEntry", "alice", {"entry_ids": [own["entry_id"]]})["deleted"] == [own["entry_id"]]
 
 
@@ -125,13 +126,13 @@ def test_inspection_checks_and_loans_use_a_nodes(world):
     principal_id 必填，查看自己也要写明；查看自己不需要表项，实习用户查看别人被拒绝，管理员可以。
     CheckPermission 与 CreateTemporaryCredential 用 a 参数，GetEffectivePermissions 的 temporary 列表也报告 a。
     """
-    world.grant("bob", LINEAGE, "@contributor")
+    world.grant("bob", LINEAGE, "@write")
     with pytest.raises(ValueError, match="principal_id"):
         call("GetEffectivePermissions", "bob")
     effective = call("GetEffectivePermissions", "bob", principal_id="bob")
     assert "levels" not in effective and effective["user_category"] == "intern"
-    assert LINEAGE in effective["coverage"]["@contributor"]["permit"]
-    assert LINEAGE not in effective["coverage"]["@admin"]["permit"]
+    assert LINEAGE in effective["coverage"]["@write"]["permit"]
+    assert LINEAGE not in effective["coverage"]["@manage"]["permit"]
     bob = InstructionContext(caller="bob", entry="web")
     for name in ("GetEffectivePermissions", "CheckPermission"):
         assert permission_system.authorize_reads(instruction_catalog()[name], [{"principal_id": "bob"}], bob) == [None]
@@ -142,12 +143,12 @@ def test_inspection_checks_and_loans_use_a_nodes(world):
     carol = InstructionContext(caller="carol", entry="web")
     assert permission_system.authorize_reads(instruction_catalog()["GetEffectivePermissions"], [{"principal_id": "bob"}], carol) == [None]
     assert call("GetEffectivePermissions", "carol", principal_id="bob")["principal_id"] == "bob"
-    assert call("CheckPermission", "alice", principal_id="bob", a="@contributor", resource_id=LINEAGE)["allowed"] is True
-    assert call("CheckPermission", "alice", principal_id="bob", a="@admin", resource_id=LINEAGE)["allowed"] is False
-    loan = call("CreateTemporaryCredential", "alice", principal_id="carol", a="@viewer", resource_id=LINEAGE)
-    assert loan["a"] == "@viewer" and "level" not in loan
+    assert call("CheckPermission", "alice", principal_id="bob", a="@write", resource_id=LINEAGE)["allowed"] is True
+    assert call("CheckPermission", "alice", principal_id="bob", a="@manage", resource_id=LINEAGE)["allowed"] is False
+    loan = call("CreateTemporaryCredential", "alice", principal_id="carol", a="@read", resource_id=LINEAGE)
+    assert loan["a"] == "@read" and "level" not in loan
     [listed] = call("GetEffectivePermissions", "alice", principal_id="alice")["temporary"]
-    assert listed["a"] == "@viewer" and listed["issued_by"] == "alice" and listed["principal_id"] == "carol"
+    assert listed["a"] == "@read" and listed["issued_by"] == "alice" and listed["principal_id"] == "carol"
 
 
 def test_temporary_credentials_are_rows_that_end_with_their_task_or_time(world):
@@ -158,15 +159,15 @@ def test_temporary_credentials_are_rows_that_end_with_their_task_or_time(world):
     """
     resident = "resident_aaaaaaaaaaaa"
     world.place(Fact("resident", resident, {"lineage": "lineage_bbbbbbbbbbbb"}))
-    world.deny("alice", "decision_aaaaaaaaaaaa", "@admin")
+    world.deny("alice", "decision_aaaaaaaaaaaa", "@manage")
     with pytest.raises(PermissionError, match="没有"):
-        call("CreateTemporaryCredential", "bob", principal_id=resident, a="@admin", resource_id=LINEAGE)
+        call("CreateTemporaryCredential", "bob", principal_id=resident, a="@manage", resource_id=LINEAGE)
     # 随消息签发的任务凭证先在准备阶段停用、受理后启用，由 test_d066_permission_contract 的 prepared_* 用例覆盖；
     # 没有本人准备且尚未受理的输入时，签发被拒绝。
     with pytest.raises(PermissionError, match="尚未受理"):
-        call("CreateTemporaryCredential", "alice", principal_id=resident, a="@admin", resource_id=LINEAGE, message_id="msg_done")
+        call("CreateTemporaryCredential", "alice", principal_id=resident, a="@manage", resource_id=LINEAGE, message_id="msg_done")
 
-    timed = call("CreateTemporaryCredential", "alice", principal_id="carol", a="@viewer", resource_id=LINEAGE,
+    timed = call("CreateTemporaryCredential", "alice", principal_id="carol", a="@read", resource_id=LINEAGE,
                  expires_in_seconds=600)
     with pytest.raises(PermissionError, match="签发者"):
         call("UpdateTemporaryCredential", "carol", credential_id=timed["credential_id"], expires_in_seconds=3600)

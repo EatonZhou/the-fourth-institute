@@ -22,4 +22,4 @@ def test_hold_schema_matches_adjacent_queue_controls(permissions):
         schema = result.result["schema"]
         assert schema["mutates"] is True
         assert schema["permission"] == {"required": True, "requirements": [
-            {"element": name, "argument": "resident_id", "a": "@contributor", "types": ["resident"]}]}
+            {"element": name, "argument": "resident_id", "a": "@write", "types": ["resident"]}]}

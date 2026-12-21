@@ -176,12 +176,13 @@ def test_configuration_instructions_require_shared_admin(monkeypatch):
     accounts = {key: {'account_id': key, 'kind': 'subscription_login'} for key in ('first', 'second')}
     monkeypatch.setattr(backends.registration_store, 'registration', accounts.get)
     first = backends.account_registered(accounts['first'], manager)
+    permissions.grant(manager, first['resource_id'], '@manage')
     backends.account_registered(accounts['second'], '', use_scope=[manager])
     root = Path(__file__).resolve().parents[3]
     default = json.loads((root / 'management_portal/permission_system/scheme/builtin/default.json').read_text())
     declarations = {d.name: d for d in DECLARATIONS}
     for name in owner.HANDLERS:
-        assert default['instructions'][name] == {'a': '@admin'}
+        assert default['instructions'][name] == {'a': '@manage'}
         assert permission_system.allows(manager, name, {'account_id': 'first'})
         assert not permission_system.allows(manager, name, {'account_id': 'second'})
         assert declarations[name].owner == 'execution'

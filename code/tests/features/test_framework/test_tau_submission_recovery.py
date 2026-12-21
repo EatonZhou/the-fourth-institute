@@ -328,6 +328,10 @@ def test_settle_one_rejected_workflow_delivery(tmp_path, monkeypatch, scenario):
                            exception_response=lambda _, exc: pytest.fail(str(exc)),
                            serve_bytes=None, unavailable_response=None)
     before = records.get(run_id)
+    from management_portal import permission_system
+    monkeypatch.setattr(permission_system, "allows",
+                        lambda user, name, args: user == "requester" and name == "CancelTestRun"
+                        and args == {"run_id": run_id})
     assert http.settle_tau_delivery(None, None, "another-actor")[0] == 403
     if scenario == "busy":
         with slots.exclusive("tau-module:platform.core", stop=lambda: True) as acquired:

@@ -207,12 +207,12 @@ def test_a_project_commits_with_its_creator_and_its_place_in_the_permission_tree
     project.create_project({"id": "Made"}, actor="alice")
     assert project_registry.project("Made")["created_by"] == "alice"
     assert permissions.store.paths("R", ["Made"])["Made"][-2:] == ["@projects", "Made"]
-    assert permissions.holds("alice", "@admin", "Made")
+    assert permissions.holds("alice", "@full", "Made")
 
     def fails(*_args, **_kwargs):
         raise RuntimeError("placing failed")
     with monkeypatch.context() as patch:
-        patch.setattr(par.PARPermissions, "sync_resource", fails)
+        patch.setattr(par.PARPermissions, "register_project_permissions", fails)
         with pytest.raises(RuntimeError, match="placing failed"):
             project.create_project({"id": "Lost"}, actor="alice", operation_id='lost-project')
     assert project_registry.project("Lost") is None

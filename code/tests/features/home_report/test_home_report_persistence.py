@@ -446,7 +446,7 @@ def test_creation_keeps_user_initiator_and_syncs_permissions_in_own_transaction(
     from tests.support.workspace_rename_test_support import WID
     from management_portal.permission_system.facts import Fact
     explanations.permissions.place(Fact('resident',resident))
-    explanations.permissions.grant(resident,WID,'@viewer')
+    explanations.permissions.grant(resident,WID,'@read')
     with execution_scope('report-input-fixture'):
         record=store.create(RID,{'explanation_target':explanations.ref},resident)
     assert record['created_by']==resident and record['created_for']=='bob'
@@ -521,9 +521,9 @@ def test_actual_par_report_actions_and_read_revocation(reports,monkeypatch):
         # Creator mutation rights come from PAR, while outsiders stay denied.
         store.authorize('alice','UpdateResource',RID)
         with pytest.raises(PermissionError): store.authorize('bob','UpdateResource',RID)
-        permissions.grant('bob',RID,a='@contributor')
+        permissions.grant('bob',RID,a='@write')
         store.authorize('bob','UpdateResource',RID)
-        permissions.deny('bob',RID,a='@contributor')
+        permissions.deny('bob',RID,a='@write')
         with pytest.raises(PermissionError): store.authorize('bob','UpdateResource',RID)
         permissions.deny('alice',RID)
         with pytest.raises(PermissionError): store.response(RID,'alice',1)

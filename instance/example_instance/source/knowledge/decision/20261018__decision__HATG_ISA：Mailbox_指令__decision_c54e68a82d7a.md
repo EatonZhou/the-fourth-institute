@@ -40,15 +40,15 @@ Mailbox 指令读取和整理两种收件：User 的 Mailbox 列出这位用户�
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `GetMailbox` | 否 | 读取一个 Resident 或一位 User 的 Mailbox | 对 `resident_id` 有 @viewer；对 `user_id` 有 @admin |
-| `WatchMailbox` | 否（流式） | 从返回游标继续等待 User Mailbox 变化 | 对 `user_id` 有 @admin |
-| `ClearMailbox` | 是 | 清空一个 Mailbox：Resident 的全部等待消息，或 User 的 Mailbox 条目与未读状态 | 对 `resident_id` 有 @contributor；对 `user_id` 有 @admin |
-| `MoveMailboxItems` | 是 | 调整 Resident 等待消息的顺序，包括移到队首 | 对 `resident_id` 有 @contributor |
-| `MergeMailboxItems` | 是 | 把若干条等待消息合并为一条 Mailbox 群体消息 | 对 `resident_id` 有 @contributor |
-| `SplitMailboxItem` | 是 | 把尚未执行的群体消息拆回原来的消息 | 对 `resident_id` 有 @contributor |
-| `RequeueMessage` | 是 | 把停止或失败的一轮放回队列：原请求以原消息 ID、发送者、时间和正文回到队首，随它送达的 info 重新等待，随下一条请求送达。接受最近几轮中停止或失败的请求，以及已接收但丢失执行位置的 queued 请求；后者必须保有同一 Resident 的完整原消息和接收封装。群体按原成员和顺序恢复，缺原件、前像冲突或成员已有其他执行位置时拒绝。原请求已在等待或正在处理时不重复入队；不从 prompt 或发送方副本重建原件。这是显式恢复，User 与 Resident 按相同的整理权限执行，不受后台自动恢复次数限制，也不消耗该次数。 | 对 `resident_id` 有 @contributor |
-| `InjectMailboxItem` | 是 | 把一条等待消息立即交给当前正在进行的工作 | 对 `resident_id` 有 @contributor |
-| `CreateNotification` | 是 | 向人类参与者发送通知，写入其 Mailbox 的“通知”栏 | 对“共享”有 @message |
+| `GetMailbox` | 否 | 读取一个 Resident 或一位 User 的 Mailbox | 对 `resident_id` 有 @read；对 `user_id` 有 @manage |
+| `WatchMailbox` | 否（流式） | 从返回游标继续等待 User Mailbox 变化 | 对 `user_id` 有 @manage |
+| `ClearMailbox` | 是 | 清空一个 Mailbox：Resident 的全部等待消息，或 User 的 Mailbox 条目与未读状态 | 对 `resident_id` 有 @write；对 `user_id` 有 @write |
+| `MoveMailboxItems` | 是 | 调整 Resident 等待消息的顺序，包括移到队首 | 对 `resident_id` 有 @write |
+| `MergeMailboxItems` | 是 | 把若干条等待消息合并为一条 Mailbox 群体消息 | 对 `resident_id` 有 @write |
+| `SplitMailboxItem` | 是 | 把尚未执行的群体消息拆回原来的消息 | 对 `resident_id` 有 @write |
+| `RequeueMessage` | 是 | 把停止或失败的一轮放回队列：原请求以原消息 ID、发送者、时间和正文回到队首，随它送达的 info 重新等待，随下一条请求送达。接受最近几轮中停止或失败的请求，以及已接收但丢失执行位置的 queued 请求；后者必须保有同一 Resident 的完整原消息和接收封装。群体按原成员和顺序恢复，缺原件、前像冲突或成员已有其他执行位置时拒绝。原请求已在等待或正在处理时不重复入队；不从 prompt 或发送方副本重建原件。这是显式恢复，User 与 Resident 按相同的整理权限执行，不受后台自动恢复次数限制，也不消耗该次数。 | 对 `resident_id` 有 @write |
+| `InjectMailboxItem` | 是 | 把一条等待消息立即交给当前正在进行的工作 | 对 `resident_id` 有 @write |
+| `CreateNotification` | 是 | 向人类参与者发送通知，写入其 Mailbox 的“通知”栏 | 对“公共内容”有 @communicate |
 | `UpdateMailboxItem` | 是 | 更新调用者自己的 Mailbox 标记，省略的标记保持原值。通知只能修改已读状态；聊天室 @ 提及仍提醒。 | 免检 |
 
 ## 读取

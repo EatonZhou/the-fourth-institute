@@ -30,8 +30,8 @@ def restricted(permissions):
                       Fact("lineage", L, {"project": "Hidden"}),
                       Fact("resident", R, {"lineage": L}),
                       Fact("decision", D, {"project": "Hidden"}))
-    permissions.grant("intern", "Allowed", "@admin")
-    permissions.deny("intern", "Hidden", "@admin")
+    permissions.grant("intern", "Allowed", "@full")
+    permissions.deny("intern", "Hidden", "@full")
     return permissions
 
 

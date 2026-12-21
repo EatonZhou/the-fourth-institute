@@ -210,7 +210,7 @@ def test_wall_search_filters_before_observing_and_checks_project(run, monkeypatc
     monkeypatch.setattr(type(store), "load", lambda _: records)
     monkeypatch.setattr(type(store), "get", lambda _, key: next(row for row in records if row["search_id"] == key))
     reads = []
-    monkeypatch.setattr(permission_system, "allows_roles", lambda actor, roles: actor == "owner" and roles == [("@viewer", "visible")])
+    monkeypatch.setattr(permission_system, "allows_roles", lambda actor, roles: actor == "owner" and roles == [("@read", "visible")])
     monkeypatch.setattr(jobs, "get_search", lambda surface, key, actor: reads.append((surface, key, actor)) or {"search_id": key})
     assert run("ListWallSearches", {"project": "portal"}).result == {"searches": [{"search_id": "visible"}]}
     assert reads == [("wall", "visible", "owner")]

@@ -61,29 +61,29 @@ links:
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
 | `GetPermissionSystem` | 否 | 权限系统开关 `enabled`、启用方案及其版本、实例由哪版规则在何时生成、是否需要重新生成；`allows` 提供 Create/Update/Delete/ActivatePermissionScheme 的方案操作判定，并保留三条表项写指令的通用入口标记；它不替代对具体表项或目标 r 的授权。表项按钮应使用 ListPermissionEntries 返回的逐行或目标 r 的 `allows`（见该指令），服务端再次按实际对象判定；不返回过渡字段 `can_manage` | 免检 |
-| `SetPermissionSystemEnabled` | 是 | Portal 管理员开启或关闭全站权限方案检查，返回生效的 `enabled`；值与当前相同时不写入。改变时在同一事务中把权限版本加一，新值从下一次检查起在所有进程生效 | 只有 Portal 管理员（包括管理员的个人 AMA Resident），在方案之前判定，开关开或关都一样；默认方案中的分类（对“Portal”有 @admin）不参与判定 |
+| `SetPermissionSystemEnabled` | 是 | Portal 管理员开启或关闭全站权限方案检查，返回生效的 `enabled`；值与当前相同时不写入。改变时在同一事务中把权限版本加一，新值从下一次检查起在所有进程生效 | 只有 Portal 管理员（包括管理员的个人 AMA Resident），在方案之前判定，开关开或关都一样；默认方案中的分类（对“权限管理”有 @manage）不参与判定 |
 | `ListPermissionSchemes` | 否 | 内置方案（默认方案）与自定义方案，标出启用的方案和内置方案（`builtin`），报告每个方案实例中的表项数；复制而来的方案带来源方案 ID（`source_scheme_id`，没有来源时为空串）和来源是否已改变（`outdated`） | 免检 |
 | `GetPermissionScheme` | 否 | 方案规则全文、版本与修改者、是否内置（`builtin`）；`unmapped` 列出规则没有分类的 A 元素；复制而来的方案带 `source`（见下文“来源记录”）；内置方案跟随发布写回过实例，或跟随只改指令分类、有元素换了分类的发布时，带顶层 `last_merge`，形状与 `source.last_merge` 相同，`source_scheme_id` 是方案自己（只改分类时实例不动，`auth_diff` 只报告移动元素）；可选同时返回词汇（对象类型、所属关系、主体选择器、资源类型、User 分类、全部指令及参数；每条指令带 `elements`，即它声明的判定槽，每项是一个 A 元素：`{element, argument, types?, optional?, via?, place?}` 或 `{element, fixed}`）。规则的 `instructions` 写 `{"<A 元素>": {"a": <A 树分类节点>, "r": <R 树分类节点，只用于固定槽>}}` | 免检 |
-| `CreatePermissionScheme` | 是 | 创建方案并生成或复制实例，记录来源规则。 | 对“共享”有 @admin |
-| `UpdatePermissionScheme` | 是 | 保存自定义规则；信封 expected_version 比较版本。来源合并保留实例编辑与临时凭证。 | 对“共享”有 @admin |
-| `DeletePermissionScheme` | 是 | 删除自定义方案及其实例和来源记录；内置方案和启用的方案不能删除；调用信封给出 `expected_version` 时按方案版本比较 | 对“共享”有 @admin |
-| `ActivatePermissionScheme` | 是 | 补齐并启用方案；管理员保底放行。 | 对“共享”有 @admin |
+| `CreatePermissionScheme` | 是 | 创建方案并生成或复制实例，记录来源规则。 | 对“权限管理”有 @manage |
+| `UpdatePermissionScheme` | 是 | 保存自定义规则；信封 expected_version 比较版本。来源合并保留实例编辑与临时凭证。 | 对“权限管理”有 @manage |
+| `DeletePermissionScheme` | 是 | 删除自定义方案及其实例和来源记录；内置方案和启用的方案不能删除；调用信封给出 `expected_version` 时按方案版本比较 | 对“权限管理”有 @manage |
+| `ActivatePermissionScheme` | 是 | 补齐并启用方案；管理员保底放行。 | 对“权限管理”有 @manage |
 | `GetPermissionNode` | 否 | 方案实例中 P、A、R 树上的一个节点或元素：位置、祖先链、直接子节点（分页） | 免检 |
 | `SearchPermissionNodes` | 否 | 在一棵树中按 ID 或标题查找节点：声明的分类节点与指令元素在前，实例中的元素在后 | 免检 |
-| `ListPermissionEntries` | 否 | 按 p、a、r 筛选并分页列出表项（`cursor` + `limit`，结果带 `total`，还有下一页时带 `next_cursor`）；每个节点可按 `exact`（节点本身）、`ancestors`（节点及其祖先，即判定会读到的表项）或 `subtree`（节点及其下全部节点）匹配；还可按效果、停用、临时凭证筛选。`p` 与 `r` 至少给一个，没有“省略即列出自己”；列出整个实例用 `r=@portal`、`r_scope=subtree`。每条表项带 `allows`（UpdatePermissionEntry、DeletePermissionEntry），按它自己的 r 报告调用者能否修改、删除它；给出 r 时结果另带 `allows`（CreatePermissionEntry、DeletePermissionEntry），报告能否在这个 r 上写入、删除表项 | 给出 p 时对 p 所指的主体或节点有 @admin，给出 r 时对 r 有 @viewer |
-| `CreatePermissionEntry` | 是 | 在实例中写入一条表项 (p, a, r, permit/deny)，可直接写为停用 | 对 r 有 @admin |
-| `UpdatePermissionEntry` | 是 | 修改一条表项的效果、p、a、r 或停用标记；调用信封给出 `expected_version` 时按表项版本比较，版本已变化返回 `instruction.version_conflict` | 入口按已保存的表项判定（声明 `via="permission_entry.r"`）：调用者在表项已保存的 r 上要有 @admin，改 r 时在新的 r 上也要有；表项不存在返回 `instruction.not_found` |
-| `DeletePermissionEntry` | 是 | 按各表项原资源授权，同事务批量删除；任何一条拒权或不存在时不删除。 | 入口按每条已保存的表项判定（声明 `via="permission_entry.r"`）：调用者在每条表项已保存的 r 上要有 @admin，任何一条不通过或不存在时整批不删除；表项只用 `entry_ids` 给出（1–1000 个） |
-| `GetEffectivePermissions` | 否 | 读取一个主体在 A 树各分类节点上被授权的 R 节点及其中的洞、它的全部有效表项和有效的临时凭证；持久凭证展示读取这里。 | 对该主体有 @admin |
-| `CheckPermission` | 否 | 检查主体对资源的 A 节点权限。 | 对该主体有 @admin |
+| `ListPermissionEntries` | 否 | 按 p、a、r 筛选并分页列出表项（`cursor` + `limit`，结果带 `total`，还有下一页时带 `next_cursor`）；每个节点可按 `exact`（节点本身）、`ancestors`（节点及其祖先，即判定会读到的表项）或 `subtree`（节点及其下全部节点）匹配；还可按效果、停用、临时凭证筛选。`p` 与 `r` 至少给一个，没有“省略即列出自己”；列出整个实例用 `r=@portal`、`r_scope=subtree`。每条表项带 `allows`（UpdatePermissionEntry、DeletePermissionEntry），按它自己的 r 报告调用者能否修改、删除它；给出 r 时结果另带 `allows`（CreatePermissionEntry、DeletePermissionEntry），报告能否在这个 r 上写入、删除表项 | 给出 p 时对 p 所指的主体或节点有 @manage，给出 r 时对 r 有 @read |
+| `CreatePermissionEntry` | 是 | 在实例中写入一条表项 (p, a, r, permit/deny)，可直接写为停用 | 对 r 有 @manage |
+| `UpdatePermissionEntry` | 是 | 修改一条表项的效果、p、a、r 或停用标记；调用信封给出 `expected_version` 时按表项版本比较，版本已变化返回 `instruction.version_conflict` | 入口按已保存的表项判定（声明 `via="permission_entry.r"`）：调用者在表项已保存的 r 上要有 @manage，改 r 时在新的 r 上也要有；表项不存在返回 `instruction.not_found` |
+| `DeletePermissionEntry` | 是 | 按各表项原资源授权，同事务批量删除；任何一条拒权或不存在时不删除。 | 入口按每条已保存的表项判定（声明 `via="permission_entry.r"`）：调用者在每条表项已保存的 r 上要有 @manage，任何一条不通过或不存在时整批不删除；表项只用 `entry_ids` 给出（1–1000 个） |
+| `GetEffectivePermissions` | 否 | 读取一个主体在 A 树各分类节点上被授权的 R 节点及其中的洞、它的全部有效表项和有效的临时凭证；持久凭证展示读取这里。 | 对该主体有 @manage |
+| `CheckPermission` | 否 | 检查主体对资源的 A 节点权限。 | 对该主体有 @manage |
 | `RequestPermission` | 是 | Resident 在开启自动申请发送方权限开关（`allow_request_permission`）后，直接申请当前执行输入直接认证发送方（User 或 Resident）此刻持有的权限；可选有效期 `expires_in_seconds` 与来源 `message_id`。Society 核验开关、来源与执行关系，权限 owner 与问答卡片共用同一持权检查与持久回执逻辑并原子签发。开关关闭或发送方不持有时返回明确原因且不签发 | 免检；处理器核验 Resident 开关、当前发送方来源及执行归属，引擎核验签发者持有 |
 | `CreateTemporaryCredential` | 是 | 交出本人当前持有的指定 A 节点。给出 `message_id` 时，凭证绑定本人尚未受理的准备输入，待受理才启用；省略时按时长立即生效（默认一天）。最长七天。 | 门户根固定槽为 @free。任务型由处理器核对准备记录与实际签发者，权限 owner 核验签发者当前持有待授出的权限 |
 | `UpdateTemporaryCredential` | 是 | 签发者在按时长签发的凭证到期前续期：新的过期时间为此刻加 `expires_in_seconds`，不晚于签发后 7 天；随任务签发的凭证不能续期 | 免检；只有签发者 |
 | `RevokeTemporaryCredential` | 是 | 撤销一张临时凭证：签发者撤回，接收者做完事后交还 | 免检；处理器只允许签发者或接收者（固定角色，开关关闭时同样生效） |
-| `GetPermissionSchemeCreatePreview` | 否 | 只读编译拟创建的方案，返回 valid、errors 与 unmapped。可读取来源规则；不初始化存储、不执行迁移、不生成或复制实例。 | 对“共享”有 @admin |
-| `GetPermissionSchemeUpdatePreview` | 否 | 只读校验规则并计算拟保存的实例差异及授权差。diff=false 仅编译；source_digest 比较来源摘要。不会保存规则、更新来源、补齐实例或写入后回滚。 | 对“共享”有 @admin |
-| `GetPermissionSchemeActivationPreview` | 否 | 只读计算启用方案后的实例与授权变化。读取已存规则、实例及当前对象；不切换方案、不初始化或迁移存储、不补齐实例。 | 对“共享”有 @admin |
-| `CheckInstructionPermission` | 否 | 检查主体的一次指令调用，保留全部目标与管理员保底判断。 | 对 `principal_id` 有 @admin |
+| `GetPermissionSchemeCreatePreview` | 否 | 只读编译拟创建的方案，返回 valid、errors 与 unmapped。可读取来源规则；不初始化存储、不执行迁移、不生成或复制实例。 | 对“权限管理”有 @manage |
+| `GetPermissionSchemeUpdatePreview` | 否 | 只读校验规则并计算拟保存的实例差异及授权差。diff=false 仅编译；source_digest 比较来源摘要。不会保存规则、更新来源、补齐实例或写入后回滚。 | 对“权限管理”有 @manage |
+| `GetPermissionSchemeActivationPreview` | 否 | 只读计算启用方案后的实例与授权变化。读取已存规则、实例及当前对象；不切换方案、不初始化或迁移存储、不补齐实例。 | 对“权限管理”有 @manage |
+| `CheckInstructionPermission` | 否 | 检查主体的一次指令调用，保留全部目标与管理员保底判断。 | 对 `principal_id` 有 @manage |
 
 `RequestPermission` 省略 `message_id` 时默认使用当前正在执行的主输入（单发送方的合并 Mailbox 组自动解析到同一发送方）；给出 `message_id` 时可以是当前执行已送达的 Mailbox 成员、追加输入、正式 Family 转交副本、中间副本或原始消息 ID。Society 核验调用 Resident 已开启 `allow_request_permission` 开关（默认开启），并逐跳校验持久化 business_ref 与 family_relay_entries 的源消息、目标 Resident、目标消息一致，抵达原始消息后核验直接认证的 User 或 Resident 发送方，不再要求 `evidence` 原文。回执以原始消息 ID 和正文摘要去重，仍绑定接收者当前执行；换用副本 ID 重试不会重复签发，撤销或过期后不能换 ID 重签。普通转发、引用、附件自述及没有完整正式转交记录的消息不能作为发送方。
 

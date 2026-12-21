@@ -108,10 +108,10 @@ CreateResident/ForkResident 优先遵循显式 family_id；否则成员或 Stewa
 
 | 指令 | 改变状态 | 责任 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `Familize` | 是 | 建立组合、角色、内部运行图与入口，完成必要的 leader 交接 | 对 `lineage_id` 有 @contributor |
-| `UpdateFamily` | 是 | 修改成员、名称、目标、route_threshold、review_interval_seconds 和普通元素归属 | 对 `lineage_id` 有 @contributor |
-| `Unfamilize` | 是 | 解除组合，保留业务成员、子 Family 与普通工作流 | 对 `lineage_id` 有 @contributor |
-| `DeleteFamily` | 是 | 删除整个 Family 及内部业务对象 | 对 `lineage_id` 有 @admin |
+| `Familize` | 是 | 建立组合、角色、内部运行图与入口，完成必要的 leader 交接 | 对 `lineage_id` 有 @write |
+| `UpdateFamily` | 是 | 修改成员、名称、目标、route_threshold、review_interval_seconds 和普通元素归属 | 对 `lineage_id` 有 @write |
+| `Unfamilize` | 是 | 解除组合，保留业务成员、子 Family 与普通工作流 | 对 `lineage_id` 有 @write |
+| `DeleteFamily` | 是 | 删除整个 Family 及内部业务对象 | 对 `lineage_id` 有 @write |
 
 `Familize` 可直接设置 `route_threshold`（0 至 100）和 `review_interval_seconds`（正整数）。既有调用可在 `parameters` 中传这两项；同一项在两处提供时必须相等。新调用在 `canvas` 对象中传画布位置和节点尺寸。已保存调用可继续使用顶层 `near_resident_id`、`placement`、`x`、`y`。两种位置写法互斥。
 
@@ -131,8 +131,8 @@ UpdateFamily.add_element_ids/remove_element_ids 处理当前 Lineage 的普通�
 
 | 指令 | 改变状态 | 责任 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `GetFamilyChatPreferences` | 否 | 读取调用者本人在该门面的 Solo 与 Mute 设置 | 对 `resident_id` 有 @viewer |
-| `UpdateFamilyChatPreferences` | 是 | 切换 Solo 对话，或用 Mute 隐藏成员往来并排除后续自动路由 | 对 `resident_id` 有 @viewer |
+| `GetFamilyChatPreferences` | 否 | 读取调用者本人在该门面的 Solo 与 Mute 设置 | 对 `resident_id` 有 @read |
+| `UpdateFamilyChatPreferences` | 是 | 切换 Solo 对话，或用 Mute 隐藏成员往来并排除后续自动路由 | 对 `resident_id` 有 @write |
 
 两条指令的 `resident_id` 是 Family 门面，只读写实际调用者自己的偏好；门面 @viewer 即可管理。Solo 决定当前对话对象与视图；Mute 隐藏该成员关联的门面请求、进度、问题卡片和回复，并排除后续自动路由与自动延续，不改变 Mailbox 消息或未读通知。不提供独立 Exclude。两项设置不改变在途工作、名册、原消息、权限或其他用户。`family_chat_preferences` 和准入时冻结的 `family_chat_inputs` 都用 `muted_member_ids` 保存静音成员。返回 muted_member_ids、solo_member_id，修改 control 为 mute 或 solo。Solo 优先，退出后恢复 Mute 过滤。Solo 代理头部与退出入口、问题卡片、显式引用及旧 Mute/Exclude 合并和历史快照迁移见[消息路由与对外对话](/resource/knowledge?item=decision_9ad68dd077d4)。
 

@@ -40,10 +40,10 @@ def test_forward_contacts_list_exact_residents_by_lineage(monkeypatch) -> None:
         return [r for r in [second, derived_resident, first] if not lineage_id or r["lineage_id"] == lineage_id]
     monkeypatch.setattr(resident_catalog.get_catalog(), "forward_records", contacts)
     checks = []
-    def visible(record, actor):
-        checks.append((record['resident_id'], actor))
-        return True
-    monkeypatch.setattr(resident_directory_domain, "_resident_visible_to_actor", visible)
+    def visible(records, actor):
+        checks.extend((record["resident_id"], actor) for record in records)
+        return list(records)
+    monkeypatch.setattr(resident_access, "readable_records", visible)
     monkeypatch.setattr(resident_access, "can_manage", lambda _record, _actor: True)
     monkeypatch.setattr(
         resident_backend,

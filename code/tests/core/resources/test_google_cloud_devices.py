@@ -60,7 +60,7 @@ def test_colab_actions_share_session_and_respect_device_permission(monkeypatch, 
     monkeypatch.setattr(permission_system, "allows", lambda actor, _, args:
                         actor in ("alice", "bob") and args["resource_id"] == device)
     monkeypatch.setattr(permission_system, "allows_roles", lambda actor, roles:
-                        actor in ("alice", "bob") and roles == [("@contributor", device)])
+                        actor in ("alice", "bob") and roles == [("@write", device)])
     active = {}
     def read(argv, **kwargs):
         name = argv[3]

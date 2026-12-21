@@ -88,7 +88,7 @@ def test_unregister_returns_the_authorized_graph_deletion_receipt(team, monkeypa
     perms.users(ACTOR)
     perms.place(Fact("project", PROJECT), Fact("lineage", lineage, {"project": PROJECT}),
                 Fact("resident", rid, {"lineage": lineage}))
-    perms.grant(ACTOR, PROJECT, "@admin")
+    perms.grant(ACTOR, PROJECT, "@write")
     real_call = lineage_workflows.isa_client.call
     deletions = []
 

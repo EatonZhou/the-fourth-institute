@@ -190,7 +190,7 @@ def test_recreated_project_gets_new_creator_permissions_and_registration_retry(p
     permissions = enable(monkeypatch)
     permissions.users('alice', 'bob', category='intern')
     c.create()
-    assert permissions.holds('alice', '@admin', 'SameName')
+    assert permissions.holds('alice', '@full', 'SameName')
     receipt = c.delete()
     from management_common.state import deletions
     from management_common.tasks.store import read_task
@@ -200,14 +200,14 @@ def test_recreated_project_gets_new_creator_permissions_and_registration_retry(p
     def refused(*args, **kwargs):
         raise RuntimeError('placement rejected')
     with monkeypatch.context() as patch:
-        patch.setattr(par.PARPermissions, 'sync_resource', refused)
+        patch.setattr(par.PARPermissions, 'register_project_permissions', refused)
         with pytest.raises(RuntimeError, match='placement rejected'):
             c.create('replacement', 'bob')
     assert c.registry.project('SameName') is None
-    assert not permissions.holds('bob', '@admin', 'SameName')
+    assert not permissions.holds('bob', '@full', 'SameName')
     c.create('replacement', 'bob')
-    assert permissions.holds('bob', '@admin', 'SameName')
-    assert not permissions.holds('alice', '@admin', 'SameName')
+    assert permissions.holds('bob', '@full', 'SameName')
+    assert not permissions.holds('alice', '@full', 'SameName')
     assert c.registry.project('SameName')['created_by'] == 'bob'
     with pytest.raises(KeyError):
         c.effects.status_for_actor('SameName', 'alice')
@@ -215,7 +215,7 @@ def test_recreated_project_gets_new_creator_permissions_and_registration_retry(p
         with pytest.raises(ValueError, match='another generation or actor'):
             c.effects.resume_deletion('SameName', deleted_by='alice', deleted_at=receipt['deleted_at'],
                                       deletion_id=receipt['deletion_id'])
-    assert permissions.holds('bob', '@admin', 'SameName')
+    assert permissions.holds('bob', '@full', 'SameName')
     with get_registry_store().database.readonly_snapshot() as conn:
         history = read_task(conn, deletions.cleanup_kind('SocietyService'), cause)
     assert history['state'] == 'succeeded' and history['payload']['project']['deleted_by'] == 'alice'

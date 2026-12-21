@@ -14,8 +14,8 @@ def chatroom_host(monkeypatch, delivery_resident, permissions):
         {"username": "bob", "status": "active"},
     ])
     monkeypatch.setattr(chatroom_backend, "_publish", lambda *args, **kwargs: None)
-    # The default template: messaging a Resident needs contributor on it, which
-    # sample_admin holds and bob does not; everyone reads it.
+    # The default template: messaging a Resident needs communication permission on it, which
+    # sample_admin holds and bob does not.
     resident_id = delivery_resident["resident_id"]
     permissions.place(Fact("resident", resident_id))
-    permissions.grant("sample_admin", resident_id, "@contributor")
+    permissions.grant("sample_admin", resident_id, "@communicate")

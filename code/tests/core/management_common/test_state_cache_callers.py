@@ -241,7 +241,6 @@ def test_watch_waits_without_queries_and_resumes_held_cursor(domains, monkeypatc
             c.execute("INSERT INTO blackboard_entries(board_id,seq,entry_id,author_id,created_at) VALUES (%s,1,'first',%s,now())", (bid, RID))
         monkeypatch.setattr(blackboard, "store", lambda: SimpleNamespace(database=db))
         monkeypatch.setattr(blackboard.blackboard_storage,"board_record", lambda *_: {})
-        monkeypatch.setattr(blackboard,"_require_access", lambda *_: None)
         def page(conn, *, cursor, **kw):
             rows = conn.execute("SELECT seq FROM blackboard_entries ORDER BY seq").fetchall()
             last = rows[-1]["seq"]

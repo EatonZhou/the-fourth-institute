@@ -47,7 +47,7 @@ def test_exact_grant_and_unrelated_edits(permissions):
     baseline = setup(permissions)
     permissions.deny(USER, RESIDENT)
     permissions.deny("alice", PAPER)
-    permissions.deny(USER, PAPER, "@editor")
+    permissions.deny(USER, PAPER, "@manage")
     idle = poll(baseline)
     assert not idle["reset"] and not idle["more"] and idle["ids"] == []
     deny = permissions.deny(USER, PAPER)
@@ -66,7 +66,7 @@ def test_expiration_before_cleanup_and_disabled_grant(permissions, monkeypatch):
     engine = permissions.implementation.current()[1]
     clock = int(time.time())
     monkeypatch.setattr(engine, "clock", lambda: clock)
-    deny = Entry(new_entry_id(), DENY, USER, "@viewer", PAPER, disabled=True, expires_at=clock + 60)
+    deny = Entry(new_entry_id(), DENY, USER, "@read", PAPER, disabled=True, expires_at=clock + 60)
     with permissions.store.transaction() as connection:
         permissions.store.add(connection, [deny])
     idle = poll(baseline)
@@ -114,7 +114,7 @@ def test_project_scope_pages_papers_and_path_moves(permissions):
 
 def test_global_scope_reset(permissions, monkeypatch):
     baseline = setup(permissions)
-    permissions.deny(USER, "@shared")
+    permissions.deny(USER, "@portal")
     reset = poll(baseline)
     assert reset["reset"] and reset["ids"] == []
     assert not poll(reset)["reset"]
@@ -134,7 +134,7 @@ def test_grant_move_rollback_and_scheme_switch(permissions):
     assert idle["ids"] == [] and not idle["reset"]
     with permissions.store.transaction() as connection:
         permissions.store.update(connection, old.entry_id, expected_version=old.version,
-                                 effect=DENY, p=USER, a="@viewer", r=second, disabled=False)
+                                 effect=DENY, p=USER, a="@read", r=second, disabled=False)
     moved = poll(idle)
     assert set(moved["ids"]) == {PAPER, second} and not moved["reset"]
     assert ResourceAccessPolicy().readable_ids(moved["ids"], actor=USER) == {PAPER}

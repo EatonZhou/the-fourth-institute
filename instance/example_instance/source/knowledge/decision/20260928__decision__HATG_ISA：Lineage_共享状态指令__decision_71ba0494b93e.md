@@ -44,9 +44,9 @@ Lineage 共享状态指令读写一个 Lineage 在运行中保存的键值数据
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `GetSharedState` | 否 | 读取全部状态或一个状态单元 | 对 `lineage_id` 有 @viewer |
-| `UpdateSharedState` | 是 | 写入一个状态单元；带期望值时只在当前值相符时写入 | 对 `lineage_id` 有 @contributor |
-| `DeleteSharedState` | 是 | 删除一个状态单元；带期望值时只在当前值相符时删除 | 对 `lineage_id` 有 @contributor |
+| `GetSharedState` | 否 | 读取全部状态或一个状态单元 | 对 `lineage_id` 有 @read |
+| `UpdateSharedState` | 是 | 写入一个状态单元；带期望值时只在当前值相符时写入 | 对 `lineage_id` 有 @write |
+| `DeleteSharedState` | 是 | 删除一个状态单元；带期望值时只在当前值相符时删除 | 对 `lineage_id` 有 @write |
 
 ## 指令说明
 

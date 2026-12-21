@@ -166,7 +166,7 @@ def test_retired_plan_instructions_are_unknown_and_absent_from_discovery(registe
     assert not RETIRED_PLAN_INSTRUCTIONS & discovered
     assertion_for_notice_board_tool(
         discovered, "UpdatePostMarks", decision_slot={"fixed": "fixed"},
-        permission={"a": "@admin", "r": "@shared"},
+        permission={"a": "@manage", "r": "@settings"},
     )
     for name in sorted(RETIRED_PLAN_INSTRUCTIONS):
         for instruction, arguments in ((name, {}), ("GetInstructionSchema", {"instruction": name})):
@@ -181,7 +181,7 @@ def test_d066_catalog_discovery_and_retired_calls(registered_portal_tools):
     assert D066_NEW_INSTRUCTIONS <= discovered
     assertion_for_notice_board_tool(
         discovered, "SetPostUnread", decision_slot={"argument": "post_id", "types": ["notice"]},
-        permission={"a": "@viewer"},
+        permission={"a": "@write"},
     )
     assert not D066_RETIRED_INSTRUCTIONS & discovered
     assert discovered.isdisjoint({

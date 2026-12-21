@@ -60,9 +60,9 @@ def test_projection_requires_both_exact_delete_slots_and_observes_denial_and_rev
 
 def test_personal_ama_projection_keeps_exact_owner_delegation_boundary(world):
     record = {**RECORD, "personal_owner_id": "owner"}
-    world.grant("owner", LINEAGE, "@admin")
+    world.grant("owner", LINEAGE, "@full")
     assert delete_allowed(record, "owner")
-    world.grant("visitor", LINEAGE, "@admin")
+    world.grant("visitor", LINEAGE, "@full")
     assert not delete_allowed(record)
     scheme, engine, _ = world.implementation.current()
 
@@ -71,8 +71,8 @@ def test_personal_ama_projection_keeps_exact_owner_delegation_boundary(world):
                                a=action, resource=resource, seconds=120)
 
     # Inherited parent authority and a different action on the exact child are insufficient.
-    lend(LINEAGE, "@admin")
-    lend(RESIDENT, "@viewer")
+    lend(LINEAGE, "@full")
+    lend(RESIDENT, "@read")
     assert not delete_allowed(record)
     exact = lend(RESIDENT, RESIDENT_ACTION)
     assert delete_allowed(record)
@@ -98,6 +98,6 @@ def test_intake_switch_checks_the_selected_resident(world):
                                               actions=("SetIntakeOpen",))["SetIntakeOpen"]
 
     assert not enabled(RESIDENT)
-    world.grant("visitor", RESIDENT, "@contributor")
+    world.grant("visitor", RESIDENT, "@manage")
     assert enabled(RESIDENT)
     assert not enabled(OTHER)

@@ -261,10 +261,10 @@ def test_formal_initialization_authorization(compacted_child, permissions, monke
     assert run('GetResidentInitialization', args, actor='viewer_init').status == 'committed'
     refused = run('RetryResidentInitialization', args, actor='viewer_init', key='viewer-denied')
     assert refused.error['code'] == 'instruction.forbidden'
-    permissions.grant('viewer_init', record['resident_id'], '@contributor')
-    assert run('RetryResidentInitialization', args, actor='viewer_init', key='contributor-allowed').status == 'committed'
+    permissions.grant('viewer_init', record['resident_id'], '@use')
+    assert run('RetryResidentInitialization', args, actor='viewer_init', key='use-allowed').status == 'committed'
     permissions.deny('viewer_init', record['resident_id'])
-    permissions.deny('viewer_init', record['resident_id'], '@contributor')
+    permissions.deny('viewer_init', record['resident_id'], '@use')
     for instruction in ('GetResidentInitialization', 'RetryResidentInitialization'):
         refused = run(instruction, args, actor='viewer_init')
         assert refused.error['code'] == ('instruction.not_found' if instruction.startswith('Get') else 'instruction.forbidden')

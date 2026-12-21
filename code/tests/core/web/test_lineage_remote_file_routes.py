@@ -62,7 +62,7 @@ def test_unregistered_image_uses_default_resource_permissions_on_every_read(tmp_
         for url in (raw, raw + "&download=1"):
             response = fetch(url)
             assert response.status == 200 and response.wfile.getvalue() == data
-        permissions.deny("reader", default, "@viewer")
+        permissions.deny("reader", default, "@read")
         invocation.argument = {"path": str(target), "meta_only": True}.get
         with pytest.raises(PermissionError, match="file access denied"):
             native_view_isa.linked_file(invocation)

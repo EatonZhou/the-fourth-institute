@@ -15,7 +15,7 @@ from management_portal.society_service.isa import _access_scope
 from tests.support.personal_ama_delegation_test_support import world, permissions, lend, AMA, OTHER_AMA, LINEAGE, WORKSPACE, CALLER
 
 
-@pytest.mark.parametrize("grant,write", [("@viewer", False), ("@contributor", True)])
+@pytest.mark.parametrize("grant,write", [("@read", False), ("@write", True)], ids=["@viewer-False", "@contributor-True"])
 def test_handler_scope_retains_actual_read_control_and_delete_actions(world, monkeypatch, grant, write):
     monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda actor: True)
     record = {"resident_id": AMA, "lineage_id": LINEAGE, "personal_owner_id": "owner"}
@@ -25,7 +25,7 @@ def test_handler_scope_retains_actual_read_control_and_delete_actions(world, mon
     # The same owner predicate is used by legacy domain entry points. ISA
     # carries its exact slot through that predicate without lending identity.
     for instruction, expected in [("GetResident", True), ("GetSessionRestart", True),
-                                  ("RestartSession", write), ("CancelInput", write), ("DeleteResident", False)]:
+                                  ("RestartSession", False), ("CancelInput", write), ("DeleteResident", False)]:
         inv = SimpleNamespace(declaration=SimpleNamespace(name=instruction),
                               call=SimpleNamespace(arguments={"resident_id": AMA}))
         assert _access_scope(lambda inv: resident_access.can_manage_resident(record, CALLER))(inv) is (expected and delegated)
@@ -34,7 +34,7 @@ def test_handler_scope_retains_actual_read_control_and_delete_actions(world, mon
     assert not resident_access.can_manage_resident(record, CALLER)
     assert resident_access.resident_visible_to_actor(record, CALLER) is delegated
     allowed = resident_access.resident_allows(record, CALLER)
-    assert allowed["RestartSession"] is delegated_write and not allowed["ApplyLineageChanges"]
+    assert allowed["RestartSession"] is False and not allowed["ApplyLineageChanges"]
     from management_portal.society_service.resident import protocol as resident_protocol
     monkeypatch.setattr(resident_protocol.resident_execution_provider, "provider_for", lambda record: SimpleNamespace(
         capabilities=SimpleNamespace(supports_active_turn_input=True, supports_media=True, local_tools=True)))

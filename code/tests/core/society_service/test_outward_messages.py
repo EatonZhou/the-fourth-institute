@@ -562,7 +562,7 @@ def test_a_familys_message_out_carries_the_uploads_independent_of_owner(upload_s
     member, facade = upload_source
     outsider = _register("外部协作者")["resident_id"]
     permissions.place(Fact("resident", outsider))
-    permissions.grant(member, outsider, "@contributor")
+    permissions.grant(member, outsider, "@communicate")
     image = _upload("shot.png", "image/png", PNG, owner=member)
     notes = _upload("notes.txt", "text/plain", b"steps to reproduce", owner=member)
     parts = _with_uploads("登录页报错，截图和日志在附件里。", (image, "shot.png"), (notes, "notes.txt"))
@@ -603,9 +603,9 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
     uploader, sender, outer, inner, worker = nested_upload_route
     permissions.place(Fact("resident", outer))
     permissions.place(Fact("resident", inner))
-    permissions.grant(uploader, outer, "@contributor")
-    permissions.grant("sample_admin", outer, "@contributor")
-    permissions.grant("sample_admin", inner, "@contributor")
+    permissions.grant(uploader, outer, "@communicate")
+    permissions.grant("sample_admin", outer, "@write")
+    permissions.grant("sample_admin", inner, "@write")
     name, mime, data = ("nested.txt", "text/plain", b"reproduction steps") if mutation == "file" else (
         "nested.png", "image/png", PNG)
     upload = _upload(name, mime, data, owner=uploader)
@@ -626,8 +626,6 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
         from management_portal.society_service.resident.record_domain import find_resident
 
         facade = sender if mutation == "revoked" else outer
-        permissions.place(Fact("resident", facade))
-        permissions.grant("roster-editor", facade, "@admin")
         # Disband the source facade, or remove only the outer-to-inner delegation.
         targets = [] if mutation == "revoked" else [
             rid for rid in family_facade.relay_target_ids(find_resident(outer)) if rid != inner
@@ -745,7 +743,7 @@ def test_another_familys_router_relays_the_members_uploads_its_facade_received(d
     fronted = {(facade, member)}
     monkeypatch.setattr(relay_protocol, "speaks_for", lambda facade_id, member_id: (facade_id, member_id) in fronted)
     permissions.place(Fact("resident", other))
-    permissions.grant(member, other, "@contributor")
+    permissions.grant(member, other, "@communicate")
     image = _upload("shot.png", "image/png", PNG, owner=member)
     parts = _with_uploads("截图在附件里。", (image, "shot.png"))
 

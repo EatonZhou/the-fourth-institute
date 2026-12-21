@@ -52,7 +52,9 @@ def test_real_service_builds_once_for_mixed_routes(catalog, monkeypatch, count):
     routes = [("codex", ""), ("codex", "two"), ("claude", ""),
               ("claude", "batch_deepseek"), ("provider_api", "batch_api"),
               ("provider_api", "batch_missing"), ("provider_api", "batch_disabled")]
-    expected = ["other", "codex_two", "other", "batch_deepseek", "batch_api", "other", "batch_disabled"]
+    # Empty native routes select available subscriptions. Explicit API routes
+    # keep their identity, including disabled registrations.
+    expected = ["codex_one", "codex_two", "batch_native", "batch_deepseek", "batch_api", "other", "batch_disabled"]
     ids = populate(count, routes=routes)
     counts = count_reads(monkeypatch)
     start = time.perf_counter()

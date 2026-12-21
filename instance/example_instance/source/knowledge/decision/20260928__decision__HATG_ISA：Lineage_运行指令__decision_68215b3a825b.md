@@ -50,18 +50,18 @@ Event 目录、调度和恢复机制见 decision_4adcc1ff2f2c。触发根与原�
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `TriggerEvent` | 是 | 手动触发一个事件源，开始一次运行 | 对 `lineage_id` 有 @contributor |
-| `ResolveEffectActivation` | 是 | 由 Lineage admin 人工终结结果未知的 Effect 激活 | 对 `lineage_id` 有 @admin |
-| `ResolveTriggerPath` | 是 | 由 Lineage admin 把无法自行结束的触发流程按失败关闭 | 对 `lineage_id` 有 @admin |
-| `GetComponentRuntime` | 否 | 读取事件源、Effect 与循环组件的运行状态 | 对 `lineage_id` 有 @viewer |
-| `SetComponentPaused` | 是 | 关闭或打开事件源与 Effect，暂停或恢复循环组件 | 对 `lineage_id` 有 @contributor |
-| `ResetComponentRuntime` | 是 | 清零事件源的触发次数、循环的轮数，或 Route 的已发送消息次数 | 对 `lineage_id` 有 @contributor |
-| `ListTriggerPaths` | 否 | 列出 Lineage 的 Trigger Path，最新的在前 | 对 `lineage_id` 有 @viewer |
-| `WatchTriggerPath` | 否（流式） | 订阅一次 Trigger Path 的进展，直到它结束 | 对 `lineage_id` 有 @viewer |
-| `GetTriggerPath` | 否 | 读取一次 Trigger Path 的详情 | 对 `lineage_id` 有 @viewer |
-| `ListPendingDeliveries` | 否 | 读取一条连线上等待投递的调用 | 对 `lineage_id` 有 @viewer |
-| `UpdatePendingDelivery` | 是 | 修改一条待投递调用的输入 | 对 `lineage_id` 有 @contributor |
-| `DeletePendingDelivery` | 是 | 删除一条待投递调用 | 对 `lineage_id` 有 @contributor |
+| `TriggerEvent` | 是 | 手动触发一个事件源，开始一次运行 | 对 `lineage_id` 有 @use |
+| `ResolveEffectActivation` | 是 | 由 Lineage admin 人工终结结果未知的 Effect 激活 | 对 `lineage_id` 有 @manage |
+| `ResolveTriggerPath` | 是 | 由 Lineage admin 把无法自行结束的触发流程按失败关闭 | 对 `lineage_id` 有 @manage |
+| `GetComponentRuntime` | 否 | 读取事件源、Effect 与循环组件的运行状态 | 对 `lineage_id` 有 @read |
+| `SetComponentPaused` | 是 | 关闭或打开事件源与 Effect，暂停或恢复循环组件 | 对 `lineage_id` 有 @manage |
+| `ResetComponentRuntime` | 是 | 清零事件源的触发次数、循环的轮数，或 Route 的已发送消息次数 | 对 `lineage_id` 有 @use |
+| `ListTriggerPaths` | 否 | 列出 Lineage 的 Trigger Path，最新的在前 | 对 `lineage_id` 有 @read |
+| `WatchTriggerPath` | 否（流式） | 订阅一次 Trigger Path 的进展，直到它结束 | 对 `lineage_id` 有 @read |
+| `GetTriggerPath` | 否 | 读取一次 Trigger Path 的详情 | 对 `lineage_id` 有 @read |
+| `ListPendingDeliveries` | 否 | 读取一条连线上等待投递的调用 | 对 `lineage_id` 有 @read |
+| `UpdatePendingDelivery` | 是 | 修改一条待投递调用的输入 | 对 `lineage_id` 有 @write |
+| `DeletePendingDelivery` | 是 | 删除一条待投递调用 | 对 `lineage_id` 有 @write |
 
 ## 触发与运行
 
