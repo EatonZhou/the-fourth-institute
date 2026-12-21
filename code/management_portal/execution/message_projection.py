@@ -223,6 +223,8 @@ def content_text(content: Any) -> str:
     return str(content or "")
 
 
+# Unicode White_Space, C0 information separators and BOM, for card display only.
+_CARD_CONTENT = re.compile(r"[^\s\ufeff]").search
 _CARD_START = re.compile(r"[\ue000-\uf8ff](?:genui|visualize)")
 _CARD_OR_CODE = re.compile(
     r"(`+).*?\1|[\ue000-\uf8ff](genui|visualize)[\ue000-\uf8ff]([^\ue000-\uf8ff]*)[\ue000-\uf8ff]"
@@ -270,7 +272,7 @@ def _project_agent_text(text: str) -> dict | None:
         if fence or marker:
             if not fence:
                 fence = marker[1]
-            elif marker and marker[1].startswith(fence) and not marker[2].strip():
+            elif marker and marker[1].startswith(fence) and not _CARD_CONTENT(marker[2]):
                 fence = ""
         else:
             for match in _CARD_OR_CODE.finditer(line):
@@ -288,7 +290,7 @@ def _project_agent_text(text: str) -> dict | None:
                 kept.append((cursor, match.start()))
                 cursor = match.end()
         kept.append((cursor, len(line)))
-        if cursor and not any(line[a:b].strip() for a, b in kept):
+        if cursor and not any(_CARD_CONTENT(line, a, b) for a, b in kept):
             continue
         # One original LF separates consecutive visible lines even across omitted cards.
         if had_line:
@@ -298,7 +300,7 @@ def _project_agent_text(text: str) -> dict | None:
     if not fallback:
         return None
     extra = {"visualizations": previews} if previews else {}
-    if not any(text[a:b].strip() for a, b in spans):
+    if not any(_CARD_CONTENT(text, a, b) for a, b in spans):
         return {"fallback": fallback, **extra}
     compact = []
     for a, b in spans:
@@ -310,12 +312,12 @@ def _project_agent_text(text: str) -> dict | None:
 
 
 def chat_text_projection(parts, role):
-    """Sparse replacements over adjacent text parts, with exclusive end indexes."""
+    """None skips projection. An empty list explicitly preserves literal markers."""
     if role not in ("agent", "assistant") or not any(
         isinstance(p, Mapping) and p.get("type") == "text" and re.search(r"[\ue000-\uf8ff]", str(p.get("text") or ""))
         for p in parts
     ):
-        return []
+        return None
     replacements = []
     index = 0
     while index < len(parts):

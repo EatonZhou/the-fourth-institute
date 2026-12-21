@@ -386,7 +386,8 @@ def message_from_storage(message: Mapping[str, Any]) -> dict[str, Any]:
     if result["role"] == "agent":
         from management_portal.execution.message_projection import chat_text_projection
         projection = chat_text_projection(result["content_parts"], result["role"])
-        if projection:
+        if projection is not None:
+            result["chat_text_projection_version"] = 2
             result["chat_text_projection"] = projection
     return result
 

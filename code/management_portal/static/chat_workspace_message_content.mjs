@@ -19,6 +19,8 @@ export default (() => {
   // Keep provider envelopes out of plain text. Preview actions belong to
   // the rendered message only, never to quotes, copied Markdown or forwards.
   const visualizationFiles = Symbol("visualizationFiles");
+  // Same display contract as message_projection, including C0 separators and BOM.
+  const CARD_CONTENT = /[^\p{White_Space}\u001C-\u001F\uFEFF]/u;
   const WIDGET_OR_CODE = /(`+)[^\n]*?\1|[\uE000-\uF8FF](genui|visualize)[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/g;
   function cardFallback(kind) {
     if (kind === "visualize") return window.PortalI18n.t("预览");
@@ -66,7 +68,7 @@ export default (() => {
       const marker = line.match(/^ {0,3}(`{3,}|~{3,})([^\n]*)$/);
       if (marker || fence) {
         if (!fence) fence = marker[1];
-        else if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = null;
+        else if (marker?.[1].startsWith(fence) && !CARD_CONTENT.test(marker[2])) fence = null;
         visible.push(line);
         continue;
       }
@@ -88,10 +90,10 @@ export default (() => {
           .replace(/\uE200([a-z]{0,9})$/, (value, prefix) =>
             "genui".startsWith(prefix) || "visualize".startsWith(prefix) ? "" : value);
       }
-      if (cleaned === line || cleaned.trim()) visible.push(cleaned);
+      if (cleaned === line || CARD_CONTENT.test(cleaned)) visible.push(cleaned);
     }
     const result = visible.join("\n");
-    return !streaming && label && !result.trim() ? label : result;
+    return !streaming && label && !CARD_CONTENT.test(result) ? label : result;
   }
 
   // Saved quotes and pins predate the current projection and carry an author ID, not a role.
@@ -131,7 +133,7 @@ export default (() => {
           run++;
         }
         // Older servers projected only genui, sometimes in the same run.
-        if (!Array.isArray(projection) || value.includes("visualize")) {
+        if (!Array.isArray(projection) || (item.chat_text_projection_version !== 2 && value.includes("visualize"))) {
           value = agentDisplayText(value, false, targets(value));
         }
         if (value === raw) result.push(...parts.slice(start, i + 1));
@@ -149,6 +151,7 @@ export default (() => {
     if (updated !== parts) {
       displayed.content_parts = updated;
       delete displayed.chat_text_projection;
+      delete displayed.chat_text_projection_version;
     }
     return displayed;
   }

@@ -507,6 +507,12 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
         ("agent", [example], example),
         ("user", [card], card),
     ]
+    for blank in ("\ufeff", "\x1c", "\x1d", "\x1e", "\x1f", "\x85", "\u00a0", "\u3000"):
+        cases.extend([
+            ("agent", [blank + card], "此处无法显示这张卡片。"),
+            ("agent", [blank + preview], "预览"),
+            ("agent", ["~~~\ncode\n~~~" + blank + "\n" + card], "~~~\ncode\n~~~" + blank),
+        ])
     for sep in ("\u2028", "\u2029", "\r"):
         for literal in (f"`a{sep}{card}`", f"~~~example{sep}x\n{card}\n~~~"):
             cases.append(("agent", [literal], literal))
@@ -517,7 +523,9 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
                                         "content_parts": parts, "created_at": "2026-10-01T00:00:00Z"})
         assert message["content_parts"] == parts
         assert "".join(p["text"] for p in readable_chat_parts(parts, role)) == expected
-        assert ("chat_text_projection" in message) == (expected != "".join(chunks))
+        assert bool(message.get("chat_text_projection")) == (expected != "".join(chunks))
+        if "chat_text_projection" in message:
+            assert message["chat_text_projection_version"] == 2
         messages.append(message)
 
     script = """
@@ -527,13 +535,16 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
         const messages = JSON.parse(fs.readFileSync(0, 'utf8'));
         const read = message => chat.agentDisplayMessage(message).content_parts.map(p => p.text).join("");
         const projected = messages.map(read);
-        const legacy = messages.map(({chat_text_projection, ...raw}) => read(raw));
+        const legacy = messages.map(({chat_text_projection, chat_text_projection_version, ...raw}) => read(raw));
+        const literal = {...messages[5], chat_text_projection: []};
+        const old = {...literal, chat_text_projection_version: undefined};
+        const compatibility = [read(literal), read(old), chat.agentDisplayText("正文" + literal.content_parts[0].text.slice(0, 7), true)];
         const translated = messages[0];
         const custom = read({...translated, chat_text_projection: [{start: 0, end: 1, keep: [[1, 6]]}]});
         window.PortalI18n.t = () => 'localized';
-        console.log(JSON.stringify([projected, legacy, read(translated), custom]));
+        console.log(JSON.stringify([projected, legacy, read(translated), custom, compatibility]));
     """
     result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=Path(__file__).resolve().parents[3],
                             input=json.dumps(messages), capture_output=True, text=True, check=True)
     expected = [value for _, _, value in cases]
-    assert json.loads(result.stdout) == [expected, expected, "localized", "genui"]
+    assert json.loads(result.stdout) == [expected, expected, "localized", "genui", [preview, "预览", "正文"]]
