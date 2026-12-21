@@ -1862,29 +1862,12 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   box-shadow: none;
 }
 
-/* The field's content box owns the row height. An implicit auto grid row
-   can exceed it when native controls or compact layouts have larger minima. */
-html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalBoardSearch.portalSearchField {
-  grid-template-rows: minmax(0, 1fr);
-}
-
-html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalBoardSearch.portalSearchField > .portalClearableInput,
-html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalBoardSearch.portalSearchField input {
-  height: 100%;
-  min-height: 0;
-}
-
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalBoardSearch.portalSearchField input {
   -webkit-appearance: none;
   appearance: none;
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalSearchField > .portalButton.portalBoardSearchAction {
-  box-sizing: border-box;
-  height: 100%;
-  min-height: 0;
-  align-self: stretch;
-  margin-block: 0;
   border-radius: var(--lg-radius-pill);
   /* An embedded control has no room for the standalone button's downward
      shadow: it fills the lower gap and makes a centered button look offset. */

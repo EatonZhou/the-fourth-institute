@@ -71,6 +71,19 @@
   grid-column: 1 / -1;
 }
 
+/* Both 34px and 38px toolbars keep the field's padding on all sides.
+   An auto grid track would grow to the controls' standalone height. */
+.portalBoardSearch.portalSearchField {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.portalBoardSearch.portalSearchField > .portalClearableInput,
+.portalBoardSearch.portalSearchField input,
+.portalBoardSearch.portalSearchField > .portalBoardSearchAction {
+  height: 100%;
+  min-height: 0;
+}
+
 /* A filter funnel joined to the leading edge of the search field. The group
    owns the frame and focus ring; the field inside drops its own. */
 .portalBoardSearchGroup {
@@ -136,8 +149,6 @@
 .portalBoardSemantic,
 [data-portal-board-semantic] {
   min-width: 102px;
-  height: 30px;
-  min-height: 30px;
   border: 0;
   border-radius: 6px;
   background: color-mix(in srgb, var(--accent) 12%, var(--panel));
