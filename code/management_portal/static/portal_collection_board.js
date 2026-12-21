@@ -77,6 +77,20 @@
     return Math.max(1, Math.floor((width + 12) / 312));
   }
 
+  // Preserve input order, including recency or search ranking within a project.
+  function projectGroups(items, projectsFor, selected = "") {
+    const groups = new Map();
+    for (const item of items) {
+      const projects = new Set(projectsFor(item));
+      for (const project of projects) {
+        if (selected && project !== selected) continue;
+        if (!groups.has(project)) groups.set(project, []);
+        groups.get(project).push(item);
+      }
+    }
+    return groups;
+  }
+
   function grid(items, card) {
     const element = node("div", "portalProjectItems portalCardGrid");
     for (const item of items) element.append(card(item));
@@ -150,5 +164,5 @@
     };
   }
 
-  window.PortalCollectionBoard = Object.freeze({ createCard, grid, group, columnCount, createBoard });
+  window.PortalCollectionBoard = Object.freeze({ createCard, projectGroups, group, columnCount, createBoard });
 })();

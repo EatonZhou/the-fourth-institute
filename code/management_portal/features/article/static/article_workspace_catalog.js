@@ -109,7 +109,7 @@
       const timestamp = opened || article.compiled_pdf?.modified_at;
       const { card, open } = window.PortalCollectionBoard.createCard({
         id, type: "article", title: article.title,
-        preview: [progress, articleProjects(article).join(" · ") || t("No Project"), article.summary || article.description || (!progress && article.primary_file)]
+        preview: [progress, [...new Set(articleProjects(article))].join(" · ") || t("No Project"), article.summary || article.description || (!progress && article.primary_file)]
           .filter(Boolean).join(" · "),
         date: timestamp && window.PortalUI.formatDateTime(timestamp, { style: "calendar-minute", shortYear: true, separator: "-" }),
         badges: current ? [{ text: `${t("继续阅读")} →`, className: "articleBoardResume" }] : [],
@@ -142,21 +142,18 @@
       if (!articles.length) {
         cards.innerHTML = `<p class="articleBoardEmpty">${esc(state.boardError || (state.loadingArticles
           ? t("正在加载 Article…") : t("没有匹配的 Article。")))}</p>`;
-      } else if (order.value === "project" && !projectFilter) {
-        const groups = new Map();
-        for (const article of articles) {
-          const names = articleProjects(article);
-          for (const name of names.length ? names : [t("No Project")]) {
-            if (!groups.has(name)) groups.set(name, []);
-            groups.get(name).push(article);
-          }
-        }
+      } else {
+        const groups = [...window.PortalCollectionBoard.projectGroups(articles, article => {
+          const projects = articleProjects(article);
+          return projects.length ? projects : [t("No Project")];
+        }, projectFilter)];
+        if (order.value === "project") groups.sort(([a], [b]) => a.localeCompare(b));
         renderGroups ??= window.PortalCollectionBoard.createBoard(cards, render);
-        renderGroups([...groups].sort(([a], [b]) => a.localeCompare(b)), renderCard, {
-          view: JSON.stringify([input.value, active]),
-          defaultDisplay: active || input.value.trim() ? "expanded" : "three",
+        renderGroups(groups, renderCard, {
+          view: JSON.stringify([projectFilter, input.value, active]),
+          defaultDisplay: projectFilter || active || input.value.trim() ? "expanded" : "three",
         });
-      } else cards.replaceChildren(window.PortalCollectionBoard.grid(articles, renderCard));
+      }
       if (articles.length) board.scrollTop = scrollTop;
     }
 

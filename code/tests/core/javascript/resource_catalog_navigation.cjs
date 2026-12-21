@@ -41,7 +41,8 @@ async function check(name) {
     if (grid && name === 'QueryResourceCatalog') {
       queries.push([args.resource_types[0], args.cursor]);
       const card = id => ({resource_id: category + '_' + id, resource_type: category,
-        title: category, source: {modified_at: '2026-12-20'}, attributes: {mount_type: 'mcp', revision: 2, file_count: 2, node_count: 2, importance: 8}});
+        title: category, source: {modified_at: '2026-12-20'}, attributes: {mount_type: 'mcp', revision: 2, file_count: 2, node_count: 2, importance: 8,
+          project_ids: id.startsWith('2') ? ['A', 'B', 'B'] : ['A']}});
       const first = card('111111111111');
       return Promise.resolve({resources: args.cursor ? [first, card('222222222222')] : [first],
         next_cursor: args.cursor ? '' : 'next', total: 2});
@@ -138,7 +139,10 @@ async function check(name) {
       more.click();
       await tick();
       assert.deepEqual(queries, [[category, undefined], [category, 'next']]);
-      assert.equal(cards().length, 2, 'overlapping pages must not duplicate cards');
+      const group = name => doc.querySelector(`[data-resource-project="${name}"]`);
+      assert.equal(group('A').querySelectorAll('.card').length, 2, 'overlapping pages must not duplicate cards');
+      assert.equal(group('B').querySelectorAll('.card').length, 1, 'each project gets a single copy of a shared item');
+      assert.equal(group('B').querySelector('button[data-resource-open]').dataset.resourceOpen, category + '_222222222222');
       assert.equal(more.hidden, true);
       return;
     }

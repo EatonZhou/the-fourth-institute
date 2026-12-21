@@ -53,7 +53,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
         const call = JSON.parse(Buffer.concat(chunks));
         if (call.instruction === 'ListArticles') {
           assert.deepEqual(call.arguments, {});
-          data = {status: 'committed', result: {articles: [{id, title: 'Recompile fixture', primary_file: 'main.tex',
+          data = {status: 'committed', result: {articles: [{id, title: 'Recompile fixture', project_ids: ['Fixture'], primary_file: 'main.tex',
             compiled_pdf: {available: true, url: '/fixture.pdf'}}]}};
         } else if (call.instruction === 'ListArticleFiles') {
           assert.deepEqual(call.arguments, {article_id: id});
@@ -418,13 +418,20 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await full.fill('#articleResourceQuery', 'nonmatching');
     assert.equal(await card.count(), 0);
     await full.fill('#articleResourceQuery', 'Recompile');
-    await full.selectOption('#articleBoardOrder', 'project');
-    await library.locator('.portalProjectGroup').waitFor();
+    await full.selectOption('#articleBoardOrder', 'recent');
+    const projectHeader = library.locator('.portalProjectTitle');
+    assert.equal(await projectHeader.innerText(), 'Fixture');
+    await full.selectOption('#articleBoardProject', 'Fixture');
+    assert.equal(await projectHeader.innerText(), 'Fixture');
+    await full.selectOption('#articleBoardProject', '');
     await full.goto(origin + '/away');
     await full.goto(origin + '/full');
     await card.waitFor();
     assert.equal(await full.inputValue('#articleResourceQuery'), 'Recompile');
-    assert.equal(await full.inputValue('#articleBoardOrder'), 'project');
+    assert.equal(await full.inputValue('#articleBoardOrder'), 'recent');
+    assert.equal(await projectHeader.innerText(), 'Fixture', 'restoring recent order must retain project groups');
+    await full.selectOption('#articleBoardOrder', 'project');
+    assert.equal(await projectHeader.innerText(), 'Fixture');
     await card.click();
     await full.waitForFunction(() => window.ArticleWorkspaceTest?.activeFile() === 'main.tex');
     await full.click('#articleBoardMode');

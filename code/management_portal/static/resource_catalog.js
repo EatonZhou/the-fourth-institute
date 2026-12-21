@@ -353,28 +353,20 @@
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
-  function projectFor(record) {
+  function projectsFor(record) {
+    const projects = projectIds(record).filter(Boolean);
+    if (projects.length) return projects;
     const attrs = objectOf(record?.attributes);
     if (record?.resource_type === "skill" && attrs.read_scope === "global") {
-      if (attrs.source === "core") return "Core Skills";
-      if (attrs.source === "shared") return "Shared Skills";
-      if (attrs.source === "third_party") return "Third-party Skills";
+      if (attrs.source === "core") return ["Core Skills"];
+      if (attrs.source === "shared") return ["Shared Skills"];
+      if (attrs.source === "third_party") return ["Third-party Skills"];
     }
-    const projects = projectIds(record);
-    const selected = queryState().project;
-    if (selected && projects.includes(selected)) return selected;
-    if (projects.length) return projects[0];
-    if (page.groupByLabel) return page.label;
-    return "Unassigned";
+    return [page.groupByLabel ? page.label : "Unassigned"];
   }
 
-  function groupByProject(records) {
-    const groups = new Map();
-    records.forEach(record => {
-      const project = projectFor(record);
-      if (!groups.has(project)) groups.set(project, []);
-      groups.get(project).push(record);
-    });
+  function groupByProject(records, selected) {
+    const groups = window.PortalCollectionBoard.projectGroups(records, projectsFor, selected);
     groups.forEach(items => items.sort((left, right) => {
       const timeDifference = modifiedTime(right) - modifiedTime(left);
       if (timeDifference) return timeDifference;
@@ -913,7 +905,7 @@
     renderGroups ??= window.PortalCollectionBoard.createBoard(elements.results, () => renderResults(state.lastPayload));
     const { q, project } = queryState();
     const search = state.semanticSearch?.activeId();
-    renderGroups(groupByProject(records), renderCard, {
+    renderGroups(groupByProject(records, page.project_filter ? project : ""), renderCard, {
       view: JSON.stringify([q, project, search, state.nextCursor]),
       defaultDisplay: payload.appended || search || q || project ? "expanded" : "three",
     });

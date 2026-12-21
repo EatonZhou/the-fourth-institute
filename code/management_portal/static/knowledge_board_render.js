@@ -2,12 +2,7 @@
 
 // ── Render ────────────────────────────────────────────────────────────
 function groupByProject(items) {
-  const map = new Map();
-  for (const it of items) {
-    const pid = it.project || "unknown";
-    if (!map.has(pid)) map.set(pid, []);
-    map.get(pid).push(it);
-  }
+  const map = window.PortalCollectionBoard.projectGroups(items, item => [item.project || "unknown"]);
   // sort items within each project by mtime desc
   for (const list of map.values()) {
     list.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));

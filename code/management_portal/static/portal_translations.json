@@ -23,9 +23,9 @@
     "en": "Recently opened",
     "zh-CN": "最近打开优先"
   },
-  "按项目分组": {
-    "en": "Group by project",
-    "zh-CN": "按项目分组"
+  "按项目名称排序": {
+    "en": "Sort by project name",
+    "zh-CN": "按项目名称排序"
   },
   "继续阅读": {
     "en": "Continue reading",
