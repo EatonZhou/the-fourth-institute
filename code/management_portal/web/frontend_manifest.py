@@ -5,6 +5,8 @@ Every Portal page with the site navigation carries the manifest as
 
 ``navigation``
     The features' site navigation entries (``web.navigation``).
+``resource_sections``
+    Initial catalog sections from installed declarations, before the live type read.
 ``workbenches``
     The built-in workbenches by name, with ``title`` and ``path``;
     ``initialize`` marks the features' business workbenches
@@ -49,12 +51,28 @@ def builtins() -> dict[str, dict]:
     return found
 
 
+def _resource_sections() -> list[dict]:
+    from management_common.resource.identity import get_resource_type_registry
+    from management_portal.resources.resource_types import deployed_units
+
+    units = deployed_units()
+    sections = {}
+    for declaration in get_resource_type_registry().declarations.values():
+        section = declaration["catalog_section"]
+        if not section or declaration["unit"] not in units or not declaration["enabled_by_default"]:
+            continue
+        if section not in sections or declaration["catalog_order"] < sections[section]["catalog_order"]:
+            sections[section] = {key: declaration[key] for key in ("catalog_section", "catalog_order", "title")}
+    return list(sections.values())
+
+
 @cache
 def manifest() -> dict:
     from management_common.distribution.features import included_features
 
     return {
         "distribution_features": included_features(),
+        "resource_sections": _resource_sections(),
         "modules": frontend_assets.catalog().named_modules(),
         "navigation": [dict(entry) for _feature, entries in contributions("web.navigation")
                        for entry in entries],

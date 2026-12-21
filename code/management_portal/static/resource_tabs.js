@@ -369,9 +369,26 @@
     renderMatrix(root);
     const knowledgeLink = root.querySelector('[data-resource-category-link="knowledge"]');
     const popover = root.querySelector(".resourceKnowledgeMatrixPopover");
-    root._portalResourceTabsCleanup = bindRoot(root, knowledgeLink, popover);
+    const unbind = bindRoot(root, knowledgeLink, popover);
+    const viewport = root.querySelector(".resourceCategoryViewport");
     const selected = root.querySelector('[aria-current="page"]');
-    if (selected) window.requestAnimationFrame(() => selected.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    // Keep the selected tab visible when the toolbar wraps or the page narrows,
+    // without scrolling the document or interrupting manual horizontal scrolling.
+    const reveal = () => {
+      if (!selected || viewport.scrollWidth <= viewport.clientWidth) return;
+      const tab = selected.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      if (tab.left < bounds.left) viewport.scrollLeft += tab.left - bounds.left;
+      else if (tab.right > bounds.right) viewport.scrollLeft += tab.right - bounds.right;
+    };
+    const resize = selected && window.ResizeObserver ? new ResizeObserver(reveal) : null;
+    resize?.observe(viewport);
+    resize?.observe(root.querySelector(".resourceCategoryTabs"));
+    if (selected && !resize) window.requestAnimationFrame(reveal);
+    root._portalResourceTabsCleanup = () => {
+      resize?.disconnect();
+      unbind?.();
+    };
   }
 
   function renderAll() {
@@ -391,7 +408,7 @@
   window.addEventListener("portal:resource-sections-changed", () => {
     ITEMS = window.PortalNav.secondaryItems("resource");
     for (const root of roots) {
-      if (!root.isConnected) { roots.delete(root); continue; }
+      if (!root.isConnected) { root._portalResourceTabsCleanup?.(); roots.delete(root); continue; }
       // Preserve page-owned controls while rebuilding only the category links.
       const extra = [...(root.querySelector("[data-resource-tab-extra]")?.childNodes || [])];
       delete root.dataset.resourceTabsRendered;

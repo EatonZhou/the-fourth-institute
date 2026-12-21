@@ -179,7 +179,7 @@ async function checkWelcome(browser) {
         body: fs.readFileSync(process.env.PORTAL_TEST_RESOURCE_ROUTES), contentType: 'text/javascript'});
       if (name.startsWith('/static/')) return route.fulfill({body: fs.readFileSync(name === '/static/wall.css' ? path.join(root, '../features/wall/static/wall.css') : fixtureStaticPath(name.slice(8))),
         contentType: name.endsWith('.css') ? 'text/css' : 'text/javascript'});
-      return route.fulfill({contentType: 'text/html', body: '<!doctype html><html><body><nav data-portal-nav></nav><main>Destination</main></body></html>'});
+      return route.fulfill({contentType: 'text/html', path: process.env.PORTAL_TEST_SHELL});
     });
     const setup = async (username = "", directory = false) => {
       await page.goto('http://navigation.fixture.invalid/development');
@@ -335,12 +335,27 @@ async function checkWelcome(browser) {
     await page.locator('[data-module-link="resource"]').focus();
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.evaluate(() => typeReplies.length), 1, 'first resource interactions share one read');
+    const sections = ['knowledge','skill','repo','article','experiment','device','tool','report','backup'];
+    const links = page.locator('[data-portal-secondary-nav="resource"] .portalSecondaryNavItem');
+    assert.deepEqual(await links.evaluateAll(all => all.map(a => a.dataset.portalSecondaryItem)), sections,
+      'the first frame includes all installed resources before ListResourceTypes resolves');
+    const retained = await page.evaluate(async () => {
+      const trigger = document.activeElement;
+      const links = [...document.querySelectorAll('[data-portal-secondary-nav="resource"] a')];
+      const types = window.__PORTAL_FRONTEND__.resource_sections.map(row => ({...row, state: 'enabled'}));
+      typeReplies.shift()({types: [...types.reverse(), types[0]]});
+      await new Promise(requestAnimationFrame);
+      return trigger === document.activeElement && links.every(a => a.isConnected);
+    });
+    assert.equal(retained, true, 'unchanged type data does not replace the open menu');
+    await page.evaluate(() => dispatchEvent(new Event('portal:resource-types-changed')));
     await page.locator('[data-module-link="workbenches"]').focus();
     await page.evaluate(() => {
       window.retainedLink = document.activeElement;
       typeReplies.shift()({types: [{state: 'enabled', catalog_section: 'article', catalog_order: 1}]});
     });
-    await page.waitForFunction(() => PortalNav.secondaryItems('resource').some(item => item.id === 'article'));
+    await page.waitForFunction(() => PortalNav.secondaryItems('resource').length === 2);
+    assert.deepEqual(await page.evaluate(() => PortalNav.secondaryItems('resource').map(row => row.id)), ['article','backup']);
     assert.equal(await page.evaluate(() => retainedLink === document.activeElement), true, 'resource hydration preserves focus');
     await page.evaluate(() => dispatchEvent(new Event('portal:workbenches-changed')));
     await completeCatalog([{...app, title: 'Renamed app'}]);

@@ -13,6 +13,9 @@ body {
 .portalCollectionTypeChip[data-type="article"] { background: rgba(175, 148, 60, .52); }
 .portalCollectionTypeChip[data-type="experiment"] { background: rgba(120, 120, 200, .52); }
 .portalCollectionTypeChip[data-type="device"] { background: rgba(105, 116, 130, .52); }
+.portalCollectionTypeChip[data-type="tool"] { background: rgba(47, 121, 144, .76); }
+.portalCollectionTypeChip[data-type="report"] { background: rgba(121, 94, 156, .76); }
+#resourceLoadMore:not([hidden]) { display: block; margin: 12px auto; }
 
 .resourcePage {
   position: relative;

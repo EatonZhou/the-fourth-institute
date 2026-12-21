@@ -2,7 +2,11 @@
   "use strict";
 
   const CATEGORIES = Object.freeze({
-    tool: { label: window.PortalI18n.t("工具"), plural: "Tools", search: "搜索工具" },
+    tool: {
+      label: window.PortalI18n.t("工具"),
+      search: "工具标题 / 预览 / ID",
+      pageSize: 50,
+    },
     skill: {
       label: window.PortalI18n.t("Skill"),
       plural: "Skills",
@@ -46,7 +50,7 @@
     semanticPanel: document.getElementById("resourceSemanticPanel"),
     semanticIdentity: document.getElementById("resourceSemanticIdentity"),
     toolRegister: document.getElementById("toolRegisterOpen"),
-    toolMore: document.getElementById("toolLoadMore"),
+    loadMore: document.getElementById("resourceLoadMore"),
     deviceRegisterOpen: document.getElementById("deviceRegisterOpen"),
     deviceRegisterModal: document.getElementById("deviceRegisterModal"),
     deviceRegisterForm: document.getElementById("deviceRegisterForm"),
@@ -96,7 +100,7 @@
     projects: new Set(),
     requestSequence: 0,
     requestController: null,
-    toolCursor: "",
+    nextCursor: "",
     detailSequence: 0,
     queryTimer: 0,
     selectedId: "",
@@ -335,6 +339,12 @@
   function cardBadgesFor(record) {
     const attrs = objectOf(record?.attributes);
     const definitions = {
+      tool: [
+        ["source", attrs.mount_type === "builtin" ? "Portal" : attrs.mount_type === "mcp" ? "MCP" : ""],
+      ],
+      report: [
+        ["version", attrs.revision],
+      ],
       skill: [
         ["files", attrs.file_count],
         ["importance", attrs.importance],
@@ -364,6 +374,8 @@
   function renderCardBadges(record) {
     return cardBadgesFor(record).map(([label, value]) => {
       const visibleLabel = ({
+        source: window.PortalI18n.t("来源"),
+        version: window.PortalI18n.t("版本"),
         files: window.PortalI18n.t("文件"),
         importance: window.PortalI18n.t("重要度"),
         status: window.PortalI18n.t("状态"),
@@ -393,7 +405,9 @@
     const projects = projectIds(record);
     const selected = queryState().project;
     if (selected && projects.includes(selected)) return selected;
-    return projects[0] || "Unassigned";
+    if (projects.length) return projects[0];
+    if (state.category === "tool" || state.category === "report") return CATEGORIES[state.category].label;
+    return "Unassigned";
   }
 
   function groupByProject(records) {
@@ -429,6 +443,8 @@
     const id = String(record.resource_id || "");
     const modified = formatModified(objectOf(record?.source).modified_at);
     const type = String(record.resource_type || state.category);
+    const summary = type === "report" && (!record.summary || record.summary === "持久汇报")
+      ? id : record.summary || "";
     const semanticResult = state.semanticSearch?.resultFor(id) || null;
     return window.PortalI18n.html`
       <article
@@ -441,12 +457,10 @@
       >
         <h3 class="portalItemTitle">${esc(record.title || id)}</h3>
         <div class="portalCollectionCardMeta">
-          <span class="portalCollectionItemMeta">${isTool ? window.PortalI18n.html`<code>${esc(id)}</code>` : esc(modified)}</span>
-          <span class="portalCollectionBadges">${isTool
-            ? (["builtin", "mcp"].includes(record.mount_type) ? esc(record.mount_type === "mcp" ? "MCP" : "Portal") : "")
-            : renderCardBadges(record)}</span>
+          <span class="portalCollectionItemMeta">${esc(modified)}</span>
+          <span class="portalCollectionBadges">${renderCardBadges(record)}</span>
         </div>
-        <p class="portalItemPreview">${esc(record.summary || "")}</p>
+        <p class="portalItemPreview">${esc(summary)}</p>
         ${semanticResult ? window.PortalI18n.html`<div class="portalCollectionSemanticMatch"><strong>${Number(semanticResult.score || 0)}%</strong><span>${esc(semanticResult.reason || window.PortalI18n.t("语义匹配"))}</span></div>` : ""}
         <span class="portalCollectionTypeChip" data-type="${esc(type)}">${esc(type)}</span>
       </article>`;
@@ -951,14 +965,8 @@
         : total === allRecords.length
           ? window.PortalI18n.text`${total} 项`
           : window.PortalI18n.text`${allRecords.length} / ${total} 项`;
-    if (isTool) {
-      state.toolCursor = payload.next_cursor || "";
-      elements.toolMore.hidden = !state.toolCursor;
-      if (records.length) {
-        elements.results.innerHTML = window.PortalI18n.html`<div class="portalProjectCollection">${records.map(renderCard).join("")}</div>`;
-        return;
-      }
-    }
+    state.nextCursor = state.category === "device" ? "" : payload.next_cursor || "";
+    elements.loadMore.hidden = !state.nextCursor;
     if (!records.length) {
       elements.results.innerHTML = resourceStateHtml(
         state.semanticSearch?.activeId()
@@ -978,21 +986,20 @@
     keepDetail = true,
     propagateServiceUnavailable = false,
     refreshGoogle = false,
-    toolCursor = "",
+    cursor = "",
   } = {}) {
     window.clearTimeout(state.queryTimer);
     // A filter, refresh or service recovery can run before input debounce.
     // Merge the visible draft before reading the URL-backed collection state.
     const query = elements.query.value.trim();
     if (query !== queryState().q) {
+      cursor = "";
       writeQuery({ q: query, item: "" });
       keepDetail = false;
     }
     cancelResourceQuery();
-    if (isTool) {
-      if (!toolCursor) { state.toolCursor = ""; elements.toolMore.hidden = true; }
-      elements.toolMore.disabled = true;
-    }
+    if (!cursor) { state.nextCursor = ""; elements.loadMore.hidden = true; }
+    elements.loadMore.disabled = true;
     const controller = new AbortController();
     state.requestController = controller;
     const requestSequence = state.requestSequence;
@@ -1007,24 +1014,20 @@
       );
     }
     elements.count.textContent = window.PortalI18n.t("正在加载…");
-    const filters = { resource_types: [state.category], include_attributes: true, limit: RESOURCE_QUERY_LIMIT };
+    const filters = { resource_types: [state.category], include_attributes: true, limit: CATEGORIES[state.category].pageSize || RESOURCE_QUERY_LIMIT };
+    if (cursor) filters.cursor = cursor;
     if (current.q) filters.q = current.q;
-    if (current.project) filters.projects = [current.project];
+    if (current.project && !isTool) filters.projects = [current.project];
     try {
-      let payload;
-      if (isTool) {
-        const result = await window.PortalInstructionClient.execute("SearchResources", {
-          resource_type: "tool", q: current.q, limit: 50, ...(toolCursor ? {cursor: toolCursor} : {}),
-        }, {signal: controller.signal});
-        if (requestSequence !== state.requestSequence) return;
-        const merged = new Map((toolCursor ? state.records : []).map(record => [record.resource_id, record]));
-        for (const record of result.items || []) merged.set(record.resource_id, record);
-        payload = {...result, resources: [...merged.values()]};
-        if (!toolCursor) void toolCatalog.loadType({refresh: true}).catch(error => showToast(error.message, "error"));
-      } else {
-        payload = await catalogRead("QueryResourceCatalog", filters, {signal: controller.signal});
-      }
+      let payload = await catalogRead("QueryResourceCatalog", filters, {signal: controller.signal});
       if (requestSequence !== state.requestSequence) return;
+      if (cursor) {
+        const merged = new Map(state.records.map(record => [record.resource_id, record]));
+        for (const record of payload.resources || []) merged.set(record.resource_id, record);
+        payload = {...payload, resources: [...merged.values()]};
+      } else if (toolCatalog) {
+        void toolCatalog.loadType({refresh: true}).catch(error => showToast(error.message, "error"));
+      }
       renderResults(payload);
       if (state.category === "device" && payload.resources?.some(isGoogleDevice)) {
         try {
@@ -1039,7 +1042,7 @@
         }
       }
       if (requestSequence !== state.requestSequence) return;
-      if (!toolCursor && detailSequence === state.detailSequence) {
+      if (!cursor && detailSequence === state.detailSequence) {
         if (keepDetail && current.item) {
           try {
             await openInitialDetail(current.item);
@@ -1056,7 +1059,7 @@
         void resourceServiceRecovery.check();
         return;
       }
-      if (toolCursor) { showToast(error.message || error, "error"); return; }
+      if (cursor) { showToast(error.message || error, "error"); return; }
       elements.count.textContent = window.PortalI18n.t("暂不可用");
       elements.results.innerHTML = resourceStateHtml(error.message || error, {
         state: "error",
@@ -1065,7 +1068,7 @@
     } finally {
       if (requestSequence === state.requestSequence) {
         state.requestController = null;
-        if (isTool) elements.toolMore.disabled = false;
+        elements.loadMore.disabled = false;
       }
     }
   }
@@ -2145,8 +2148,8 @@
     loadResources({ keepDetail: false });
   });
   elements.reload.addEventListener("click", () => loadResources({ refreshGoogle: true }));
-  elements.toolMore?.addEventListener("click", () => {
-    if (state.toolCursor) void loadResources({keepDetail: false, toolCursor: state.toolCursor});
+  elements.loadMore.addEventListener("click", () => {
+    if (state.nextCursor) void loadResources({keepDetail: false, cursor: state.nextCursor});
   });
   elements.deviceRegisterOpen.addEventListener("click", openDeviceRegisterModal);
   elements.deviceRegisterClose.addEventListener("click", closeDeviceRegisterModal);

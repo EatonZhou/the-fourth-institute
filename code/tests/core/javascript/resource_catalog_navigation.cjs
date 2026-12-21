@@ -17,7 +17,8 @@ async function check(name) {
   const withList = name.startsWith('list-');
   const queryActions = name.startsWith('query-actions-');
   const tool = name === 'tool-link' ? 'tool_333333333333' : '';
-  const category = tool ? 'tool' : name === "device-permissions" ? "device" : queryActions ? name.slice('query-actions-'.length) : 'skill';
+  const grid = name.startsWith('card-grid-');
+  const category = grid ? name.slice('card-grid-'.length) : tool ? 'tool' : name === "device-permissions" ? "device" : queryActions ? name.slice('query-actions-'.length) : 'skill';
   const target = tool || (withList ? A : '');
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'management_portal/web/templates/resource_catalog.html'), 'utf8'),
     {url: 'http://fixture/resource/' + category + (target ? '?item=' + target : ''), runScripts: 'outside-only'});
@@ -29,7 +30,7 @@ async function check(name) {
   const text = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
   w.PortalI18n = {t: String, text, html: text};
   w.PortalUIPrimitives = {escapeHtml: String, objectOf: v => v || {}, asyncStateHtml: v => v.message};
-  w.PortalUI = {createDialogController: () => ({open() {}, close() {}}),
+  w.PortalUI = {formatDateTime: String, createDialogController: () => ({open() {}, close() {}}),
     toast: (message, kind) => toasts.push({message, kind})};
   w.PortalSite = {setTitle() {}};
   w.PortalFormControls = {bindFilterDropdown: () => ({open() {}, close() {}}),
@@ -37,7 +38,15 @@ async function check(name) {
   const toolReads = [];
   w.PortalCatalogTools = {mount: () => ({loadType: async () => {}, loading() {}})};
   w.PortalInstructionClient = {execute: (name, args) => {
-    if (tool && name === 'SearchResources') return Promise.resolve({items: [], total: 0});
+    if (grid && name === 'QueryResourceCatalog') {
+      queries.push([args.resource_types[0], args.cursor]);
+      const card = id => ({resource_id: category + '_' + id, resource_type: category,
+        title: category, source: {modified_at: '2026-12-20'}, attributes: {mount_type: 'mcp', revision: 2}});
+      const first = card('111111111111');
+      return Promise.resolve({resources: args.cursor ? [first, card('222222222222')] : [first],
+        next_cursor: args.cursor ? '' : 'next', total: 2});
+    }
+    if (tool && name === 'QueryResourceCatalog') return Promise.resolve({resources: [], total: 0});
     if (tool && name === 'ReadResource') {
       toolReads.push(args.address);
       return Promise.resolve({text: JSON.stringify({resource_id: tool, resource_type: 'tool'})});
@@ -54,7 +63,7 @@ async function check(name) {
   w.PortalComponentRecovery = {create: options => ({
     guard: fn => fn(),
     run() {
-      if (withList || tool) {
+      if (withList || tool || grid) {
         initialLoad = options.onReady();
         initialLoad.catch(() => {});
       }
@@ -108,6 +117,23 @@ async function check(name) {
   };
   try {
     w.eval(fs.readFileSync(path.join(root, 'management_portal/static/resource_catalog.js'), 'utf8'));
+    if (grid) {
+      await initialLoad;
+      const doc = w.document;
+      const cards = () => doc.querySelectorAll('.portalProjectGroup .portalProjectItems .portalCollectionCard');
+      assert.equal(cards().length, 1);
+      assert.ok(cards()[0].querySelector('.portalCollectionBadge').textContent.includes(category === 'tool' ? 'MCP' : '2'));
+      doc.querySelector('[data-resource-project-toggle]').click();
+      assert.ok(doc.querySelector('.portalProjectGroup.collapsed'));
+      const more = doc.getElementById('resourceLoadMore');
+      assert.equal(more.hidden, false);
+      more.click();
+      await tick();
+      assert.deepEqual(queries, [[category, undefined], [category, 'next']]);
+      assert.equal(cards().length, 2, 'overlapping pages must not duplicate cards');
+      assert.equal(more.hidden, true);
+      return;
+    }
     if (tool) {
       await initialLoad;
       await tick();

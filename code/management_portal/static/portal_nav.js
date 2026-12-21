@@ -9,8 +9,6 @@
     Array.isArray(window.__PORTAL_FRONTEND__?.navigation) ? window.__PORTAL_FRONTEND__.navigation : [],
   ).map(item => ({ id: String(item?.id || ""), label: String(item?.label || ""), href: String(item?.href || ""),
     order: Number(item?.order) || 0, section: String(item?.section || "") })).filter(item => item.id && item.label && item.href);
-  const featureSectionItems = section => FEATURE_NAVIGATION.filter(item => item.section === section)
-    .map(({ id, label, href }) => ({ id, label, href }));
   const ITEMS = [
     { id: "resource", label: window.PortalI18n.t("Resource"), href: "/resource/knowledge", order: 10 },
     { id: "lineage", label: window.PortalI18n.t("Society"), href: "/lineage", order: 30 },
@@ -19,15 +17,31 @@
     ...FEATURE_NAVIGATION.filter(item => !item.section).map(({ id, label, href, order }) => ({ id, label, href, order })),
   ].sort((left, right) => left.order - right.order);
   const SECONDARY_NAV_POPOVER_ID = "portalSecondaryNavPopover";
-  // Label vocabulary also provides the initial/error navigation before declarations arrive.
-  const RESOURCE_SECTION_LABELS = {knowledge: "Knowledge", skill: "Skill", repo: "Repo", article: "Article", experiment: "Experiment", device: "Device"};
+  // A section can cover several types or have a display name distinct from its type.
+  const RESOURCE_SECTION_LABELS = {knowledge: "Knowledge", skill: "Skill", repo: "Repo"};
+  function resourceSectionItems(types) {
+    const sections = new Map();
+    const language = window.PortalI18n.locale() === "en" ? "en" : "zh";
+    for (const type of types) {
+      const id = type.catalog_section;
+      if (!id || type.enabled === false || type.installed === false || (type.state && type.state !== "enabled")) continue;
+      const order = Number(type.catalog_order) || 0;
+      if (sections.has(id) && sections.get(id).order <= order) continue;
+      const label = RESOURCE_SECTION_LABELS[id] ? window.PortalI18n.t(RESOURCE_SECTION_LABELS[id])
+        : type.title?.[language] || id;
+      sections.set(id, {id, label, order, href: `/resource/${encodeURIComponent(id)}`});
+    }
+    for (const item of FEATURE_NAVIGATION) {
+      if (item.section !== "resource" || sections.has(item.id)) continue;
+      sections.set(item.id, {...item, order: item.order || Number.MAX_SAFE_INTEGER});
+    }
+    return [...sections.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+      .map(({id, label, href}) => ({id, label, href}));
+  }
   const secondaryNavs = new Map([
     ["resource", {
       label: window.PortalI18n.t("Resource sections"),
-      items: [
-        ...Object.entries(RESOURCE_SECTION_LABELS).map(([id, label]) => ({id, label: window.PortalI18n.t(label), href: `/resource/${id}`})),
-        ...featureSectionItems("resource"),
-      ],
+      items: resourceSectionItems(window.__PORTAL_FRONTEND__?.resource_sections || []),
     }],
   ]);
   const DEPLOYMENT_PREFERENCE_PATH = "/__portal_router/preference";
@@ -1550,20 +1564,10 @@
       const result = await window.PortalInstructionClient.execute("ListResourceTypes", {});
       if (request !== resourceTypesRequest) return;
       if (!Array.isArray(result?.types)) { resourceTypesRequested = false; return; }
-      const sections = new Map();
-      for (const type of result.types) {
-        const id = type.catalog_section;
-        if (type.state !== "enabled" || type.enabled === false || type.installed === false || !id) continue;
-        const order = Number(type.catalog_order) || 0;
-        const existing = sections.get(id);
-        if (existing && existing.order <= order) continue;
-        const label = RESOURCE_SECTION_LABELS[id] ? window.PortalI18n.t(RESOURCE_SECTION_LABELS[id])
-          : (type.title?.[window.PortalI18n.locale() === "en" ? "en" : "zh"] || id);
-        sections.set(id, {id, label, order, href: `/resource/${encodeURIComponent(id)}`});
-      }
-      const items = [...sections.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
-      // Feature pages without a resource type of their own, such as Backup.
-      items.push(...featureSectionItems("resource"));
+      const items = resourceSectionItems(result.types);
+      const current = secondaryNavs.get("resource").items;
+      if (items.length === current.length && items.every(({id, label, href}, index) =>
+        current[index].id === id && current[index].label === label && current[index].href === href)) return;
       secondaryNavs.set("resource", {label: window.PortalI18n.t("Resource sections"), items});
       if (secondaryModuleId === "resource" && secondaryTrigger && !secondaryPopover.hidden) {
         const focused = secondaryPopover.contains(document.activeElement)

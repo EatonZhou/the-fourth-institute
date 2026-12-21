@@ -32079,6 +32079,18 @@
     "en": "Title / Preview / ID",
     "zh-CN": "标题 / 预览 / ID"
   },
+  "工具标题 / 预览 / ID": {
+    "en": "Tool title / Preview / ID",
+    "zh-CN": "工具标题 / 预览 / ID"
+  },
+  "汇报标题 / 预览 / ID": {
+    "en": "Report title / Preview / ID",
+    "zh-CN": "汇报标题 / 预览 / ID"
+  },
+  "Report": {
+    "en": "Report",
+    "zh-CN": "汇报"
+  },
   "校验": {
     "en": "Verify",
     "zh-CN": "校验"
