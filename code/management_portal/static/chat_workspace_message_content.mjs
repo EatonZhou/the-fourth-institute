@@ -800,6 +800,7 @@ export default (() => {
       const source = parts.map(part => {
         if (part?.type === "text") return String(part.text || "");
         if (!["file", "image"].includes(part?.type)) return "";
+        if (part.type === "image" && part.generated && part.file_id) return "";
         const path = mediaPartPath(part);
         if (!path) return "";
         const token = `${prefix}${nodes.length}\uFFFC`;
@@ -850,13 +851,45 @@ export default (() => {
       return { extra, referenceKey, names };
     }
 
+    // Generated files are reply attachments, independent of Markdown layout
+    // (including a trailing code fence) and of the text folding threshold.
+    function generatedImageHtml(html, parts) {
+      const images = parts.filter(part => part?.type === "image" && part.generated && part.file_id);
+      if (!images.length) return html;
+      const shown = new Set();
+      if (html.includes("<img")) {
+        const body = document.createElement("template");
+        body.innerHTML = html;
+        for (const image of body.content.querySelectorAll("img")) {
+          const src = image.dataset.portalDeferredImage || image.getAttribute("src");
+          if (!src) continue;
+          try {
+            const url = new URL(src, location.href);
+            if (url.origin === location.origin && url.pathname === "/api/agent-workbench/chat-attachments/image") {
+              shown.add(url.searchParams.get("file_id"));
+            }
+          } catch { /* unrelated Markdown image */ }
+        }
+      }
+      for (const part of images) {
+        if (shown.has(part.file_id)) continue;
+        shown.add(part.file_id);
+        const src = "/api/agent-workbench/chat-attachments/image?file_id=" + encodeURIComponent(part.file_id);
+        const title = escapeHtml(part.name || "image");
+        html += window.PortalI18n.html`<button type="button" class="messageGeneratedImage" data-portal-preview-image="${escapeHtml(src)}" title="${title}" aria-label="${escapeHtml(window.PortalI18n.text`查看图片：${part.name}`)}">
+          <img data-portal-deferred-image="${escapeHtml(src)}" alt="${title}" loading="lazy" decoding="async" />
+        </button>`;
+      }
+      return html;
+    }
+
     // The body projection and media metadata describe the same attachments.
     // Keep the first inline occurrence, enrich it with its filename, then add
     // only media not already represented. Do not merge distinct line ranges.
     function renderMessageAttachments(html, item, options = {}) {
       // An ordered message already owns every occurrence, including intentional
       // repeats. Only legacy unstructured messages reconcile sidecar metadata.
-      if (Array.isArray(item?.content_parts)) return html;
+      if (Array.isArray(item?.content_parts)) return generatedImageHtml(html, item.content_parts);
       const { extra, referenceKey, names } = messageAttachmentCatalog(item);
       if (!extra.length && !html.includes("data-message-attachment-path")) return html;
       const body = document.createElement("div");

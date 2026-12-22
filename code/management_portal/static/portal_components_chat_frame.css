@@ -20,6 +20,26 @@
   line-height: 1.2;
 }
 
+.messageGeneratedImage {
+  display: block;
+  max-width: min(100%, 480px);
+  margin-top: 8px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: inherit;
+  cursor: zoom-in;
+}
+
+.messageGeneratedImage img {
+  display: block;
+  max-width: 100%;
+  max-height: min(60vh, 480px);
+  object-fit: contain;
+}
+
 .composerImageRef.messageImageRef:hover {
   border-color: var(--accent, #2563eb);
 }

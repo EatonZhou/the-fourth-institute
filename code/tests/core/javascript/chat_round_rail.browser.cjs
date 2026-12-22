@@ -10,10 +10,10 @@ const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { pageScript } = require('./chat_workspace_bundle.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const { routeScript } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { routeScript, generated } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', ...(process.env.RAIL_PREVIEW_ONLY ? ['portal_translations.js'] : []), 'portal_i18n.js',
   'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_button_tooltips.js', 'portal_preview_contract.js', 'portal_resource_chips.js',
-  ...(process.env.RAIL_REFERENCES_ONLY ? ['portal_file_links.js'] : []),
+  ...(generated || process.env.RAIL_REFERENCES_ONLY ? ['portal_file_links.js'] : []),
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
   'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()];
 const styles = ['portal_themes.css', 'portal_design_system.css', 'lineage_workbench.css', 'portal_components.css',
@@ -85,6 +85,57 @@ if (output) fs.mkdirSync(output, { recursive: true });
       await page.waitForSelector(baseline ? '.messageList > [data-message-key]' : '.chatRoundNode');
     };
     await setup(page);
+    if (generated) {
+      const id = generated.live.content_parts[1].file_id;
+      const src = '/api/agent-workbench/chat-attachments/image?file_id=' + encodeURIComponent(id);
+      const second = '/api/agent-workbench/chat-attachments/image?file_id=' + encodeURIComponent(id.replace(/[^/]+$/, 'other.png'));
+      await page.route('**/api/agent-workbench/chat-attachments/image?*', route => {
+        assert.ok([origin + src, origin + second].includes(route.request().url()));
+        return route.fulfill({contentType: 'image/png', body: Buffer.from(generated.png, 'base64')});
+      });
+      for (const stage of ['live', 'history']) {
+        if (stage === 'history') await setup(page);
+        await page.evaluate(({message, live}) => {
+          const reply = PortalChatWorkspace.residentProtocolMessageToWorkspace(message);
+          const request = human('request');
+          if (live) {
+            workspace.setMessages([request]);
+            if (!workspace.appendMessage(reply)) throw new Error('reply was not appended');
+          } else {
+            workspace.setMessages([request, reply]);
+          }
+        }, {message: generated[stage], live: stage === 'live'});
+        const image = page.locator('.messageList .messageGeneratedImage img');
+        await image.waitFor({state: 'attached', timeout: 5000});
+        assert.equal(await image.count(), 1);
+        await image.scrollIntoViewIfNeeded();
+        await image.evaluate(node => node.decode());
+        assert.equal(await image.getAttribute('src'), src);
+        await image.click();
+        const full = page.locator('#portalImageEditorLightbox img');
+        await full.waitFor({state: 'visible', timeout: 5000});
+        assert.equal(await full.getAttribute('src'), src);
+      }
+      // A manually embedded version of the same file wins. A second,
+      // distinct generated file still needs its own card.
+      await setup(page);
+      await page.evaluate(message => {
+        const part = message.content_parts[1];
+        message.content_parts = [
+          {type: "text", text: "![图](/resident_chat_images/" + part.file_id + ")"},
+          part, part, {...part, file_id: part.file_id.replace(/[^/]+$/, "other.png")},
+        ];
+        workspace.setMessages([human("request"), PortalChatWorkspace.residentProtocolMessageToWorkspace(message)],
+          { previewUrlForPath: PortalFileLinks.imagePreviewUrl });
+      }, generated.history);
+      const cards = page.locator('.messageList .messageGeneratedImage img');
+      await cards.first().waitFor({state: 'attached', timeout: 5000});
+      assert.equal(await cards.count(), 1);
+      assert.equal(await cards.getAttribute('data-portal-deferred-image'), second);
+      assert.equal(await page.locator('.messageList img[data-portal-deferred-image]').count(), 2);
+      assert.deepEqual(errors, []);
+      await context.close(); return;
+    }
     if (process.env.CHAT_AUTHOR_LINKS_ONLY) {
       await require('./chat_author_links.browser.cjs')({ page, errors });
       await context.close(); return;

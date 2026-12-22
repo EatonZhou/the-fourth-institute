@@ -44,6 +44,7 @@ class ExecutionProjection:
     )
     provider_input_observed: bool = False
     tools: dict[str, dict[str, Any]] = field(default_factory=dict)
+    generated_images: dict[str, dict[str, Any]] = field(default_factory=dict)
     trace_key: str = ""
     subagent: dict[str, str] = field(default_factory=dict)
     children: dict[str, ExecutionProjection] = field(default_factory=dict)

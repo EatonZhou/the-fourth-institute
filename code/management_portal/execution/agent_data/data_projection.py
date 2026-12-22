@@ -479,7 +479,7 @@ class AgentDataProjector:
                     projection, trace_key=key,
                     subagent={"parent_tool_use_id": str(params.get("parentToolUseId") or key),
                               "subagent_id": str(params.get("agentId") or "")},
-                    children={}, tools={}, persisted_segments=set(), held_subagents={},
+                    children={}, tools={}, generated_images={}, persisted_segments=set(), held_subagents={},
                 )
                 projection.children[key] = child
             self.output.observe_output(child, child_event, event_created_at(event),

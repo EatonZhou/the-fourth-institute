@@ -2133,6 +2133,7 @@ modules:
   - management_common/resource/turn_artifacts.py
   - management_common/secure_paths.py
   - management_common/upload/chat_metadata.py
+  - management_common/upload/chat_images.py
   - management_common/upload/layout.py
   - management_common/upload/retention.py
   - management_common/workspace_venv_relocation.py

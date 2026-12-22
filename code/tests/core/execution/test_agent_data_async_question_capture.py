@@ -151,3 +151,96 @@ def test_interrupted_capture_reaches_conversation_once(status, resident_record):
     delivered = execution_engine_domain.persist_execution_display_messages(request.agent_id, request.execution_id, outputs)
     assert [row["message_id"] for row in delivered] == [output["output_id"] for output in outputs]
     assert read() == []
+
+
+@pytest.mark.parametrize("takeover", [False, True])
+def test_generated_images_follow_final_answer_and_reopen(resident_record, tmp_path, monkeypatch, takeover):
+    """A text-only final answer carries the turn's original images into live and stored Chat.
+
+    :module: execution.agent-data
+    :importance: P1
+    :design: decision_b1ab45c4b3ec
+    """
+    import base64
+    import json
+    from management_common.upload import chat_images
+    from management_portal.society_service import workspace_domain
+    from management_portal.society_service.resident import execution_engine_domain, execution_work
+
+    root = tmp_path / 'resident_chat_images'
+    monkeypatch.setattr(chat_images, 'chat_image_root', lambda: root)
+    monkeypatch.setattr(workspace_domain, 'CHAT_IMAGE_CACHE_ROOT', root)
+    rid = resident_record["resident_id"]
+    request = _turn_request(rid)
+    store = AgentDataStore()
+    projector = AgentDataProjector(store)
+    session = _runtime_session(request, 'images-session')
+    started = '2026-11-03T00:00:00Z'
+    projector.begin(request, session, created_at=started)
+    projector.observe_invocation(request.execution_id, _invocation(request, session), [])
+    png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+    def observe(item, origin='live'):
+        projector.observe(provider='codex', execution_id=request.execution_id,
+                          backend_session_id='images-session', backend_route_id='zero',
+                          event={'origin': origin, 'method': 'item/completed',
+                                 'params': {'turnId': 'turn-images', 'item': item}})
+
+    image = {'type': 'imageGeneration', 'status': 'completed', 'id': 'draw', 'result': png}
+    observe({**image, 'id': 'bad', 'result': 'invalid'})
+    observe({**image, 'id': 'failed', 'status': 'failed'})
+    observe({**image, 'id': 'error', 'success': False})
+    observe({**image, 'id': 'view', 'type': 'imageView'})
+    assert not root.exists()
+    observe(image)
+    if takeover:
+        projector = AgentDataProjector(AgentDataStore())
+        projector.begin(request, session, recovery=True, created_at=started)
+    observe({**image, 'result': ''}, 'turn_snapshot')
+    if not takeover:
+        observe({**image, 'id': 'again'})
+    observe({'type': 'agentMessage', 'id': 'progress', 'phase': 'commentary', 'text': 'working'})
+    mid = model_message_id(request.execution_id, 'answer')
+    capture_reply(projector, request, 'answer', '已生成。')
+    execution_work.write(resident_record, {
+        'execution_id': request.execution_id, 'status': 'running', 'actor': request.actor, 'queue': [],
+        'submitted_at': '2026-11-03T00:00:00Z',
+    })
+    outputs = [{'output_id': model_message_id(request.execution_id, 'progress'), 'text': 'working'},
+               {'output_id': mid, 'text': '已生成。', 'phase': 'final_answer'}]
+    for _ in range(2):
+        live = execution_engine_domain.persist_execution_display_messages(rid, request.execution_id, outputs)
+        assert [p["type"] for p in live[0]["content_parts"]] == ["text"]
+        parts = live[1]["content_parts"]
+        assert [p["type"] for p in parts] == ["text", "image"]
+        assert parts[0]["text"] == "已生成。" and parts[1]["generated"]
+        assert png not in json.dumps(live)
+    messages = AgentDataStore().read_chat_messages(rid)
+    assert [message_from_storage(m)["content_parts"] for m in messages if m['message_id'] == mid] == [parts]
+    assert len(list(root.rglob("*.png"))) == 1
+
+    def identity(resident_id, actor):
+        if actor == "reader" and resident_id == rid:
+            return {"resident_id": rid}
+        raise PermissionError()
+
+    monkeypatch.setattr(workspace_domain.resident_domain_port, "resolve_resident_identity", identity)
+    path, mime = workspace_domain.resolve_workspace_pasted_image(parts[1]['file_id'], 'reader')
+    assert mime == 'image/png' and path.read_bytes() == base64.b64decode(png)
+    with pytest.raises(PermissionError):
+        workspace_domain.resolve_workspace_pasted_image(parts[1]['file_id'], 'other')
+
+    if not takeover:
+        from pathlib import Path
+        import subprocess
+        from management_portal.resources.portal import portal_route_script
+
+        payload = {'routeScript': portal_route_script().decode(), 'generated': {
+            'live': live[1], 'history': next(message_from_storage(m) for m in messages if m['message_id'] == mid),
+            'png': base64.b64encode(path.read_bytes()).decode(),
+        }}
+        result = subprocess.run(
+            ['node', str(Path(__file__).resolve().parents[1] / 'javascript/chat_round_rail.browser.cjs')],
+            input=json.dumps(payload), capture_output=True, text=True, timeout=70,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr

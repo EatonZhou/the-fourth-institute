@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any, Mapping
 
 from management_common.text_values import stripped_text
 from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
+from management_common.upload.chat_images import save_generated_image
 from .data_projection_state import ExecutionProjection, input_message_id
 from .data_store import AgentDataStore, stable_segment_id, utc_now
 from ..providers.model_items import model_item_text
@@ -183,6 +185,20 @@ def live_tool_segment_id(execution_id: str, call_id: str) -> str:
     """The tool as the Worker saw it in the turn's events."""
 
     return stable_segment_id("provider-tool", execution_id, call_id)
+
+
+def _remember_image(
+    projection: ExecutionProjection, segment_id: str, result: object, created_at: str,
+) -> None:
+    if not isinstance(result, str) or not result or segment_id in projection.generated_images:
+        return
+    try:
+        part = save_generated_image(projection.agent_id, result, created_at=created_at)
+    except (ValueError, OSError) as exc:
+        # Malformed or unavailable media must not discard the tool record or answer.
+        logging.getLogger(__name__).warning("Cannot save generated image %s (%s)", segment_id, type(exc).__name__)
+        return
+    projection.generated_images[segment_id] = part
 
 
 class OutputCapture:
@@ -430,6 +446,9 @@ class OutputCapture:
         scope = self._output_scope(projection)
         segment_id = stable_segment_id("provider-model", scope, item_id)
         is_final = normalized_phase in {"final", "final_answer"}
+        parts = [{"type": "text"}]
+        if is_final and projection.generated_images:
+            parts.extend({p["file_id"]: p for p in projection.generated_images.values()}.values())
         self._put_output_segment(
             projection,
             segment_id=segment_id,
@@ -452,7 +471,7 @@ class OutputCapture:
                     "execution_id": projection.request.execution_id,
                     "provider_turn_id": turn_id,
                     "reply_to_message_id": input_message_id(projection.request),
-                    "parts": [{"type": "text"}],
+                    "parts": parts,
                 },
                 "source": (
                     f"{projection.request.provider}_output"
@@ -465,6 +484,8 @@ class OutputCapture:
             created_by_agent_id=projection.agent_id,
             execution_id=projection.request.execution_id,
         )
+        if is_final:
+            projection.generated_images.clear()
         return segment_id
 
     def _observe_tool(
@@ -491,6 +512,10 @@ class OutputCapture:
             # An anonymous observation has its own identity. Equal tool bodies
             # do not prove it is the same event as another observation.
             call_id = uuid.uuid4().hex
+        generated = (
+            tool_type == "imageGeneration" and not projection.trace_key
+            and projection.agent_id.startswith("resident_")
+        )
         if event.get("origin") == "turn_snapshot":
             # A Worker that takes over a running turn replays its snapshot,
             # where long command output is cut short. A tool the live events
@@ -499,12 +524,21 @@ class OutputCapture:
             if segment_id in projection.persisted_segments:
                 return
             if self.store.has_segment(segment_id):
+                # A replacement Worker may only have the original tool record.
+                if generated:
+                    saved = self.store.segment(segment_id)
+                    content = saved["content"]
+                    if (saved["status"] == "completed" and content.get("tool_name") == "image_generation"
+                            and not content.get("error")):
+                        _remember_image(projection, segment_id, content["result"].get("result"), created_at)
                 self._append_output(projection, segment_id, projection.request.provider)
                 projection.persisted_segments.add(segment_id)
                 return
         # Retain start fields for partial completions and the call ID for
         # subagent ancestry. Terminal result bodies belong to AgentData.
         status = _tool_status(event, tool)
+        if generated and status == "completed" and tool.get("success") is False:
+            status = "failed"
         state = projection.tools.setdefault(call_id, {})
         if status in TERMINAL_STATUSES:
             state = state.copy()
@@ -523,7 +557,9 @@ class OutputCapture:
             return
         state.setdefault("started_at", _timestamp(params.get("startedAtMs")) or created_at)
         state["finished_at"] = _timestamp(params.get("completedAtMs")) or created_at
-        self._persist_tool(projection, call_id, state)
+        segment_id = self._persist_tool(projection, call_id, state)
+        if generated and status == "completed" and not (state.get("error") or state.get("errors")):
+            _remember_image(projection, segment_id, state.get("result"), state["finished_at"])
 
     def _persist_tool(
         self,
