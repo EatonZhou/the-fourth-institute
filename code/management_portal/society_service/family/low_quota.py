@@ -28,14 +28,14 @@ def has_work(connection, rid, *, include_active=True):
     ).fetchone())
 
 
-def preferred_account(settings, account, accounts, *, principal=""):
+def preferred_account(settings, account, accounts, *, principal="", catalog_reader=None):
     return fallback_account(
         accounts, account["provider"], account.get("backend_route_id") or "", [],
         include_discovered=settings.get("emergency_switch_on_quota") is True,
         priority=settings.get("quota_model_order", []) if settings.get("emergency_switch_on_quota") else [],
         account_order=settings.get("quota_account_order", []),
         threshold=settings.get("quota_candidate_percent", 15),
-        model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""), principal=principal,
+        model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""), principal=principal, catalog_reader=catalog_reader,
     )
 
 

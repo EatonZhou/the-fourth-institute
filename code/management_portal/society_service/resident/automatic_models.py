@@ -20,6 +20,20 @@ def _read(provider, registration):
     return execution_port.service().runtime_catalog(backend=provider, account_id=registration["account_id"])
 
 
+def migration_catalog(account):
+    """Validate a cold monitor entry against the existing runtime catalog owner."""
+    try:
+        native = _read(account["provider"], account)
+    except (ValueError, TimeoutError, ConnectionError):
+        return {}
+    if (native.get("account_id") != account["account_id"]
+            or native.get("backend_route_id") != account.get("backend_route_id")
+            or native.get("fresh") is False
+            or (native.get("expires_at") is not None and native["expires_at"] <= time.time())):
+        return {}
+    return {**native, "fresh": True}
+
+
 def catalog(resident_id, provider):
     """Use a full catalog per distinct set of choices, not one live read per login."""
     result = {}

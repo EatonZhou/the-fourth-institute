@@ -44,9 +44,9 @@ def _migration_model(source, configured):
 
 def fallback_account(accounts: list[dict], provider: str, route: str, tried: list[str], *,
                      priority=None, account_order=(), threshold=15, model="", effort="",
-                     include_discovered=False, principal="") -> dict:
+                     include_discovered=False, principal="", catalog_reader=None) -> dict:
     from management_portal.execution.accounts.migration_types import default_model_order, migration_type
-    from management_portal.execution.accounts.selection import same_model_candidates
+    from management_portal.execution.accounts.selection import candidates, same_model_candidates, account_load
 
     source = next((a for a in accounts if a.get("provider") == provider
                    and str(a.get("backend_route_id") or "") == route), None)
@@ -79,6 +79,18 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
         eligible = usable(principal, eligible)
 
     def first(group, anchor, selected_model):
+        if catalog_reader and selected_model and anchor.get("kind") == "subscription_login":
+            # A newly started monitor can have quota but no catalogs during the
+            # query cooldown. Check only authorized, compatible peers, in order.
+            ordered_peers = candidates(group, anchor, model=selected_model)
+            for peer in sorted(ordered_peers, key=lambda a: positions.get(a["account_id"], len(positions))):
+                if account_load(peer) >= 1 or peer.get("login_state") != "logged_in":
+                    continue
+                if (peer.get("selection_catalog") or {}).get("fresh") is not True:
+                    peer = {**peer, "selection_catalog": catalog_reader(peer)}
+                if same_model_candidates([peer], anchor, model=selected_model, effort=effort):
+                    return peer
+            return {}
         peers = same_model_candidates(group, anchor, model=selected_model, effort=effort)
         # Preserve quota ordering among peers without an explicit preference.
         return min(peers, key=lambda a: positions.get(a["account_id"], len(positions)), default={})

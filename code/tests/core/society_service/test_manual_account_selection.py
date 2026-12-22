@@ -157,3 +157,35 @@ def test_new_resident_and_explicit_auto_switch_select_for_requested_model_and_ef
     target = resident_restart_domain._restart_target(settings, {"account_id": ""}, "codex", "codex")
     assert target.route == second["route_id"]
     assert registration_domain._registration_route({"runtime_settings": settings}, "codex") == target.route
+
+
+def test_explicit_recovery_checks_cold_catalogs_in_quota_order(monkeypatch):
+    """重启后仅按额度核实有权限和空位的订阅，首个匹配后停止，后台不额外查询。"""
+    from management_portal.society_service.family.low_quota import preferred_account
+    from management_portal.society_service.resident import automatic_models
+    from tests.support.account_selection_test_support import account
+
+    rows = [account("source", 0), account("denied", 100), dict(account("busy", 99), active_count=2),
+            account("small", 22), account("changed", 90), account("unknown", 89), account("best", 85)]
+    for row in rows:
+        row["selection_catalog"] = {}
+    requests = []
+
+    def read(backend, account_id):
+        requests.append(account_id)
+        if account_id == "unknown":
+            raise ValueError("catalog unavailable")
+        return {"account_id": account_id, "backend_route_id": "old" if account_id == "changed" else account_id,
+                "models": ["model"], "efforts_by_model": {"model": ["high"]}}
+
+    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(runtime_catalog=read))
+    monkeypatch.setattr(automatic_models.backends, "usable",
+                        lambda principal, group: [a for a in group if a["account_id"] != "denied"])
+    settings = {"model": "model", "reasoning_effort": "high"}
+    assert not preferred_account(settings, rows[0], rows, principal="resident_test")
+    assert not requests
+    selected = preferred_account(settings, rows[0], rows, principal="resident_test",
+                                 catalog_reader=automatic_models.migration_catalog)
+    assert selected["account_id"] == "best"
+    assert requests == ["changed", "unknown", "best"]
+    assert all(not row["selection_catalog"] for row in rows)

@@ -391,7 +391,8 @@ def restart_resident_session(
         ):
             raise ValueError("当前账号没有已确认的阻塞，请刷新状态")
         settings = record.get("execution_settings") or {}
-        candidate = preferred_account(settings, source_account, accounts, principal=resident_id)
+        candidate = preferred_account(settings, source_account, accounts, principal=resident_id,
+                                      catalog_reader=automatic_models.migration_catalog)
         if not candidate:
             raise ValueError("没有符合权限、模型和额度要求的账号可自动迁移，请手动选择")
         body = {**body, **migration_target_options(
