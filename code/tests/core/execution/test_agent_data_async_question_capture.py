@@ -157,7 +157,7 @@ def test_interrupted_capture_reaches_conversation_once(status, resident_record):
 def test_generated_images_follow_final_answer_and_reopen(resident_record, tmp_path, monkeypatch, takeover):
     """A text-only final answer carries the turn's original images into live and stored Chat.
 
-    :module: execution.agent-data
+    :module: execution.persistence
     :importance: P1
     :design: decision_b1ab45c4b3ec
     """

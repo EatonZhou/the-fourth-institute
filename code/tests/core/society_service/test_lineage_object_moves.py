@@ -495,3 +495,20 @@ def test_moving_into_a_new_lineage_when_no_target_is_given(teams):
     assert created not in {source["lineage_id"], teams[1]["lineage_id"]}
     assert graph({"lineage_id": created})["project_id"] == source["project_id"]
     assert ids[0] in {node["id"] for node in graph({"lineage_id": created})["nodes"]}
+
+
+def test_move_preserves_additional_workspace_binding(teams, tmp_path):
+    """转组后 GetResident 仍列出此前通过 BindWorkspace 绑定的开发目录。"""
+    _, _, member = teams
+    resident_id = member["resident_id"]
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    binding = ok("BindWorkspace", {"resident_id": resident_id, "path": str(checkout)})["binding"]
+
+    def workspace_ids():
+        record = ok("GetResident", {"resident_id": resident_id})["resident"]
+        return {item["workspace_id"] for item in record["workspaces"]}
+
+    assert binding["workspace_id"] in workspace_ids()
+    moved(teams, [resident_id])
+    assert binding["workspace_id"] in workspace_ids()
