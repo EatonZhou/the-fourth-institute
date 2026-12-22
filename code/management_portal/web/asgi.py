@@ -713,7 +713,7 @@ async def upload_content(request: Request, caller: str, _entry: str):
     from ..resources import get_resource_service
     from ..resources.content_payload import resolved_media_type
     from .http_files import authorized_resource_response
-    from ..resources.office_preview import OfficePreviewError, resource_pdf
+    from ..resources.office_preview import OfficePreviewError, OfficePreviewTimeout, resource_pdf
 
     service = get_resource_service()
     address = {"upload_id": request.path_params["upload_id"]}
@@ -731,6 +731,8 @@ async def upload_content(request: Request, caller: str, _entry: str):
             resource_service=service, address=address, actor=caller, resolved=resolved,
             content_type=resolved_media_type(resolved, fallback="application/octet-stream"), download=download,
         )
+    except OfficePreviewTimeout as exc:
+        return _json_error(exc.http_status, str(exc))
     except OfficePreviewError as exc:
         return _json_error(422, str(exc))
     except Exception as exc:  # noqa: BLE001

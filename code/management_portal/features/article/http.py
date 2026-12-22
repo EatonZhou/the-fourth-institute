@@ -11,6 +11,7 @@ from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 from management_portal.resources.git.git import GitAuthenticationRequired, GitOperationError
 from management_portal.resource_pages import RESOURCE_PAGES
 from management_portal.resources import get_resource_service
+from management_portal.resources.office_preview import OfficePreviewTimeout
 from management_portal.features.article import comments as article_comments; from management_portal import permission_system
 
 
@@ -99,6 +100,8 @@ class ArticlesHttp:
             return self.respond(request, 404, {"error": "article not found"})
         except FileNotFoundError as exc:
             return self.respond(request, 404, {"error": str(exc)})
+        except OfficePreviewTimeout as exc:
+            return self.exception_response(request, exc)
         except ValueError as exc:
             return self.respond(request, 400, {"error": str(exc)})
         except Exception as exc:

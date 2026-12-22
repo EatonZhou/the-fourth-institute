@@ -199,6 +199,7 @@
       onError: config.onError,
       loadingMessage: String(config.loadingMessage || ""),
       errorMessage: String(config.errorMessage || ""),
+      timeoutMessage: String(config.timeoutMessage || ""),
     };
     cancel(root);
     const active = {
@@ -466,7 +467,8 @@
       if (active.cancelled) return null;
       if (options.errorMessage) {
         root.dataset.pdfStatus = "error";
-        root.innerHTML = window.PortalI18n.html`<div class="${escapeHtml(options.statusClass)}" role="alert">${escapeHtml(options.errorMessage)}</div>`;
+        const message = error?.status === 504 && options.timeoutMessage ? options.timeoutMessage : options.errorMessage;
+        root.innerHTML = window.PortalI18n.html`<div class="${escapeHtml(options.statusClass)}" role="alert">${escapeHtml(message)}</div>`;
       } else {
         iframeFallback(root, options, `PDF.js could not load this PDF: ${error?.message || error}`);
       }

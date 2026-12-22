@@ -9,11 +9,13 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 
 from management_common.instance.manifest import instance_runtime_root
 from management_common.file.lock import lock_stream
 from management_common.process.runtime import run_process
 from management_common.file.retention import cache_file, temporary_directory
+from .errors import ResourceOperationError
 
 # Video-bearing decks can be much larger than the static PDF they produce.
 MAX_SOURCE_BYTES = 256 * 1024 * 1024
@@ -32,6 +34,13 @@ def supports_pdf_preview(filename: str) -> bool:
 
 class OfficePreviewError(ValueError):
     """A user-facing preview failure; the original file remains downloadable."""
+
+
+class OfficePreviewTimeout(ResourceOperationError, OfficePreviewError):
+    """Expose the conversion timeout to PDF.js without a second conversion request."""
+
+    def __init__(self):
+        super().__init__("office_preview.timeout", "文档转换超时，请下载原文件查看。", status=504)
 
 
 def libreoffice() -> str:
@@ -76,6 +85,19 @@ def resource_pdf(service, address, *, actor: str, fallback_filename: str | None 
     return office_pdf(data, filename)
 
 
+def _prepare_slides(source: Path) -> None:
+    """An optional optimization. Only a fully written copy can replace the temporary input."""
+    reduced = source.with_name("reduced.pptx")
+    worker = Path(__file__).with_name("pptx_preview_images.py")
+    result = run_process(
+        [sys.executable, "-I", str(worker), str(source), str(reduced), str(MAX_SOURCE_BYTES)],
+        cwd=source.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, timeout=CONVERSION_SECONDS,
+    )
+    if not result.returncode and reduced.is_file() and reduced.stat().st_size <= MAX_SOURCE_BYTES:
+        reduced.replace(source)
+
+
 def office_pdf(data: bytes, filename: str) -> Path:
     """Never accept a URL or authorize via a cache hit. Inputs are authorized bytes."""
     suffix = Path(filename).suffix.lower()
@@ -116,14 +138,21 @@ def office_pdf(data: bytes, filename: str) -> Path:
                 '<prop oor:name="UpdateMode" oor:op="fuse"><value>0</value></prop></item>'
                 '</oor:items>', encoding="utf-8")
             try:
+                remaining = CONVERSION_SECONDS
+                if suffix == ".pptx" and b"ppt/media/" in data:
+                    started = time.monotonic()
+                    _prepare_slides(source)
+                    remaining -= time.monotonic() - started
+                    if remaining <= 0:
+                        raise TimeoutError
                 result = run_process([
                     executable, "-env:UserInstallation=" + profile.as_uri(),
                     "--headless", "--nologo", "--nodefault", "--norestore",
                     "--convert-to", "pdf:" + _PDF_FILTERS[suffix], "--outdir", str(work), str(source),
                 ], cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL, timeout=CONVERSION_SECONDS)
+                    stderr=subprocess.DEVNULL, timeout=remaining)
             except (subprocess.TimeoutExpired, TimeoutError) as exc:
-                raise OfficePreviewError("文档转换超时，请下载原文件查看。") from exc
+                raise OfficePreviewTimeout() from exc
             except OSError as exc:
                 raise OfficePreviewError("文档转换服务不可用，请下载原文件查看。") from exc
             output = work / "document.pdf"

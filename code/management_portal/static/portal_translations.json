@@ -43519,6 +43519,10 @@
     "zh-CN": "文档预览失败，请稍后重试或下载原文件查看。",
     "en": "Document preview failed. Try again later or download the original file."
   },
+  "文档转换超时，请下载原文件查看。": {
+    "zh-CN": "文档转换超时，请下载原文件查看。",
+    "en": "Document conversion timed out. Download the original file to view it."
+  },
   "Family 已变化，请重新打开菜单。": {
     "zh-CN": "Family 已变化，请重新打开菜单。",
     "en": "The Family changed. Reopen the menu."

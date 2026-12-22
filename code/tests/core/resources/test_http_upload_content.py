@@ -115,3 +115,8 @@ def test_presentation_conversion_refusal_keeps_422(source, monkeypatch):
     monkeypatch.setattr(office_preview, 'office_pdf', refused)
     response = asyncio.run(asgi.upload_content(request(query=b'preview=pdf')))
     assert response.status_code == 422 and b'converter unavailable' in response.body
+    def timeout(*_args):
+        raise office_preview.OfficePreviewTimeout()
+    monkeypatch.setattr(office_preview, 'office_pdf', timeout)
+    response = asyncio.run(asgi.upload_content(request(query=b'preview=pdf')))
+    assert response.status_code == 504

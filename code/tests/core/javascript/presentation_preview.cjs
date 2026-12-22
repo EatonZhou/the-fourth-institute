@@ -54,6 +54,7 @@ for (const input of cases) {
   assert.equal(pdfOptions.url, doc.previewUrl);
   assert.equal(pdfOptions.loadingMessage, '正在加载文档预览…');
   assert.match(pdfOptions.errorMessage, /下载/);
+  assert.match(pdfOptions.timeoutMessage, /转换超时/);
 }
 for (const input of [
   { path: '/slides.docx', raw_url: '/api/resources/content?address=doc' },
@@ -77,6 +78,12 @@ w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/stati
   assert.equal(root.querySelector('iframe'), null);
   assert.equal(root.querySelector('[role="alert"]').textContent, 'Download original');
   viewer.cancel();
+  const timeout = w.PortalPdfPreview.render({ root, url: '/slow.pptx?preview=pdf',
+    errorMessage: 'Download original', timeoutMessage: 'Conversion timed out',
+    ensurePdfJs: () => Promise.reject(Object.assign(new Error('request failed'), {status: 504})) });
+  await timeout.promise;
+  assert.equal(root.querySelector('[role="alert"]').textContent, 'Conversion timed out');
+  timeout.cancel();
   dom.window.close();
   console.log('Presentation contract, renderer selection and failure UI passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -161,6 +161,57 @@ def test_video_deck_above_64_mib_can_preview(tmp_path, converter):
         assert stream.read(4) == b'PK\x03\x04'
 
 
+def test_pptx_preview_reduces_only_oversized_png_in_converter_copy(tmp_path, converter):
+    from PIL import Image
+    from management_common.process.runtime import run_process
+
+    pptx = BytesIO(sample_pptx())
+    with zipfile.ZipFile(pptx, "a") as deck:
+        for name, size in (("master.PNG", (5200, 4000)), ("logo.png", (16, 10))):
+            with deck.open("ppt/media/" + name, "w") as output:
+                with Image.new("RGBA", size, (24, 72, 144, 128)) as picture:
+                    picture.save(output, "PNG")
+        deck.writestr("ppt/media/movie.mp4", b"untouched")
+    original = tmp_path / "slides.pptx"
+    original.write_bytes(pptx.getvalue())
+    source = preview.read_office_document(original)
+    convert = converter.side_effect
+
+    def run(command, **kwargs):
+        if command[0] != "fixture-soffice":
+            return run_process(command, **kwargs)
+        assert 0 < kwargs["timeout"] <= preview.CONVERSION_SECONDS
+        with zipfile.ZipFile(command[-1]) as deck, zipfile.ZipFile(original) as before:
+            assert deck.namelist() == before.namelist()
+            for name in deck.namelist():
+                if name != "ppt/media/master.PNG":
+                    assert deck.read(name) == before.read(name)
+            with Image.open(BytesIO(deck.read("ppt/media/master.PNG"))) as master:
+                assert master.width * master.height <= 5_000_000
+                assert master.width / master.height == pytest.approx(1.3, abs=0.001)
+                assert master.getpixel((0, 0))[3] == 128
+        return convert(command, **kwargs)
+
+    converter.side_effect = run
+    pdf = preview.office_pdf(source, original.name)
+    assert original.read_bytes() == source
+    assert preview.office_pdf(source, "renamed.pptx") == pdf
+    assert converter.call_count == 2  # one preparation, one export, no work on cache hit
+
+
+def test_failed_picture_preparation_never_supplies_partial_copy(tmp_path, converter):
+    source = tmp_path / "document.pptx"
+    source.write_bytes(b"original")
+
+    def fail(command, **kwargs):
+        (kwargs["cwd"] / "reduced.pptx").write_bytes(b"partial")
+        return SimpleNamespace(returncode=1)
+
+    converter.side_effect = fail
+    preview._prepare_slides(source)
+    assert source.read_bytes() == b"original"
+
+
 def test_oversized_source_rejected_before_reading_or_converting(tmp_path, converter):
     source = tmp_path / 'oversized.pptx'
     with source.open('wb') as stream:
@@ -177,8 +228,11 @@ def test_conversion_errors_limits_and_cleanup(converter, monkeypatch):
     with pytest.raises(preview.OfficePreviewError, match='预览上限'):
         preview.office_pdf(b'large', 'slides.ppt')
     converter.side_effect = subprocess.TimeoutExpired('soffice', 60)
-    with pytest.raises(preview.OfficePreviewError, match='超时'):
+    with pytest.raises(preview.OfficePreviewError, match='超时') as failure:
         preview.office_pdf(b'file', 'slides.ppt')
+    from management_portal.resources.errors import resource_error_http_response
+    from management_portal.web.http_errors import exception_http_error
+    assert resource_error_http_response(failure.value)[0] == exception_http_error(failure.value)[0] == 504
     converter.side_effect = lambda *args, **kwargs: SimpleNamespace(returncode=1)
     with pytest.raises(preview.OfficePreviewError, match='损坏或已加密'):
         preview.office_pdf(b'file', 'slides.ppt')
