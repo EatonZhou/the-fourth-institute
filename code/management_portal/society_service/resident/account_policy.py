@@ -80,8 +80,8 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
 
     def first(group, anchor, selected_model):
         peers = same_model_candidates(group, anchor, model=selected_model, effort=effort)
-        return min(peers, key=lambda a: (positions.get(a["account_id"], len(positions)), a["account_id"]),
-                   default={})
+        # Preserve quota ordering among peers without an explicit preference.
+        return min(peers, key=lambda a: positions.get(a["account_id"], len(positions)), default={})
 
     own = first(eligible, source, _migration_model(source, model))
     if own:

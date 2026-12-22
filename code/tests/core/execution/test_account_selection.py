@@ -147,10 +147,10 @@ def test_automatic_excludes_unavailable_and_incompatible_accounts(change):
     assert candidates([bad, good], source, model="model", effort="high") == [good]
 
 
-def test_capacity_then_stable_id_and_bound_session_stability():
+def test_spare_capacity_then_remaining_quota_and_bound_session_stability():
     busy, free, fuller = account("busy", 100), account("free", 60), account("fuller", 80)
     busy["active_count"] = 2
-    assert candidates([busy, free, fuller], busy)[0] == free
+    assert candidates([busy, free, fuller], busy)[0] == fuller
     assert candidates([busy, free, fuller], busy, current="free")[0] == free
     assert candidates([free, fuller], busy, effort="unsupported", model="model") == []
 
@@ -262,7 +262,7 @@ def test_first_admission_preserves_configured_model(monkeypatch):
     record = {"backend": "codex", "backend_route_id": "one", "execution_settings": {"model": "model", "account_selection": "auto"}}
     before = deepcopy(record)
     result = defaults.configuration(record, {})
-    assert result["backend_route_id"] == "one"
+    assert result["backend_route_id"] == "two"
     assert result["runtime_settings"]["model"] == "model" and record == before
 
 
@@ -281,10 +281,10 @@ def test_preparation_uses_saved_binding_before_account_selection():
     assert result.session.backend_route_id == "saved"
 
 
-def test_automatic_respects_api_billing_scope_independently_of_close_threshold():
+def test_automatic_filters_reserved_subscriptions_and_respects_api_billing_scope():
     source, other = account("source"), account("other")
     other["quota_reserve"]["status"] = "reserved"
-    assert candidates([other], source) == [other]
+    assert candidates([other], source) == []
     for row, billing in [(source, "first"), (other, "second")]:
         row.update(kind="api_profile", billing_account_id=billing)
         row["quota_reserve"]["status"] = "available"
@@ -347,3 +347,38 @@ def test_migration_checks_only_viable_targets_and_keeps_denied_accounts_out(monk
     assert not seen
     assert not fallback_account([*args, good], "codex", "source", ["tried"], principal="owner", model="model")
     assert seen == [("owner", [good])]
+
+def test_subscription_recommendation_switch_and_first_turn_share_quota_ranking(monkeypatch):
+    """自动迁移后首次执行仍按剩余额度选择，避免切回空闲但耗尽的来源账号。"""
+    from management_portal.execution.accounts import registrations, selection
+    from management_portal.society_service.resident import automatic_models
+    empty, low, high, limited = account("a", 0), account("b", 19), account("z", 83), account("c", 99)
+    high["active_count"] = 1
+    limited["quota_reserve"]["windows"][1]["remaining_percent"] = 12
+    samples = [empty, low, limited, high]
+    rows = [dict(a, route_id=a["account_id"]) for a in samples]
+    monkeypatch.setattr(selection, "observations", lambda: samples)
+    monkeypatch.setattr(registrations, "registrations", lambda provider: rows)
+    monkeypatch.setattr(automatic_models.backends, "usable", lambda principal, items: items)
+    settings = dict(model="model", reasoning_effort="high", account_selection="auto")
+    chosen = fallback_account(samples, "codex", "a", [], model="model")
+    assert chosen == high
+    assert automatic_models.route("resident_test", "codex", settings) == "z"
+    record = dict(backend="codex", backend_route_id="z", execution_settings=settings)
+    assert defaults.configuration(record, {})["backend_route_id"] == "z"
+    assert defaults.configuration(record, {"backend_session_id": "bound"}) is None
+    offers = [{"routes": samples}]
+    selection.recommend_backend_routes(offers, samples)
+    assert offers[0]["recommended_route"] == "z"
+    assert len(offers[0]["routes"]) == 4
+
+
+def test_no_depleted_fallback_and_no_invented_headroom():
+    exhausted, stale, incomplete, paid, low, good = [account(k, v) for k, v in
+        [("empty", 0), ("stale", 99), ("incomplete", 98), ("credits", 0), ("low", 3), ("good", 45)]]
+    stale["quota_reserve"]["fresh"] = False
+    incomplete["quota_reserve"]["complete"] = False
+    paid["quota_reserve"]["credits_active"] = True
+    low["quota_reserve"]["close_threshold"] = {"value": 5}
+    assert candidates([exhausted, low], exhausted) == []
+    assert candidates([stale, incomplete, paid, good], exhausted) == [good, incomplete, stale, paid]

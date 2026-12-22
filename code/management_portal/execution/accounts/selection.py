@@ -5,6 +5,7 @@ never refreshes credentials, spends credits, or changes a session binding.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Mapping
 
 
@@ -32,6 +33,37 @@ def compatible(account: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
     return scope == source_scope and (account.get("kind") != "api_profile" or bool(scope))
 
 
+def _percent(value):
+    return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 100
+
+
+def _quota_rank(account: Mapping[str, Any]) -> tuple[int, float] | None:
+    """None excludes a subscription from automatic selection, never from manual use."""
+    if account.get("kind") != "subscription_login":
+        return (0, 0)
+    quota = account.get("quota_reserve") or {}
+    if quota.get("credits_active") is True:
+        return (2, 0)  # Already authorized; never prefer credits to subscription usage.
+    if quota.get("used_up") is True or quota.get("status") == "reserved":
+        return None
+    if quota.get("fresh") is not True:
+        return (1, 0)
+    remaining = quota.get("remaining", quota.get("remaining_percent"))
+    windows = [w.get("remaining_percent") if not w.get("stale") else None
+               for w in quota.get("windows") or ()]
+    readings = [value for value in [remaining, *windows] if _percent(value)]
+    if quota.get("exhausted") is True or 0 in readings:
+        return None
+    if (not readings or quota.get("complete") is False or not all(map(_percent, windows))
+            or quota.get("status") not in (None, "available")):
+        return (1, 0)
+    left = min(readings)
+    threshold = (quota.get("close_threshold") or {}).get("value")
+    if _percent(threshold) and left <= threshold:
+        return None
+    return (0, -left)
+
+
 def candidates(accounts: list[dict], source: Mapping[str, Any], *, model: str = "",
                effort: str = "", current: str = "", excluded=()) -> list[dict]:
     eligible = []
@@ -46,10 +78,13 @@ def candidates(accounts: list[dict], source: Mapping[str, Any], *, model: str = 
                 continue
             if effort and effort not in (catalog.get("efforts_by_model") or {}).get(model, []):
                 continue
-        eligible.append(account)
-    def rank(account):
-        return (account.get("account_id") != current, account_load(account), account["account_id"])
-    return sorted(eligible, key=rank)
+        quota = _quota_rank(account)
+        if quota is None:
+            continue
+        load = account_load(account)
+        rank = (account["account_id"] != current, quota[0], load >= 1, quota[1], load, account["account_id"])
+        eligible.append((rank, account))
+    return [account for _, account in sorted(eligible, key=lambda item: item[0])]
 
 
 def account_load(account):
@@ -57,18 +92,19 @@ def account_load(account):
     return occupied / max(1, account.get("max_concurrency") or 1)
 
 
-def _available_load(account: Mapping[str, Any]) -> float | None:
+def _available_rank(account: Mapping[str, Any]) -> tuple | None:
     if (not available(account) or
             (account.get("kind") == "subscription_login" and account.get("login_state") != "logged_in")):
         return None
     load = account_load(account)
-    return load if load < 1 else None
+    quota = _quota_rank(account)
+    return (*quota, load) if load < 1 and quota is not None else None
 
 
 def recommend_backend_routes(backends: list[dict], accounts: list[dict]) -> None:
     """Annotate each offered backend without removing manually selectable routes."""
     ranks = {account["account_id"]: rank for account in accounts
-             if (rank := _available_load(account)) is not None}
+             if (rank := _available_rank(account)) is not None}
     for backend in backends:
         choices = [route for route in backend["routes"] if route["account_id"] in ranks]
         selected = min(choices, key=lambda r: (ranks[r["account_id"]], r["account_id"]), default=None)
@@ -85,7 +121,7 @@ def same_model_candidates(accounts: list[dict], source: Mapping[str, Any], *, mo
                 or catalog.get("fresh") is not True
                 or not model or model not in catalog.get("models", [])):
             continue
-        rank = _available_load(account)
+        rank = _available_rank(account)
         if rank is None:
             continue
         other_effort = bool(effort and effort not in (catalog.get("efforts_by_model") or {}).get(model, []))

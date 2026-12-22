@@ -73,7 +73,7 @@ def test_different_model_or_unconfirmed_support_yields_to_user_order(switching):
 
 
 @pytest.mark.parametrize("remaining,active,winner", [
-    ([21, 99], [0, 1], "peer0"), ([20, 21], [0, 1], "peer0"),
+    ([21, 99], [0, 1], "peer1"), ([20, 21], [0, 1], "peer1"),
     ([15, 16], [0, 1], "peer1"), ([0, 0], [0, 0], None),
     ([80, 4], [2, 0], None), ([20, 0], [2, 0], None), ([90, 99], [2, 2], None),
 ])
