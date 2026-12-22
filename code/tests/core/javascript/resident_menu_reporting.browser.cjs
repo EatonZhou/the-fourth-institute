@@ -190,7 +190,8 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     await page.getByRole('button', { name: '汇报质量说明' }).click();
     assert.ok(await page.locator('#resident-reporting-quality-note').isVisible(), 'read-only viewers can still read help');
     await page.evaluate(async () => {
-      const node = {id: 'resident_identity', title: 'Initial title', lineage_id: 'lineage_fixture'};
+      const node = {id: 'resident_identity', title: 'Initial title', lineage_id: 'lineage_fixture',
+        work_state: 'running', workspace_path: '/projects/数据流芯片与互联/agents/lineage_fixture/residents/resident_identity/workspace'};
       window.PortalResidentProjection = {load: id => PortalResidentService.projection({residentId: id})};
       PortalResidentService.projection = async () => ({resident: {...node, description: "Initial description", backend: "fixture-backend"}, execution_account: {backend_route_id: "fixture-route"}, allows: {UpdateResident: true, ApplyLineageChanges: true, SetIntakeOpen: true}});
       const originalExecute = PortalInstructionClient.execute;
@@ -205,7 +206,8 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
         return originalExecute(name, args);
       };
       window.PortalUI.confirm = async () => false;
-      await PortalResidentMenu.open({node, lineage: {lineage_id: node.lineage_id, nodes: [node]}});
+      await PortalResidentMenu.open({node, lineage: {lineage_id: node.lineage_id, title: '答辩', nodes: [node],
+        function_blocks: [], edge_counts: {incoming: 0, outgoing: 5}}});
     });
     await page.locator('#nodeIdentityPanel').waitFor({state: 'visible'});
     await page.waitForFunction(() => !document.getElementById('nodeIdentitySave').disabled);
@@ -214,6 +216,15 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     await page.locator('#nodeMenuAvatar [data-avatar-open]').waitFor({state:'visible'});
     await page.waitForFunction(() => !document.querySelector('#nodeMenuAvatar [data-avatar-open]').disabled);
     assert.equal(await page.getByText('危险区', {exact:true}).count(), 0);
+    const overview = page.locator('#nodeOverview');
+    assert.ok(await overview.getByText('工作中', {exact: true}).isVisible());
+    const values = await overview.locator('dt').evaluateAll(terms =>
+      Object.fromEntries(terms.map(term => [term.innerText, term.nextElementSibling.innerText])));
+    assert.deepEqual(values, {
+      '后端': 'fixture-backend', '账号': 'fixture-route', '所属 Lineage': '答辩',
+      '自有 Workspace': '/projects/数据流芯片与互联/agents/lineage_fixture/residents/resident_identity/workspace',
+      '职责': '0', '上游连线': '0', '下游连线': '5',
+    });
     for (const width of [1280, 390]) {
       await page.setViewportSize({width, height:960});
       const close = page.locator('#nodeSettingsModal [data-portal-detail-close]');
@@ -240,12 +251,24 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
       assert.ok(metrics.centered, 'avatar label and button align vertically');
       assert.equal(metrics.fonts[0], metrics.fonts[1], 'label typography is consistent');
     }
-    for (const width of [1280, 390]) {
+    for (const [width, zoom] of [[1280, 1], [390, 1], [360, 1.25]]) {
       await page.setViewportSize({width, height: 960});
+      await page.evaluate(scale => { document.documentElement.style.zoom = scale; }, zoom);
+      const layout = await overview.evaluate(section => {
+        const [backend, account, lineage, workspace] = [...section.querySelectorAll('dd')].map(el => el.getBoundingClientRect());
+        return {
+          aligned: backend.top === account.top && account.top === lineage.top,
+          separatePath: workspace.top >= lineage.bottom && workspace.width > backend.width,
+          fits: [section, ...section.querySelectorAll('dt, dd')].every(el => el.scrollWidth <= el.clientWidth + 1),
+        };
+      });
+      assert.ok(layout.fits, `overview fits the pane at ${width}px and zoom ${zoom}`);
+      if (width === 1280) assert.ok(layout.aligned && layout.separatePath, 'execution data shares a row above the full-width path');
       const rail = page.locator('#nodeSettingsModal .residentMenuNavigation');
       assert.ok(await rail.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Resident rail has no horizontal overflow');
       if (evidence) await page.locator('.nodeSettingsSurface').screenshot({path: path.join(evidence, `basic-${width}.png`)});
     }
+    await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
     await page.setViewportSize({width: 1280, height: 960});
     await page.locator('#nodeDescriptionEdit').click();
     assert.equal(await page.locator('#nodeSettingsDescription').inputValue(), 'Initial description');

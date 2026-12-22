@@ -833,8 +833,47 @@
 .residentQuotaMove:disabled { opacity: .3; cursor: default; }
 
 .residentOverview, .residentIdentityDetails { padding-block: 12px; }
-.residentOverview h3, .residentIdentityDetails h3 { margin: 0 0 10px; font-size: 1rem; }
-.residentOverview dl { display: grid; grid-template-columns: minmax(5em, auto) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.residentOverview { container-type: inline-size; }
+.residentOverview h3, .residentIdentityDetails h3 { margin: 0; font-size: 1rem; }
+.residentIdentityDetails h3 { margin-block-end: 10px; }
+.residentOverviewHeading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.residentOverviewState { display: flex; min-width: 0; }
+.residentOverviewState .portalStatus { white-space: normal; overflow-wrap: anywhere; }
+.residentOverviewActivity { margin-inline-start: auto; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.residentOverviewActivity time { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
+.residentOverviewBody {
+  margin-block-start: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel-2) 72%, var(--panel));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.residentOverview dl:empty { display: none; }
+.residentOverview dl { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 0; }
+.residentOverviewFacts > div { flex: 1 1 90px; min-width: 0; }
+.residentOverview dt { font-size: 12px; }
 .residentOverview dt, .residentAutoDescription, #nodeDescriptionSource { color: var(--muted); }
-.residentOverview dd { margin: 0; overflow-wrap: anywhere; }
+.residentOverview dd { margin: 0; font-size: 14px; font-weight: 600; }
+.residentOverviewFacts :is(.residentOverviewPath, .residentOverviewError) { flex-basis: 100%; }
+.residentOverviewPath dd { font: 12px/1.5 var(--mono); text-wrap: pretty; user-select: text; }
+.residentOverviewError :is(dt, dd) { color: var(--danger); }
+.residentOverviewFacts:not(:empty) + .residentOverviewCounts {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  margin-block-start: 10px;
+  padding-block-start: 9px;
+}
+.residentOverviewCounts > div { flex: 1 1 0; min-width: 0; display: flex; gap: 8px; align-items: baseline; }
+.residentOverviewCounts dd { font-variant-numeric: tabular-nums; }
+.residentOverviewCounts .residentOverviewDuties { flex-basis: 100%; }
+.residentOverviewDuties dt { flex-shrink: 0; }
+.residentOverviewDuties dd { font-size: 13px; font-weight: 400; }
+@container (max-width: 510px) {
+  .residentOverviewCounts > div { flex-basis: auto; }
+}
+@container (max-width: 300px) {
+  .residentOverviewBody { padding: 10px; }
+  .residentOverview dl { gap: 8px 12px; }
+  .residentOverviewCounts .residentOverviewDuties { display: block; }
+}
 #nodeIdentityPanel .residentMenuDanger[hidden] { display: none; }

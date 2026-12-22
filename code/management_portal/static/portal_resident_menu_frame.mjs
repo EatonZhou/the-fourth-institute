@@ -44,7 +44,16 @@ export default (() => {
         <section id="nodeMailboxPanel" class="nodeMailboxPanel" role="tabpanel" aria-labelledby="nodeMailboxTab" hidden></section>
         <section id="nodeIdentityPanel" role="tabpanel" aria-labelledby="nodeIdentityTab">
           <div id="nodeMenuFamilySettings" hidden></div>
-          <section id="nodeOverview" class="residentOverview" hidden><h3>概览</h3><dl></dl></section>
+          <section id="nodeOverview" class="residentOverview" hidden>
+            <div class="residentOverviewHeading">
+              <h3>概览</h3><span class="residentOverviewState"></span>
+              <span class="residentOverviewActivity" hidden>最近活动 <time></time></span>
+            </div>
+            <div class="residentOverviewBody">
+              <dl class="residentOverviewFacts"></dl>
+              <dl class="residentOverviewCounts"></dl>
+            </div>
+          </section>
           <section class="residentIdentityDetails"><h3>名称与说明</h3>
           <section id="nodeMenuAvatar" aria-label="Resident avatar"></section>
           <div class="menuRow residentMenuDescription" id="nodeDescriptionReadout">
@@ -99,36 +108,61 @@ export default (() => {
     source.hidden = !source.textContent;
     text.classList.toggle("residentAutoDescription", !!source.textContent);
     const area = modal.querySelector("#nodeOverview");
-    const list = area.querySelector("dl");
-    list.replaceChildren();
     const family = isFamilyFacade(id, lineage, projection);
     modal.querySelector(".residentMenuDanger").hidden = family || !node;
-    if (!family) {
-      const row = (label, value) => {
-        if (value == null || value === "") return;
-        const term = document.createElement("dt"), detail = document.createElement("dd");
-        term.textContent = t(label); detail.textContent = value;
-        list.append(term, detail);
-      };
-      row("Backend", node?.backend || projection?.backend_capabilities?.backend);
-      row("账号", projection?.execution_account?.backend_route_id || projection?.execution_account?.account_id);
-      const state = node?.work_state || node?.status;
-      const labels = {running: "工作中", idle: "空闲", queued: "排队中", blocked: "受阻", completed: "已完成", stopping: "正在停止", finalization_failed: "收尾失败"};
-      if (state && state !== "unknown") row("工作状态", t(labels[state] || state));
-      if (state === "finalization_failed") row("错误", node.error);
-      row("最近活动", node?.last_activity_at);
-      row("所属 Lineage", lineage?.title || projection?.lineage?.title);
-      row("自有 Workspace", node?.workspace_path || node?.owned_workspace?.path);
-      if (blocks) row("职责", titles ? blocks.length + " · " + titles : blocks.length);
-      if (lineage?.edge_counts) {
-        row("上游连线", lineage.edge_counts.incoming);
-        row("下游连线", lineage.edge_counts.outgoing);
-      } else if (Array.isArray(lineage?.edges)) {
-        row("上游连线", lineage.edges.filter(edge => edge.target === id).length);
-        row("下游连线", lineage.edges.filter(edge => edge.source === id).length);
-      }
+    const badge = area.querySelector(".residentOverviewState");
+    const activity = area.querySelector(".residentOverviewActivity");
+    const body = area.querySelector(".residentOverviewBody");
+    const facts = area.querySelector(".residentOverviewFacts");
+    const counts = area.querySelector(".residentOverviewCounts");
+    facts.replaceChildren();
+    counts.replaceChildren();
+    badge.replaceChildren();
+    activity.hidden = family || !node?.last_activity_at;
+    area.hidden = family;
+    if (family) return;
+
+    const state = node?.work_state || node?.status;
+    const labels = {running: "工作中", idle: "空闲", queued: "排队中", blocked: "受阻", completed: "已完成", stopping: "正在停止", finalization_failed: "收尾失败"};
+    if (state && state !== "unknown") {
+      badge.innerHTML = window.PortalUIPrimitives.statusHtml(state, {
+        label: t(labels[state] || state), title: t("工作状态"),
+        tone: state === "finalization_failed" ? "danger" : undefined,
+      });
     }
-    area.hidden = !list.childElementCount;
+    if (!activity.hidden) {
+      const time = activity.querySelector("time");
+      time.title = node.last_activity_at;
+      time.textContent = window.PortalUI.formatDateTime(node.last_activity_at, {style: "calendar-minute"});
+    }
+
+    function field(list, label, value, className = "") {
+      if (value == null || value === "") return;
+      const group = document.createElement("div");
+      const term = document.createElement("dt"), detail = document.createElement("dd");
+      if (className) group.className = className;
+      term.textContent = t(label);
+      detail.textContent = value;
+      group.append(term, detail);
+      list.append(group);
+    }
+    if (state === "finalization_failed") field(facts, "错误", node.error, "residentOverviewError");
+    field(facts, "Backend", node?.backend || projection?.backend_capabilities?.backend);
+    field(facts, "账号", projection?.execution_account?.backend_route_id || projection?.execution_account?.account_id);
+    field(facts, "所属 Lineage", lineage?.title || projection?.lineage?.title);
+    field(facts, "自有 Workspace", node?.workspace_path || node?.owned_workspace?.path, "residentOverviewPath");
+
+    if (blocks) field(counts, "职责", titles ? blocks.length + " · " + titles : blocks.length, titles ? "residentOverviewDuties" : "");
+    const edges = lineage?.edge_counts || (Array.isArray(lineage?.edges) && {
+      incoming: lineage.edges.filter(edge => edge.target === id).length,
+      outgoing: lineage.edges.filter(edge => edge.source === id).length,
+    });
+    if (edges) {
+      field(counts, "上游连线", edges.incoming);
+      field(counts, "下游连线", edges.outgoing);
+    }
+    body.hidden = !facts.childElementCount && !counts.childElementCount;
+    area.hidden = body.hidden && !badge.childElementCount && activity.hidden;
   }
 
   function fillIdentity(modal, residentId, resident, lineage) {
