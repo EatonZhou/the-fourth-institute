@@ -150,6 +150,18 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.deepEqual(await page.evaluate(() => saves.at(-1).changes), {auto_switch_on_quota: true});
     await page.evaluate(() => reloadMenu());
     assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'readback retains setting');
+    const viewport = page.viewportSize();
+    for (const [width, zoom] of [[viewport.width, 1], [420, 1.25]]) {
+      await page.setViewportSize({...viewport, width});
+      await page.evaluate(scale => { document.documentElement.style.zoom = scale; }, zoom);
+      const headings = await page.locator('#nodeMenuRuntime :is([data-runtime-section], .residentMenuRuntimeExtras) > h3:visible')
+        .evaluateAll(nodes => nodes.map(node => ({title: node.textContent, top: node.getBoundingClientRect().top}))
+          .sort((a, b) => a.top - b.top).map(item => item.title));
+      assert.deepEqual(headings, ['后端与账号', '模型与运行参数', '消息处理', '额度切换'],
+        `runtime menu section order at ${width}px, zoom ${zoom}`);
+    }
+    await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+    await page.setViewportSize(viewport);
     const closeSwitch = page.getByRole("switch", {name:"因额度不足暂停接单时自动换号"});
     assert.equal(await closeSwitch.getAttribute("aria-checked"), "false");
     await closeSwitch.click();

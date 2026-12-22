@@ -514,7 +514,8 @@
 .nodeSettingsPanels > section { min-width:0; }
 #nodeMenuRuntime { display:grid; gap:10px; align-content:start; min-width:0; }
 .residentMenuRuntimePanel, .residentMenuRuntimeExtras { min-width:0; }
-.residentMenuRuntimeExtras:empty { display:none; }
+.residentMenuRuntimeExtras:empty,
+.residentMenuRuntimePanel [data-runtime-section="account"][hidden] ~ .residentMenuRuntimeExtras { display:none; }
 .residentMenuSession { display:grid; grid-template-columns:72px minmax(0,1fr) auto; align-items:center; gap:12px; padding:12px 4px; color:var(--muted); font-size:12px; line-height:1.6; }
 .residentMenuSession code { font:inherit; font-family:var(--mono,monospace); overflow-wrap:anywhere; min-width:0; user-select:text; }
 .residentMenuSession .portalButton { width:28px; height:28px; padding:5px; }

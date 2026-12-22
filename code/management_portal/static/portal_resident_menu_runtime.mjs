@@ -54,16 +54,16 @@ export default (() => {
         context.unobserveSession = window.PortalResidentProjection.subscribe(context.residentId,
           update => renderNodeMenuSession(context, update));
       }
-      // The menu shows the same runtime panel as the dialog, in place: the
-      // account and the parameters on one page, then the quota switch.
+      // Keep the shared account and parameter sections together, with the
+      // menu-only message and quota controls before the shared save actions.
       const root = $id("nodeMenuRuntime");
       const mountPanel = async () => {
         if (menuState.nodeMenuContext !== context || !context.runtimePanelHost) return;
         try {
           context.runtimeExtrasKey = null;
           await context.runtimeController.mount(context.runtimePanelHost);
-          const account = context.runtimePanelHost.querySelector('[data-runtime-section="account"]');
-          if (account) account.append(context.runtimeExtras);
+          const parameters = context.runtimePanelHost.querySelector('[data-runtime-section="parameters"]');
+          parameters?.after(context.runtimeExtras);
         }
         catch (error) {
           if (menuState.nodeMenuContext === context) context.runtimePanelHost.textContent = window.PortalI18n.text`运行设置读取失败：${error.message}`;
@@ -76,7 +76,6 @@ export default (() => {
         context.runtimeExtras.className = "residentMenuRuntimeExtras";
         // The containing model editor also auto-submits checkbox changes.
         context.runtimeExtras.addEventListener("change", event => event.stopPropagation());
-        root.replaceChildren(context.runtimePanelHost, context.runtimeExtras);
         context.quotaEditor = {
           read: () => context.quotaDraft || {},
           invalid: () => !!context.runtimeExtras.querySelector("input:invalid"),
@@ -136,7 +135,7 @@ export default (() => {
           onClose: () => { void mountPanel(); },
         });
       }
-      if (context.runtimePanelHost.parentElement !== root) root.replaceChildren(context.runtimePanelHost, context.runtimeExtras);
+      if (context.runtimePanelHost.parentElement !== root) root.replaceChildren(context.runtimePanelHost);
       await mountPanel();
     }
 
