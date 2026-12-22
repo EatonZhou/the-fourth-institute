@@ -36,12 +36,15 @@
     function canPositionReader() {
       return readable() && rendered?.ready && body.clientHeight > 0;
     }
+    function readingViewport() {
+      return renderRoot.querySelector(":scope > [data-portal-pdf-viewer]") || body;
+    }
     function readingScrollTop() {
-      return pendingScrollTop ?? (canPositionReader() ? body.scrollTop : undefined);
+      return pendingScrollTop ?? (canPositionReader() ? readingViewport().scrollTop : undefined);
     }
     function applyScrollTop() {
       if (pendingScrollTop === undefined || !canPositionReader()) return;
-      body.scrollTop = pendingScrollTop;
+      readingViewport().scrollTop = pendingScrollTop;
       pendingScrollTop = undefined;
     }
     function restoreScrollTop(value) {

@@ -560,9 +560,10 @@
         statusClass: context.pdfStatusClass || "previewPdfStatus",
         pageClass: context.pdfPageClass || "previewPdfPage",
         textLayerClass: context.pdfTextLayerClass || "textLayer",
-        minPageWidth: context.pdfMinPageWidth,
+        // Zoom is relative to fit. Absolute floors can clip wide slides even at 100%.
+        minPageWidth: context.pdfMinPageWidth ?? 1,
         maxPageWidth: context.pdfMaxPageWidth,
-        minScale: context.pdfMinScale ?? 0.2,
+        minScale: context.pdfMinScale ?? 0,
         maxScale: context.pdfMaxScale ?? 4,
         scaleMultiplier: 1,
         horizontalPadding: context.pdfHorizontalPadding,
@@ -594,12 +595,29 @@
         },
         onError: context.onPdfError,
       });
+      let resizeTimer;
+      let width = viewer.clientWidth;
+      const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+        if (!viewer.clientWidth || viewer.clientWidth === width) return;
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          if (!viewer.clientWidth || viewer.clientWidth === width) return;
+          width = viewer.clientWidth;
+          const anchor = controller.captureAnchor();
+          if (!controller.previewScale({ scaleMultiplier: zoom.zoom() })) return;
+          if (anchor) controller.restoreAnchor(anchor);
+          controller.redraw().catch(error => context.onPdfError?.(error));
+        }, 120);
+      }) : null;
       const promise = controller.promise.then(pdf => {
         zoom.setEnabled(Boolean(pdf));
+        if (pdf) resizeObserver?.observe(viewer);
         return pdf;
       });
       return {
         dispose() {
+          resizeObserver?.disconnect();
+          clearTimeout(resizeTimer);
           zoom.dispose();
           controller.cancel();
         },

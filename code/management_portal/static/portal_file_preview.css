@@ -2,6 +2,7 @@
 .portalFileView { display:flex; flex-direction:column; min-height:0; }
 .portalFileView [hidden] { display:none !important; }
 .portalFileDocument { flex:1; overflow:auto; padding:8px; background:var(--panel, #fff); }
+.portalFileDocument > .portalPreviewZoomHost { height:100%; box-sizing:border-box; }
 .portalFileEditor { flex:1; min-height:180px; resize:none; font:14px/1.5 monospace; background:var(--panel, #fff); color:inherit; padding:12px; }
 .portalFileSaveStatus { font-size:.8em; color:var(--muted, #666); white-space:nowrap; }
 .portalFilePreviewError { margin:0; padding:6px 8px; color:var(--muted, #666); }

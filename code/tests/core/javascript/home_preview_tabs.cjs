@@ -120,5 +120,51 @@ module.exports = async (page, assert, homeAction) => {
   await open(b); await page.evaluate(()=>finishPreview());
   await page.waitForFunction(()=>document.querySelectorAll('.homeDialogueEntry').length===3);
   assert.ok((await address.textContent()).includes(b)); assert.equal(await tabs.count(),3,'late read never replaces the newest selection');
+  await checkSlideZoom(page, assert);
   await page.evaluate(()=>controller.destroy());
 };
+
+async function checkSlideZoom(page, assert) {
+  // A wide slide at 20% is still wider than the AMA side panel.
+  const slides = await page.context().browser().newPage();
+  await slides.setContent('<div style="break-after:page">Wide slide</div>'.repeat(4));
+  const pdf = await slides.pdf({width:'54.59in',height:'30.71in'});
+  await slides.close();
+  await page.route('**/slides.pdf*', route => route.fulfill({contentType:'application/pdf',body:pdf}));
+  await page.addStyleTag({url:'/static/portal_themes.css'});
+  await page.evaluate(() => {
+    document.documentElement.dataset.portalTheme='liquid-glass';
+    const resourceAddress='workspace_0123456789ab/file/slides.pptx';
+    PortalResourceChips.loadPreview=async () => ({
+      source:'resource', resource_address:resourceAddress, resource_id:resourceAddress.split('/')[0],
+      title:'slides.pptx', path:resourceAddress, kind:'binary', version:1,
+      content_url:'/slides.pptx', preview_url:'/slides.pdf',
+    });
+    PortalPreview.request({resourceAddress});
+  });
+  const viewer=page.locator('.homeDialoguePreview [data-portal-pdf-viewer][data-pdf-status="done"]');
+  await viewer.waitFor();
+  const slide=viewer.locator('.previewPdfPage').first();
+  const controls=page.locator('.homeDialoguePreview [data-preview-zoom-controls]');
+  const width=async () => (await slide.boundingBox()).width;
+  const fit=await width();
+  const bounds=await page.locator('.homeDialoguePreview .portalFileDocument:visible').boundingBox();
+  const buttons=await controls.boundingBox();
+  assert.ok(buttons.y+buttons.height<=bounds.y+bounds.height+1, JSON.stringify({bounds,buttons,fit}));
+  assert.ok(await viewer.evaluate(el=>el.scrollWidth<=el.clientWidth && el.scrollHeight>el.clientHeight));
+  await controls.locator('[data-preview-zoom-out]').click();
+  assert.ok(await width()<fit-1);
+  await controls.locator('[data-preview-zoom-reset]').click();
+  assert.equal(await width(),fit);
+  await controls.locator('[data-preview-zoom-in]').click();
+  assert.ok(await width()>fit+1);
+  await viewer.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+  assert.equal((await controls.boundingBox()).y,buttons.y);
+  await controls.locator('[data-preview-zoom-reset]').click();
+  await page.setViewportSize({width:960,height:860});
+  await page.waitForFunction(()=> {
+    const el=document.querySelector('.homeDialoguePreview [data-portal-pdf-viewer]');
+    return el.scrollWidth<=el.clientWidth;
+  });
+  assert.ok(await width()<fit-1);
+}
