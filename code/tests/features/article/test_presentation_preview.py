@@ -161,19 +161,38 @@ def test_video_deck_above_64_mib_can_preview(tmp_path, converter):
         assert stream.read(4) == b'PK\x03\x04'
 
 
-def test_pptx_preview_reduces_only_oversized_png_in_converter_copy(tmp_path, converter):
+@pytest.mark.parametrize(("extension", "folder"), [(".pptx", "ppt"), (".docx", "word")])
+def test_office_preview_reduces_only_heavy_media_in_converter_copy(tmp_path, converter, extension, folder):
     from PIL import Image
     from management_common.process.runtime import run_process
 
-    pptx = BytesIO(sample_pptx())
-    with zipfile.ZipFile(pptx, "a") as deck:
+    archive = BytesIO(sample_pptx() if extension == ".pptx" else b"")
+    media = folder + "/media/"
+    with zipfile.ZipFile(archive, "a") as deck:
+        if extension == ".docx":
+            deck.writestr("word/document.xml", "<document/>")
         for name, size in (("master.PNG", (5200, 4000)), ("logo.png", (16, 10))):
-            with deck.open("ppt/media/" + name, "w") as output:
+            with deck.open(media + name, "w") as output:
                 with Image.new("RGBA", size, (24, 72, 144, 128)) as picture:
                     picture.save(output, "PNG")
-        deck.writestr("ppt/media/movie.mp4", b"untouched")
-    original = tmp_path / "slides.pptx"
-    original.write_bytes(pptx.getvalue())
+        with Image.new("RGB", (6000, 3600), "blue") as photo:
+            orientation = Image.Exif()
+            orientation[274] = 6
+            with deck.open(media + "photo.JPEG", "w") as output:
+                photo.save(output, "JPEG", exif=orientation)
+        with Image.new("RGB", (32, 16), "red") as first, Image.new("RGB", (32, 16), "blue") as last:
+            with deck.open(media + "small.jpg", "w") as output:
+                first.save(output, "JPEG")
+            with deck.open(media + "still.gif", "w") as output:
+                first.save(output, "GIF")
+            for name, kind in (("demo.GIF", "GIF"), ("animation.png", "PNG")):
+                with deck.open(media + name, "w") as output:
+                    first.save(output, kind, save_all=True, append_images=[last])
+        deck.writestr(media + "movie.mp4", b"untouched")
+        deck.writestr(media + "invalid.jpg", b"unrecognized")
+        deck.writestr("other/media/demo.gif", deck.read(media + "demo.GIF"))
+    original = tmp_path / ("document" + extension)
+    original.write_bytes(archive.getvalue())
     source = preview.read_office_document(original)
     convert = converter.side_effect
 
@@ -181,22 +200,53 @@ def test_pptx_preview_reduces_only_oversized_png_in_converter_copy(tmp_path, con
         if command[0] != "fixture-soffice":
             return run_process(command, **kwargs)
         assert 0 < kwargs["timeout"] <= preview.CONVERSION_SECONDS
+        assert command[-1].endswith(extension)
         with zipfile.ZipFile(command[-1]) as deck, zipfile.ZipFile(original) as before:
             assert deck.namelist() == before.namelist()
+            changed = {media + name for name in ("master.PNG", "photo.JPEG", "demo.GIF", "animation.png")}
             for name in deck.namelist():
-                if name != "ppt/media/master.PNG":
+                if name not in changed:
                     assert deck.read(name) == before.read(name)
-            with Image.open(BytesIO(deck.read("ppt/media/master.PNG"))) as master:
+            with Image.open(BytesIO(deck.read(media + "master.PNG"))) as master:
                 assert master.width * master.height <= 5_000_000
                 assert master.width / master.height == pytest.approx(1.3, abs=0.001)
                 assert master.getpixel((0, 0))[3] == 128
+            with Image.open(BytesIO(deck.read(media + "photo.JPEG"))) as photo:
+                assert photo.format == "JPEG" and photo.width * photo.height <= 5_000_000
+                assert photo.width / photo.height == pytest.approx(5 / 3, abs=0.002)
+                assert photo.getexif()[274] == 6
+            for name, kind in (("demo.GIF", "GIF"), ("animation.png", "PNG")):
+                with Image.open(BytesIO(deck.read(media + name))) as image:
+                    assert image.format == kind and image.n_frames == 1
+                    assert image.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
         return convert(command, **kwargs)
 
     converter.side_effect = run
     pdf = preview.office_pdf(source, original.name)
     assert original.read_bytes() == source
-    assert preview.office_pdf(source, "renamed.pptx") == pdf
+    assert preview.office_pdf(source, "renamed" + extension) == pdf
     assert converter.call_count == 2  # one preparation, one export, no work on cache hit
+
+
+def test_static_slide_removes_only_playback_metadata(tmp_path):
+    from management_portal.resources.office_preview_media import prepare
+
+    source, target = tmp_path / "deck.pptx", tmp_path / "reduced.pptx"
+    head = (b'<x:sld xmlns:x="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:v="other">'
+            b'<x:cSld><x:timing/></x:cSld><v:timing/><v:transition/>')
+    tail = b'<x:extLst><!--keep--></x:extLst></x:sld>'
+    effects = b'<x:transition/><x:timing><x:tnLst>' + b'<x:par/>' * 1000 + b'</x:tnLst></x:timing>'
+    with zipfile.ZipFile(source, 'w') as deck:
+        deck.writestr("ppt/slides/slide1.xml", head + effects + tail)
+        deck.writestr("ppt/slides/slide2.xml", head + b"<x:timing/></x:sld>")
+        deck.writestr("ppt/slides/slide3.xml", head + b"<x:timing>")
+        deck.writestr("ppt/notesSlides/notesSlide1.xml", head + effects + tail)
+    prepare(source, target, preview.MAX_SOURCE_BYTES)
+    with zipfile.ZipFile(target) as deck:
+        assert deck.read("ppt/slides/slide1.xml") == head + tail
+        assert deck.read("ppt/slides/slide2.xml") == head + b"</x:sld>"
+        assert deck.read("ppt/slides/slide3.xml") == head + b"<x:timing>"
+        assert deck.read("ppt/notesSlides/notesSlide1.xml") == head + effects + tail
 
 
 def test_failed_picture_preparation_never_supplies_partial_copy(tmp_path, converter):
@@ -208,7 +258,7 @@ def test_failed_picture_preparation_never_supplies_partial_copy(tmp_path, conver
         return SimpleNamespace(returncode=1)
 
     converter.side_effect = fail
-    preview._prepare_slides(source)
+    preview._prepare_office_copy(source)
     assert source.read_bytes() == b"original"
 
 
@@ -397,7 +447,7 @@ def test_real_pptx_and_legacy_ppt(tmp_path, monkeypatch):
     before = pdf.stat().st_mtime_ns
     assert preview.office_pdf(data, 'renamed.pptx') == pdf
     assert pdf.stat().st_mtime_ns == before
-    assert convert.call_count == 1
+    assert sum(call.args[0][0] == executable for call in convert.call_args_list) == 1
     preview.run_process([executable, '-env:UserInstallation=' + (tmp_path / 'export-profile').as_uri(),
                          '--headless', '--convert-to', 'ppt:MS PowerPoint 97', '--outdir', str(tmp_path), str(source)],
                         capture_output=True, timeout=60, check=True)

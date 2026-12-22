@@ -1608,7 +1608,7 @@ modules:
   - management_portal/features/repo/http.py
   - management_portal/notifications/realtime_lifecycle.py
   - management_portal/resources/office_preview.py
-  - management_portal/resources/pptx_preview_images.py
+  - management_portal/resources/office_preview_media.py
   - management_portal/resources/tool_gateway.py
   - management_portal/runtime/portal_changes.py
   - management_portal/watchboards/distribution.py

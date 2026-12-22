@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 
 from management_common.instance.manifest import instance_runtime_root
 from management_common.file.lock import lock_stream
@@ -85,10 +86,10 @@ def resource_pdf(service, address, *, actor: str, fallback_filename: str | None 
     return office_pdf(data, filename)
 
 
-def _prepare_slides(source: Path) -> None:
+def _prepare_office_copy(source: Path) -> None:
     """An optional optimization. Only a fully written copy can replace the temporary input."""
-    reduced = source.with_name("reduced.pptx")
-    worker = Path(__file__).with_name("pptx_preview_images.py")
+    reduced = source.with_name("reduced" + source.suffix)
+    worker = Path(__file__).with_name("office_preview_media.py")
     result = run_process(
         [sys.executable, "-I", str(worker), str(source), str(reduced), str(MAX_SOURCE_BYTES)],
         cwd=source.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -139,9 +140,11 @@ def office_pdf(data: bytes, filename: str) -> Path:
                 '</oor:items>', encoding="utf-8")
             try:
                 remaining = CONVERSION_SECONDS
-                if suffix == ".pptx" and b"ppt/media/" in data:
+                # Only OOXML packages have independently replaceable media.
+                # Keep legacy and encrypted documents on the native import path.
+                if suffix in {".pptx", ".docx"} and zipfile.is_zipfile(source):
                     started = time.monotonic()
-                    _prepare_slides(source)
+                    _prepare_office_copy(source)
                     remaining -= time.monotonic() - started
                     if remaining <= 0:
                         raise TimeoutError
