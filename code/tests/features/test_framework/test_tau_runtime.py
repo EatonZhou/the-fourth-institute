@@ -335,6 +335,20 @@ def test_tau_configuration_preserves_closed_resident(configured):
     configured.update_settings.assert_not_called()
 
 
+def test_tau_unconfigured_slot_uses_the_existing_session_without_requiring_an_empty_account(configured):
+    """未指定模块账号时按现有会话报告就绪，仍然保留关闭和缺失账号状态。"""
+    slot = configured.original
+    assert not slot.get("configuration_id")
+    state = tau_runtime.resident_status(slot)
+    assert state["ready"] and state["actual_account"] == "one"
+    configured.state.conversation["intake_state"] = "closed"
+    assert tau_runtime.resident_status(slot)["status"] == "closed"
+    configured.state.conversation["intake_state"] = "open"
+    configured.state.options["source"]["account_id"] = ""
+    assert not tau_runtime.resident_status(slot)["ready"]
+    configured.restart.assert_not_called()
+
+
 def test_tau_configuration_reports_current_settings_after_migration(configured):
     """账号迁移完成后 TAU 状态报告实际账号和速度"""
     tau_runtime.apply_configuration(configured.assignment)

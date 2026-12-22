@@ -188,7 +188,7 @@ def build_prompt(
         fixture_instruction += (
             " 本用例声明需在 Git checkout 外准备未初始化目录。"
             "框架已在 run-context.json 的 standalone_fixture_dir 提供本用例专属位置；"
-            "仅在其下创建业务夹具，证据和 helper 仍写证据目录。"
+            "仅在其下创建需独立于既有 Git 仓库的夹具，其他 Workspace 仍使用 fixture_dir，证据和 helper 仍写证据目录。"
             "首次登记前确认候选目录不在任何既有 Git worktree 内。"
             "结束通过正式入口注销本轮资源，再由框架回收该目录；不删除或移动其他目录。"
         )

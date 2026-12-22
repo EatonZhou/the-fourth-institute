@@ -211,8 +211,11 @@ def resident_status(assignment: dict[str, Any]) -> dict[str, Any]:
     tools_stale = not pending and _session_lacks_required_tools(resident_id, source)
     matches = (
         source.get("provider") == "codex"
-        and source.get("account_id") == result["backend_route_id"]
-        and str(runtime.get("service_tier") or "") == result["service_tier"]
+        and bool(source.get("account_id"))
+        and (not result["configuration_id"] or (
+            source["account_id"] == result["backend_route_id"]
+            and str(runtime.get("service_tier") or "") == result["service_tier"]
+        ))
         and not tools_stale
     )
     gate = conversation.get('execution_gate') or {}
