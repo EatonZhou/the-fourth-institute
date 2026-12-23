@@ -184,9 +184,9 @@ function renderAgentStatus(data) {
       await Promise.allSettled(reads);
     });
   }
+  refreshAccountQuotaWindows();
   syncAccountDetailsButtons();
   window.PortalButtonTooltips?.enhance?.(node);
-  refreshAccountQuotaWindows();
   }
 
 async function fetchActiveAgentStatus({ signal }) {

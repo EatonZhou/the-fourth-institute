@@ -36563,9 +36563,9 @@
     "en": "Please select a project",
     "zh-CN": "请选择项目"
   },
-  "请重新登录该账号": {
-    "en": "Please log in to this account again",
-    "zh-CN": "请重新登录该账号"
+  "需要此 AI 后端的管理权限才能重新登录": {
+    "en": "You need permission to manage this AI backend to sign in again.",
+    "zh-CN": "需要此 AI 后端的管理权限才能重新登录"
   },
   "请重试": {
     "en": "Please retry",

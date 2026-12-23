@@ -10,7 +10,7 @@ const context = vm.createContext({
   formatDateTime: value => value ? new Date(value).toISOString() : '',
 });
 for (const name of ['accountQuotaWindow', 'accountQuotaWindowIsStale', 'accountQuotaWindows',
-  'accountSummaryQuotaWindows', 'accountQuotaWarning', 'accountLimitStatus']) {
+  'accountSummaryQuotaWindows', 'accountQuotaWarning', 'accountNeedsLogin', 'accountReloginButton', 'accountLimitStatus']) {
   const fn = homeStatements().find(({node: n}) => n.type === 'FunctionDeclaration' && n.id.name === name);
   vm.runInContext(fn.source, context);
 }

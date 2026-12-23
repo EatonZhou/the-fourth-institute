@@ -14,7 +14,7 @@ const evidence = process.env.ACCOUNT_DETAILS_EVIDENCE;
 const declarations = homeStatements();
 const names = ['accountConcurrencyRows', 'accountConcurrencyHtml', 'accountThresholdHtml', 'accountIntervalHtml',
   'accountSettingsPending', 'accountQuotaWindowIsStale', 'accountQuotaWindows', 'accountSummaryQuotaWindows',
-  'accountQuotaWarning', 'accountSubscriptionHtml', 'accountBillingUrl', 'accountCreditsHtml', 'renderAccountDetails',
+  'accountQuotaWarning', 'accountSubscriptionHtml', 'accountBillingUrl', 'accountCreditsHtml', 'accountReloginButton', 'renderAccountDetails',
   'ensureAccountDetails', 'openAccountDetails', 'syncAccountDetailsButtons'];
 const source = names.map(name => declarations.find(item => item.node.id?.name === name).source).join('\n');
 const results = [];

@@ -203,18 +203,29 @@
       </div>`;
     }
 
+    function accountReloginButton(account) {
+      if (account?.kind !== "subscription_login") return "";
+      const permitted = currentCanSetScheduler(account.account_id);
+      const unavailable = permitted ? "" : `disabled title="${esc(window.PortalI18n.t("需要此 AI 后端的管理权限才能重新登录"))}"`;
+      return window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-account-action="relogin" data-account-relogin="${esc(account.account_id)}" ${unavailable}>重新登录</button>`;
+    }
+
+    function accountNeedsLogin(account) {
+      return account.login_state === "login_expired" || account.error_code === "provider_authentication_failed";
+    }
+
     function accountLimitStatus(account) {
+      if (accountNeedsLogin(account)) return accountReloginButton(account);
       const windows = accountSummaryQuotaWindows(account);
       const quota = account.quota_reserve || {};
       const reserved = quota.status === "reserved";
       const exhausted = reserved && quota.remaining_percent === 0;
       const blocked = (quota.windows || []).filter(window => typeof window.remaining_percent === "number" && window.remaining_percent <= quota.reserve_percent);
       const recovery = blocked.length && blocked.every(window => window.resets_at > 0) ? Math.max(...blocked.map(window => window.resets_at)) * 1000 : 0;
-      const authenticationFailed = account.error_code === "provider_authentication_failed";
       const warning = accountQuotaWarning(account);
-      if (!authenticationFailed && !reserved && warning) return warning;
+      if (!reserved && warning) return warning;
       const weeklyResets = windows.filter(w => w.weekly && w.resets_at > Date.now() / 1000).map(w => w.resets_at);
-      const refreshLabel = authenticationFailed ? window.PortalI18n.t("请重新登录该账号") : account.balance && !windows.length ? (account.balance.updated_at ? window.PortalI18n.text`更新 ${formatDateTime(account.balance.updated_at)}` : account.balance.status === "loading" ? window.PortalI18n.t("正在刷新余额…") : "") : exhausted ? recovery > Date.now() ? window.PortalI18n.text`预计恢复 ${formatDateTime(recovery)}` : window.PortalI18n.t("等待额度恢复确认") : account.refreshing ? window.PortalI18n.t("正在刷新用量…") : account.error ? window.PortalI18n.t("用量刷新失败")
+      const refreshLabel = account.balance && !windows.length ? (account.balance.updated_at ? window.PortalI18n.text`更新 ${formatDateTime(account.balance.updated_at)}` : account.balance.status === "loading" ? window.PortalI18n.t("正在刷新余额…") : "") : exhausted ? recovery > Date.now() ? window.PortalI18n.text`预计恢复 ${formatDateTime(recovery)}` : window.PortalI18n.t("等待额度恢复确认") : account.refreshing ? window.PortalI18n.t("正在刷新用量…") : account.error ? window.PortalI18n.t("用量刷新失败")
         : weeklyResets.length ? window.PortalI18n.text`周刷新：${formatDateTime(Math.min(...weeklyResets) * 1000)}` : window.PortalI18n.t("等待用量刷新");
       return esc(refreshLabel);
     }
@@ -222,7 +233,7 @@
     function accountLimitContent(account) {
       const windows = accountSummaryQuotaWindows(account);
       const reserved = account.quota_reserve?.status === "reserved";
-      const authenticationFailed = account.error_code === "provider_authentication_failed";
+      const authenticationFailed = accountNeedsLogin(account);
       const authenticationLabel = authenticationFailed ? window.PortalI18n.t('<span class="agent-status-muted" data-account-status-error>登录凭据失效</span>') : "";
       return authenticationLabel + (windows.length ? windows.map(window => accountQuotaWindow(account, window)).join("")
         : authenticationFailed ? "" : account.balance ? accountBalanceHtml(account) : window.PortalI18n.html`<span class="agent-status-muted"${reserved ? "" : " data-account-limit-stale"}>${esc(account.status === "loading" ? window.PortalI18n.t("正在读取额度…") : account.error || window.PortalI18n.t("额度数据不可用"))}</span>`);
@@ -233,7 +244,6 @@
       return window.PortalI18n.html`<div class="agent-status-account-limit" data-account-limit-account="${esc(accountId)}">
     <span class="agent-status-account-name">${esc(accountId)}
       ${account.enabled === false ? window.PortalI18n.html`<small>已停用</small>` : ""}
-      ${account.login_state === "login_expired" ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-account-relogin="${esc(accountId)}" ${currentCanSetScheduler(accountId) ? "" : "disabled"}>重新登录</button>` : ""}
     </span>
     <div class="agent-status-account-windows">
       <div class="agent-status-account-rate-windows">${accountLimitContent(account)}</div>
@@ -488,7 +498,11 @@
         button.dataset.backendBound = "true";
         button.addEventListener("click", async () => {
           button.disabled = true;
-          try { (await import("/static/portal_management_backend.js")).openLogin(button.dataset.accountRelogin); }
+          try {
+            const { openLogin } = await import("/static/portal_management_backend.js");
+            accountDetails?.popover.close();
+            openLogin(button.dataset.accountRelogin, {onChanged: () => loadAgentStatus(true)});
+          }
           catch (error) { window.PortalUI.toast(error.message, "error"); }
           finally { button.disabled = !currentCanSetScheduler(button.dataset.accountRelogin); }
         });
@@ -593,8 +607,9 @@
       const pendingAction = accountIntakePending.get(details.accountId);
       const busy = Boolean(pendingAction);
       const metric = (name, label, count) => window.PortalI18n.html`<div><dt>${esc(label)}</dt><dd data-account-metric="${esc(name)}">${details.snapshot ? Number(count || 0) : "—"}</dd></div>`;
+      const account = executionAccounts(currentAgentStatusData()).find(item => item.account_id === details.accountId);
       let body = "";
-      if (executionAccounts(currentAgentStatusData()).find(row => row.account_id === details.accountId)?.capabilities?.resident_details !== false) {
+      if (account?.capabilities?.resident_details !== false) {
         body = window.PortalI18n.html`<section class="account-details-stats"><p class="account-details-note">${window.PortalI18n.t("统计范围：你可见的 Resident")}</p>
       <dl class="account-details-metrics">${metric("total", window.PortalI18n.t("节点总数"), snapshot.total)}${metric("queued_messages", window.PortalI18n.t("待发消息"), snapshot.queued_messages)}</dl>
       <h4>接单状态</h4><dl class="account-details-metrics is-intake">${metric("open", window.PortalI18n.t("Open"), snapshot.intake?.open)}${metric("closed", "Closed", snapshot.intake?.closed)}${snapshot.intake?.unknown ? metric("intake_unknown", window.PortalI18n.t("状态未知"), snapshot.intake.unknown) : ""}</dl>
@@ -603,7 +618,6 @@
         <p class="account-details-note">${esc(formatDateTime(snapshot.observed_at) || "")}<br>未创建 Session ${Number(snapshot.without_session || 0)} · 人工额度放行 ${Number(snapshot.quota_exempt || 0)}<br>最近输入失败 ${Number(snapshot.latest_input?.failed || 0)} · 已取消 ${Number(snapshot.latest_input?.cancelled || 0)}</p>
       </details></section>`;
       }
-      const account = executionAccounts(currentAgentStatusData()).find(item => item.account_id === details.accountId);
       const billingUrl = accountBillingUrl(account);
       const focusedElement = details.panel.contains(document.activeElement) ? document.activeElement : null;
       const focused = focusedElement?.dataset.accountAction;
@@ -617,6 +631,7 @@
       details.panel.innerHTML = window.PortalI18n.html`<header><div class="account-details-title"><span>${window.PortalI18n.t("账号详情")}</span><strong id="account-details-title">${esc(account?.label || details.accountId)}</strong></div><button class="portalButton is-compact" type="button" data-account-action="close" aria-label="关闭账号详情">×</button></header>
     <div class="account-details-body">${accountQuotaWarning(account, true)}<div class="account-details-overview">${accountSubscriptionHtml(account)}${accountCreditsHtml(account)}</div>${accountConcurrencyHtml(account)}${accountThresholdHtml(account)}${accountIntervalHtml(account)}${body}${details.error ? window.PortalI18n.html`<p role="alert">${esc(details.error)}</p>` : ""}${details.result ? window.PortalI18n.html`<p role="status" data-account-result>${esc(details.result)}</p>` : ""}</div>
     <footer><div class="account-details-actions"><button class="portalButton is-compact" type="button" data-account-action="refresh" ${details.loading || busy ? "disabled" : ""}>刷新</button>
+      ${accountReloginButton(account)}
       ${billingUrl ? window.PortalI18n.html`<a class="portalButton is-compact" data-account-action="billing" href="${esc(billingUrl)}" title="${esc(billingUrl)}" target="_blank" rel="noopener noreferrer">充值 / 账单</a>` : ""}
       </div>
       ${account?.capabilities?.resident_details === false ? "" : window.PortalI18n.html`<div class="account-details-actions"><button class="portalButton is-compact" type="button" data-account-action="close-all" data-account-close-residents="${esc(details.accountId)}" ${!snapshot?.open_resident_ids?.length || details.loading || details.error || busy ? "disabled" : ""} title="将当前账号下 Resident 设为手动 Closed，保留队列与正在执行的任务">${pendingAction === "close" ? window.PortalI18n.t("关闭中…") : window.PortalI18n.t("全部关闭")}</button>

@@ -5,8 +5,8 @@ const {homeStatements} = require('./home_modules.cjs');
 const root = path.resolve(__dirname, '../../..');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const functions = ['executionAccounts','accountQuotaWindowIsStale','accountQuotaWindows',
-  'accountSummaryQuotaWindows','accountQuotaWarning','accountLimitStatus','refreshAccountQuotaWindows','accountQuotaWindow','accountLimitContent','accountLimitRow',
-  'accountRows','accountApiRow','accountBalanceHtml','accountSubscriptionHtml','accountCreditsHtml','accountBillingUrl', 'accountConcurrencyRows','accountConcurrencyHtml','accountIntervalHtml','accountSettingsPending','accountThresholdHtml','loadAccountThresholds','saveAccountThreshold','renderAccountDetails'];
+  'accountSummaryQuotaWindows','accountQuotaWarning','accountNeedsLogin', 'accountReloginButton', 'accountLimitStatus','refreshAccountQuotaWindows','accountQuotaWindow','accountLimitContent','accountLimitRow',
+  'accountRows','accountApiRow','accountBalanceHtml','accountSubscriptionHtml','accountCreditsHtml','accountBillingUrl', 'accountConcurrencyRows','accountConcurrencyHtml','accountIntervalHtml','accountSettingsPending','accountThresholdHtml','loadAccountThresholds','saveAccountThreshold','syncAccountDetailsButtons','renderAccountDetails'];
 const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclaration' && functions.includes(n.id.name)).map(s=>s.source).join('\n');
 (async()=>{
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -19,7 +19,12 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
         'from management_portal.execution.accounts.resources import home_subscription',
         'json.dump([home_subscription(a) for a in json.load(sys.stdin)], sys.stdout)',
       ].join('\n')], {cwd:root,input:JSON.stringify(accounts),encoding:'utf8'})));
-    await page.setContent('<main data-home-component="agent-accounts"><div class="agent-status-limit-list"></div></main>');
+    await page.route('http://home.test/', route=>route.fulfill({contentType:'text/html',
+      body:'<main data-home-component="agent-accounts"><div class="agent-status-limit-list"></div></main>'}));
+    await page.route('http://home.test/static/portal_management_backend.js', route=>route.fulfill({
+      contentType:'application/javascript',
+      body:'export function openLogin(id, options){window.loginTarget=id; options.onChanged();}'}));
+    await page.goto('http://home.test/');
     await page.addStyleTag({content:'body {margin:16px;font:14px Arial;--muted:#687584;--border:#ccd6de;--chip:#f1f4f6;}'});
     for(const file of ['portal_components.css','home_workbench.css','portal_design_system.css','portal_themes.css','home.css']) await page.addStyleTag({path:fixtureStaticPath(file)});
     await page.addScriptTag({content:`
@@ -34,7 +39,7 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
       const accountConcurrencyEdits=new Map();
       const accountThresholdEdits=new Map();
       const accountIntervalEdits=new Map();
-      const syncAccountDetailsButtons=()=>{};
+      const loadAgentStatus=force=>{window.loginRefreshed=force;};
       let accountDetails=null;
       ${renderer}
       const quota=(id,label,value,group)=>({id,label,quota_group:group,remaining_percent:value,resets_at:Date.now()/1000+3600});
@@ -63,6 +68,25 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
       await project();
       document.querySelector('main > div').innerHTML=accountRows(data.accounts);
     });
+    const relogin=page.locator('[data-account-limit-account="codex_one"] [data-account-relogin]');
+    const refreshLogin=(login_state,error_code,manage)=>page.evaluate(args=>{
+      Object.assign(data.accounts.find(a=>a.account_id==='codex_one'),args.state);
+      canWriteSettings=args.manage;
+      refreshAccountQuotaWindows();
+      syncAccountDetailsButtons();
+    },{state:{login_state,error_code},manage});
+    await refreshLogin('logged_in','provider_authentication_failed',false);
+    assert.equal(await relogin.count(),1);
+    assert.ok(await relogin.isDisabled());
+    assert.match(await relogin.getAttribute('title'),/管理权限/);
+    await refreshLogin('logged_in','provider_authentication_failed',true);
+    await relogin.click({timeout:3000});
+    await page.waitForFunction(()=>window.loginRefreshed===true,null,{timeout:3000});
+    assert.equal(await page.evaluate(()=>window.loginTarget),'codex_one');
+    await refreshLogin('login_expired','',true);
+    assert.equal(await relogin.count(),1);
+    await refreshLogin('logged_in','',false);
+    assert.equal(await relogin.count(),0);
     for(const id of ['claude_one','antigravity_one','kimi-code']) {
       const row=page.locator('[data-account-limit-account="'+id+'"]');
       assert.deepEqual(await row.locator('.agent-status-window-name').allTextContents(),id==='antigravity_one'?['5 小时','每周','其他 · 5 小时','其他 · 每周','Argon']:['5 小时','每周']);
@@ -244,6 +268,7 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
         {account_id:'a_very_long_harness_account_using_deepseek',max_concurrency:8,close_threshold:{metric:'balance',unit:'CNY',value:12.5,supported:true}}]});
       accountDetails.accountId='deepseek';renderAccountDetails();
     });
+    assert.equal(await page.locator('.account-details [data-account-relogin]').count(),0);
     assert.equal(await page.locator('[data-account-concurrency]').count(),2);
     const concurrent=page.locator('[data-account-concurrency="deepseek_primary"] input');
     await concurrent.fill('12');
@@ -293,6 +318,7 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
         max_concurrency:2,close_threshold:{supported:true,metric:'percent',unit:'%',value:0}});
       accountDetails.accountId='codex-fixture';accountDetails.thresholds=new Map();renderAccountDetails();
     });
+    assert.equal(await page.locator('.account-details [data-account-relogin]').count(),1);
     for(const width of [1440,390,320]) {
       await page.setViewportSize({width,height:900});
       const before=await page.locator('.account-details').boundingBox();
