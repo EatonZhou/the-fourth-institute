@@ -355,10 +355,10 @@ async function eventProjectionBudget() {
   assert.ok(runtime(), 'a real start remains visible before the first event');
   assert.doesNotMatch(runtime().textContent, /已开始运行|等待活动事件/);
   change(18,'running','finalizing');
-  assert.match(phase().textContent, /正在收尾/);
+  assert.match(phase().textContent, /正在保存结果/);
   assert.equal(runtime(), null);
   send(null,'resident.activity.changed',{activities:[{kind:'compact',status:'running'}]},true);
-  assert.match(phase().textContent, /正在收尾/, 'late activity cannot reopen a finished provider');
+  assert.match(phase().textContent, /正在保存结果/, 'late activity cannot reopen a finished provider');
   send(null,'resident.activity.changed',{activities:[]},true);
   assert.equal(runtime(), null);
   change(19,'queued');

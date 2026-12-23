@@ -499,7 +499,7 @@ export default (() => {
       waiting_capacity: { label: window.PortalI18n.t("等待 Worker/账号并发容量"), className: "waitingCapacity" },
       waiting_dispatch: { label: window.PortalI18n.t("等待账号派发间隔"), className: "waitingCapacity" },
       waiting_quota: { label: window.PortalI18n.t("自动任务已暂停：账号额度已用尽、达到配置的保护阈值或尚未确认"), className: "waitingCapacity" },
-      finalizing: { label: window.PortalI18n.t("正在收尾"), className: "finalizing" },
+      finalizing: { label: window.PortalI18n.t("正在保存结果"), className: "finalizing" },
       stopping: { label: window.PortalI18n.t("正在停止当前任务"), className: "stopping" },
       reconnecting: { label: window.PortalI18n.t("正在重新连接"), className: "reconnecting" },
       compacting: { label: window.PortalI18n.t("正在压缩上下文"), className: "compacting" },
