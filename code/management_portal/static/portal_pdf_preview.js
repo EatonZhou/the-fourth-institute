@@ -223,6 +223,20 @@
     root.dataset.pdfStatus = "loading";
     root.innerHTML = window.PortalI18n.html`<div class="${escapeHtml(options.statusClass)}" data-portal-pdf-status>${escapeHtml(options.loadingMessage || window.PortalI18n.t("Loading PDF…"))}</div>`;
 
+    // A tab may be hidden while the PDF loads. Keep its last measurable width,
+    // or start at the normal preview cap if it hasn't been laid out yet.
+    const measureFitWidth = () => {
+      const available = root.clientWidth - options.horizontalPadding;
+      return available > 0 ? Math.min(options.maxPageWidth, Math.max(options.minPageWidth, available)) : null;
+    };
+    let fitWidth = measureFitWidth() ?? options.maxPageWidth;
+    const needsRefit = () => !active.cancelled && (measureFitWidth() ?? fitWidth) !== fitWidth;
+    const updateScaleVariables = () => {
+      fitWidth = measureFitWidth() ?? fitWidth;
+      root.style.setProperty("--portal-pdf-fit-width", `${fitWidth}px`);
+      root.style.setProperty("--portal-pdf-scale-multiplier", String(options.scaleMultiplier));
+    };
+
     const promise = (async () => {
       if (!url) throw new Error("PDF URL is required");
       const pdfjs = await (typeof options.ensurePdfJs === "function" ? options.ensurePdfJs() : loadPdfJs());
@@ -240,22 +254,13 @@
       root.dataset.pdfPageCount = String(pdf.numPages);
       root.dataset.pdfInitializedPages = "0";
       const status = root.querySelector("[data-portal-pdf-status]");
-      const updateScaleVariables = () => {
-        const availableWidth = Math.max(options.minPageWidth, root.clientWidth - options.horizontalPadding);
-        const targetWidth = Math.min(options.maxPageWidth, availableWidth);
-        root.style.setProperty("--portal-pdf-fit-width", `${targetWidth}px`);
-        root.style.setProperty("--portal-pdf-scale-multiplier", String(options.scaleMultiplier));
-        return targetWidth;
-      };
-      updateScaleVariables();
-
       const updateRecordMetrics = (record, baseViewport, viewportForScale = scale => ({
         width: baseViewport.width * scale,
         height: baseViewport.height * scale,
         scale,
       })) => {
-        const targetWidth = updateScaleVariables();
-        const fitScale = targetWidth / baseViewport.width;
+        // Lazy pages must not resize the entire document behind painted canvases.
+        const fitScale = fitWidth / baseViewport.width;
         const scale = Math.max(options.minScale, Math.min(options.maxScale, fitScale * options.scaleMultiplier));
         const viewport = viewportForScale(scale);
         record.baseViewport = baseViewport;
@@ -400,6 +405,7 @@
 
       const firstPage = await pdf.getPage(1);
       if (active.cancelled) return null;
+      updateScaleVariables();
       const firstBaseViewport = firstPage.getViewport({ scale: 1 });
       const createPageRecord = pageNumber => {
         const normalizedPage = Math.trunc(Number(pageNumber));
@@ -479,13 +485,10 @@
     const previewScale = ({ scaleMultiplier = options.scaleMultiplier } = {}) => {
       if (active.cancelled || !active.pages.length) return false;
       options.scaleMultiplier = Math.max(0.1, Number(scaleMultiplier || 1));
-      const availableWidth = Math.max(options.minPageWidth, root.clientWidth - options.horizontalPadding);
-      const targetWidth = Math.min(options.maxPageWidth, availableWidth);
-      root.style.setProperty("--portal-pdf-fit-width", `${targetWidth}px`);
-      root.style.setProperty("--portal-pdf-scale-multiplier", String(options.scaleMultiplier));
+      updateScaleVariables();
       root.dataset.pdfPreviewScaleCount = String(Number(root.dataset.pdfPreviewScaleCount || 0) + 1);
       for (const record of active.pages) {
-        const fitScale = targetWidth / record.baseViewport.width;
+        const fitScale = fitWidth / record.baseViewport.width;
         const scale = Math.max(options.minScale, Math.min(options.maxScale, fitScale * options.scaleMultiplier));
         const viewport = record.page
           ? record.page.getViewport({ scale })
@@ -646,6 +649,7 @@
       captureAnchor,
       commitGestureScale,
       ensurePage,
+      needsRefit,
       previewGestureScale,
       previewScale,
       promise,

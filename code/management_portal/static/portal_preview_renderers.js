@@ -596,13 +596,11 @@
         onError: context.onPdfError,
       });
       let resizeTimer;
-      let width = viewer.clientWidth;
       const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
-        if (!viewer.clientWidth || viewer.clientWidth === width) return;
+        if (!controller.needsRefit()) return;
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
-          if (!viewer.clientWidth || viewer.clientWidth === width) return;
-          width = viewer.clientWidth;
+          if (!controller.needsRefit()) return;
           const anchor = controller.captureAnchor();
           if (!controller.previewScale({ scaleMultiplier: zoom.zoom() })) return;
           if (anchor) controller.restoreAnchor(anchor);

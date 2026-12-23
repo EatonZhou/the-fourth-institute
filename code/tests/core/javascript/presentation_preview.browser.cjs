@@ -87,7 +87,7 @@ function serveFile(request, response, filename, contentType) {
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 1024, height: 850 } });
+    const page = await browser.newPage({ viewport: { width: 1024, height: 850 }, deviceScaleFactor: article ? 1 : 2 });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin);
@@ -119,8 +119,14 @@ function serveFile(request, response, filename, contentType) {
         previewUrl: '/api/resources/content?address=workspace_0123456789ab%2Ffile%2F' + sourceName + '&preview=pdf',
         downloadUrl: '/api/resources/content?address=workspace_0123456789ab%2Ffile%2F' + sourceName + '&download=1' };
       window.PortalPreview.configureDownloadLink(window.document.getElementById('download'), { url: document.downloadUrl, filename: sourceName });
-      window.previewHandle = window.PortalPreview.render({ root: '#preview', document });
+      // Switch away during PDF loading, then reopen at the same width. A resize
+      // compared only with the mount width would miss the hidden first paint.
+      const root = window.document.getElementById('preview');
+      root.style.width = '648px';
+      window.previewHandle = window.PortalPreview.render({ root, document });
+      root.style.display = 'none';
       await window.previewHandle.promise;
+      root.style.display = '';
     }, { article, sourceName });
     const previewRoot = article ? '#articleDocumentPreview' : '#preview';
     const downloadLink = article ? '#articleDownloadFile' : '#download';
@@ -133,6 +139,14 @@ function serveFile(request, response, filename, contentType) {
     }
     await page.waitForFunction(({ root, text }) => document.querySelector(root).textContent.includes(text), { root: previewRoot, text: lastText });
     assert.ok(await page.locator('canvas').count() >= expectedPages);
+    if (!article) {
+      const sizes = await page.locator('.previewPdfPage canvas').evaluateAll(canvases =>
+        canvases.map(canvas => [canvas.width, canvas.height, canvas.clientWidth, canvas.clientHeight]));
+      for (const [w,h,cssWidth,cssHeight] of sizes) {
+        assert.ok(cssWidth > 1 && Math.abs(w - cssWidth * 2) <= 2 && Math.abs(h - cssHeight * 2) <= 2,
+          'Each page needs a full-resolution canvas after reopening: ' + JSON.stringify(sizes));
+      }
+    }
     await page.locator('[data-preview-zoom-in]').click();
     await page.waitForFunction(root => Number(document.querySelector(root).dataset.previewZoom) > 1, previewRoot);
     const downloadEvent = page.waitForEvent('download');

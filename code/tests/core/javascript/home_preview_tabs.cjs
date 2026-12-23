@@ -130,7 +130,12 @@ async function checkSlideZoom(page, assert) {
   await slides.setContent('<div style="break-after:page">Wide slide</div>'.repeat(4));
   const pdf = await slides.pdf({width:'54.59in',height:'30.71in'});
   await slides.close();
-  await page.route('**/slides.pdf*', route => route.fulfill({contentType:'application/pdf',body:pdf}));
+  // Let the document arrive while the AMA preview pane has no layout.
+  const pane = page.locator('.homeDialoguePreview');
+  await page.route('**/slides.pdf*', async route => {
+    await pane.evaluate(el => { el.style.display = 'none'; });
+    await route.fulfill({contentType:'application/pdf',body:pdf});
+  });
   await page.addStyleTag({url:'/static/portal_themes.css'});
   await page.evaluate(() => {
     document.documentElement.dataset.portalTheme='liquid-glass';
@@ -143,7 +148,16 @@ async function checkSlideZoom(page, assert) {
     PortalPreview.request({resourceAddress});
   });
   const viewer=page.locator('.homeDialoguePreview [data-portal-pdf-viewer][data-pdf-status="done"]');
-  await viewer.waitFor();
+  await viewer.waitFor({state:'attached'});
+  const cover=viewer.locator('.previewPdfPage').first().locator('canvas');
+  assert.ok(await cover.evaluate(c=>c.width>1 && c.height>1), 'hidden pane must not collapse the cover bitmap');
+  await pane.evaluate(el => { el.style.display = ''; });
+  await page.waitForFunction(()=>{
+    const el=document.querySelector('.homeDialoguePreview [data-portal-pdf-viewer]');
+    const canvas=el.querySelector('canvas');
+    return el.clientWidth>0 && el.scrollWidth<=el.clientWidth &&
+      Math.abs(canvas.width - canvas.clientWidth * devicePixelRatio)<=2;
+  });
   const slide=viewer.locator('.previewPdfPage').first();
   const controls=page.locator('.homeDialoguePreview [data-preview-zoom-controls]');
   const width=async () => (await slide.boundingBox()).width;
