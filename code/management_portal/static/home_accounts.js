@@ -128,18 +128,23 @@
       return window.PortalI18n.html`<span class="agent-status-account-balance${balance.stale ? " is-stale" : ""}" data-account-balance title="${esc(title)}"><span class="agent-status-balance-value${available ? " is-availability" : ""}">${esc(value)}</span>${coins}</span>`;
     }
 
-    function accountCreditsHtml(account) {
+    function accountCreditsHtml(account, {summary = false} = {}) {
       const credits = account?.credits;
       if (!credits || typeof credits !== "object") return "";
       const known = typeof credits.balance === "number" && Number.isFinite(credits.balance);
       const stale = Boolean(credits.stale);
       const value = credits.unlimited ? window.PortalI18n.t("不限")
         : known ? credits.balance.toLocaleString(undefined, {maximumFractionDigits: 2}) : "—";
+      const display = `${value}${stale && (known || credits.unlimited) ? "*" : ""}`;
       const observed = credits.observed_at;
       const sampled = formatDateTime(typeof observed === "number" ? observed * 1000 : observed || "");
       const title = [stale && window.PortalI18n.t("数据已过期，数值为上次采样"),
         sampled && window.PortalI18n.text`采样于 ${sampled}`, account.error].filter(Boolean).join(" · ");
-      return window.PortalI18n.html`<dl class="account-details-metrics" data-account-credits title="${esc(title)}"><div><dt>Credits</dt><dd>${esc(value)}${stale && (known || credits.unlimited) ? "*" : ""}</dd></div></dl>`;
+      if (summary) {
+        const muted = stale || (!known && !credits.unlimited);
+        return window.PortalI18n.html`<div class="agent-status-account-credits${muted ? " is-stale" : ""}" data-account-limit-credits title="${esc(title)}"><span class="agent-status-credits-label">Credits</span><span class="agent-status-credits-value">${esc(display)}</span></div>`;
+      }
+      return window.PortalI18n.html`<dl class="account-details-metrics" data-account-credits title="${esc(title)}"><div><dt>Credits</dt><dd>${esc(display)}</dd></div></dl>`;
     }
 
     function accountSubscriptionHtml(account) {
@@ -235,8 +240,9 @@
       const reserved = account.quota_reserve?.status === "reserved";
       const authenticationFailed = accountNeedsLogin(account);
       const authenticationLabel = authenticationFailed ? window.PortalI18n.t('<span class="agent-status-muted" data-account-status-error>登录凭据失效</span>') : "";
+      const credits = accountCreditsHtml(account, {summary: true});
       return authenticationLabel + (windows.length ? windows.map(window => accountQuotaWindow(account, window)).join("")
-        : authenticationFailed ? "" : account.balance ? accountBalanceHtml(account) : window.PortalI18n.html`<span class="agent-status-muted"${reserved ? "" : " data-account-limit-stale"}>${esc(account.status === "loading" ? window.PortalI18n.t("正在读取额度…") : account.error || window.PortalI18n.t("额度数据不可用"))}</span>`);
+        : authenticationFailed ? "" : account.balance ? accountBalanceHtml(account) : window.PortalI18n.html`<span class="agent-status-muted"${reserved ? "" : " data-account-limit-stale"}>${esc(account.status === "loading" ? window.PortalI18n.t("正在读取额度…") : account.error || window.PortalI18n.t("额度数据不可用"))}</span>`) + credits;
     }
 
     function accountLimitRow(account) {

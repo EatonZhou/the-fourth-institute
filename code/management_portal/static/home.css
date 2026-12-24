@@ -818,6 +818,27 @@ a.agent-status-creature.queued:hover {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.agent-status-account-credits {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  line-height: 1.4;
+}
+.agent-status-credits-label {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.agent-status-credits-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.agent-status-account-credits.is-stale .agent-status-credits-value {
+  color: var(--muted);
+  font-weight: 400;
+}
 
 .agent-status-account-details {
   grid-column: -2 / -1;

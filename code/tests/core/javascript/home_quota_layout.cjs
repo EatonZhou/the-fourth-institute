@@ -154,7 +154,7 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
             issues.push('details on a line of its own: '+button.dataset.accountDetails);
         }
         if(box(apis[1]).top<=box(apis[0]).top) issues.push('APIs not single column');
-        for(const row of document.querySelectorAll('.agent-status-account-limit, .agent-status-account-windows, .agent-status-account-window, .agent-status-account-balance, .agent-status-balance-visual')) {
+        for(const row of document.querySelectorAll('.agent-status-account-limit, .agent-status-account-windows, .agent-status-account-window, .agent-status-account-credits, .agent-status-account-balance, .agent-status-balance-visual')) {
           if(getComputedStyle(row).display==='contents') continue;
           const children=[...row.children].flatMap(child=>getComputedStyle(child).display==='contents'?[...child.children]:[child]), bounds=box(row);
           for(let i=0;i<children.length;i++) {
@@ -254,6 +254,11 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
     assert.equal(await codex.locator('.agent-status-window-name').innerText(),'Monthly');
     await page.evaluate(()=>{window.PortalI18n.t=key=>key;refreshAccountQuotaWindows();});
     assert.match(await page.locator('[data-account-credits] dd').innerText(),/44.?904[.,]19/);
+    const rowCredits = page.locator('[data-account-limit-account="claude_one"] [data-account-limit-credits]');
+    assert.equal(await rowCredits.count(), 1);
+    assert.match(await rowCredits.locator('.agent-status-credits-value').innerText(), /44.?904[.,]19/);
+    assert.equal(await page.locator('[data-account-limit-account="antigravity_one"] [data-account-limit-credits]').count(), 0);
+    assert.equal(await page.locator('[data-account-limit-account="kimi-code"] [data-account-limit-credits]').count(), 0);
     for(const width of [1440,390,320]) {
       await page.setViewportSize({width,height:900});
       assert.equal(await page.locator('.account-details-body').evaluate(el=>el.scrollWidth>el.clientWidth),false);
@@ -261,6 +266,16 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
     }
     await page.evaluate(()=>{data.accounts[1].credits={balance:0,stale:true};refreshAccountQuotaWindows();});
     assert.equal(await page.locator('[data-account-credits] dd').innerText(),'0*');
+    assert.equal(await rowCredits.locator('.agent-status-credits-value').innerText(),'0*');
+    assert.equal(await rowCredits.evaluate(el => el.classList.contains('is-stale')), true);
+    assert.match(await rowCredits.getAttribute('title'), /数据已过期/);
+    await page.evaluate(()=>{data.accounts[1].credits={unlimited:true};refreshAccountQuotaWindows();});
+    assert.equal(await rowCredits.locator('.agent-status-credits-value').innerText(),'不限');
+    assert.equal(await rowCredits.evaluate(el => el.classList.contains('is-stale')), false);
+    await page.evaluate(()=>{data.accounts[1].credits={balance:null};refreshAccountQuotaWindows();});
+    assert.equal(await rowCredits.locator('.agent-status-credits-value').innerText(),'—');
+    assert.equal(await rowCredits.evaluate(el => el.classList.contains('is-stale')), true);
+    await page.evaluate(()=>{data.accounts[1].credits={balance:0,stale:true};refreshAccountQuotaWindows();});
     await page.evaluate(()=>{
       canWriteSettings=true;
       Object.assign(data.accounts[0],{details_scope:'model_api',execution_accounts:[
