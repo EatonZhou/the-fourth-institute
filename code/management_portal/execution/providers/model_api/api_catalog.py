@@ -4,13 +4,49 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request
 
-from management_common.loopback_http import urlopen
-
+from ...accounts.observation import urlopen
+from .. import model_api_store
 from ..ai_provider_registry import AIProviderRegistry
+from .kinds import KINDS
+
+MAX_PAGE_BYTES = 2_000_000
 
 
 class CatalogUnavailable(ValueError):
     pass
+
+
+def merge_models(entry, discovered):
+    """Preserve local choices and stable ordering, including explicit empty effort lists."""
+    models = {model["id"]: model for model in entry.get("models") or []}
+    default = entry.get("default_model")
+    if default and default not in models:
+        # A default-only registration must still offer its original model.
+        models[default] = {"id": default}
+    for model in discovered:
+        model_id = model["id"]
+        models[model_id] = {**model, **models.get(model_id, {})}
+    return list(models.values())
+
+
+def sync_catalog(entry, version):
+    """Only commit a complete response for the registration that made the request."""
+    key = AIProviderRegistry().configured_secret(entry)
+    if model_api_store.api_version(entry["id"]) != version:
+        return False
+    catalog = discover_catalog(entry, key)
+    models = merge_models(entry, catalog["models"])
+    if models == entry.get("models"):
+        return False
+    return model_api_store.update_api(
+        entry["id"], {"models": models}, "execution:catalog-sync", expected_version=version,
+    ) is not None
+
+
+def sync_candidates():
+    for entry, version in model_api_store.apis():
+        if AIProviderRegistry.is_enabled(entry) and entry.get("kind") in KINDS:
+            yield entry, version
 
 
 def discover_catalog(entry, key):
@@ -33,9 +69,10 @@ def discover_catalog(entry, key):
     cursors = set()
     for _ in range(32):
         try:
-            with urlopen(Request(url, headers=headers), timeout=8, follow_redirects=False) as response:
-                raw = response.read(2_000_001)
-            if len(raw) > 2_000_000:
+            with urlopen(Request(url, headers=headers), timeout=8, follow_redirects=False,
+                         read_limit=MAX_PAGE_BYTES + 1) as response:
+                raw = response.read(MAX_PAGE_BYTES + 1)
+            if len(raw) > MAX_PAGE_BYTES:
                 raise CatalogUnavailable("invalid_catalog")
             page = json.loads(raw)
         except HTTPError as exc:

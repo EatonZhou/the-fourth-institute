@@ -305,9 +305,12 @@ def create_model_api(inv: Invocation) -> dict[str, Any]:
 
 def update_model_api(inv: Invocation) -> dict[str, Any]:
     api_id = inv.argument("api_id")
-    current = next((item for item, _version in model_api_store.apis() if item["id"] == api_id), None)
+    current, version = next(((item, version) for item, version in model_api_store.apis()
+                             if item["id"] == api_id), (None, None))
     if current is None:
         raise not_found(f"模型接口不存在：{api_id}")
+    if getattr(inv, "expected_version", None) is not None:
+        version = inv.expected_version_for(api_id)
     try:
         changes = dict(inv.argument("changes") or {})
         secret = changes.pop("secret", inv.argument("secret"))
@@ -328,7 +331,7 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
         with _api_route_transaction():
             accounts = []
             updated = model_api_store.update_api(
-                api_id, stored, inv.caller, secret=secret,
+                api_id, stored, inv.caller, secret=secret, expected_version=version,
                 before_secret=lambda entry: accounts.extend(ensure_routes(entry, inv.caller)),
             )
     except InstructionError:
@@ -336,6 +339,8 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
     except ValueError as exc:
         raise invalid(str(exc)) from exc
     if updated is None:
+        if model_api_store.api_version(api_id) is not None:
+            raise InstructionError("instruction.version_conflict", "模型接口已更新，请刷新后再保存。")
         raise not_found(f"模型接口不存在：{api_id}")
     _refresh_api_accounts(api_id, affected)
     item, version = updated

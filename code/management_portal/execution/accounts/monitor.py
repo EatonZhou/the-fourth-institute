@@ -18,6 +18,7 @@ from .quota import POLL_SECONDS
 # and retry through the same durable 10-minute admission gate.
 READING_REFRESH_LEAD_SECONDS = 60
 MIN_READ_INTERVAL_SECONDS = 600
+CATALOG_SYNC_INTERVAL_SECONDS = 6 * 3600
 from ..activity_redaction import redact_sensitive_text
 from .usage_store import AccountUsageStore
 from .observation_store import AccountObservationStore, READING_EXPIRES_SECONDS, merge_windows
@@ -75,6 +76,8 @@ class AccountMonitor:
         self._refresh_refused = False
         self._refreshing = False
         self._inflight = {}
+        self._catalog_sync = None
+        self._next_catalog_check = 0.0
         self._observing = set()
         self._last_read_attempt = {}
         self._last_good_read = {}
@@ -288,29 +291,7 @@ class AccountMonitor:
                 catalog = (self._samples.get(account.account_id) or {}).get("selection_catalog") or {}
             self._publish_sample(account, {**sample, "selection_catalog": catalog})
             if not passive:
-                try:
-                    native = self.accounts.runtime_catalog(account.account_id)
-                    now = time.time()
-                    catalog = {"fresh": True, "checked_at": now,
-                               "models": [m if isinstance(m, str) else m["id"] for m in native.get("models", []) if isinstance(m, str) or m.get("enabled", True)],
-                               "efforts_by_model": native.get("efforts_by_model", {}), "default_model": native.get("default_model", ""),
-                               "default_efforts_by_model": native.get("default_efforts_by_model", {}),
-                               "default_reasoning_effort": native.get("default_reasoning_effort", "")}
-                    if "expires_at" in native:
-                        catalog.update(fresh=now < native["expires_at"], expires_at=native["expires_at"],
-                                       checked_at=native.get("observed_at"))
-                except Exception as error:
-                    # Catalog exceptions may contain credentials or URLs. Keep
-                    # the failure observable without retaining their raw text.
-                    error_kind = type(error).__name__
-                    if catalog.get("error_kind") != error_kind:
-                        logger.warning("Account catalog read failed for %s (%s): %s",
-                                       account.account_id, account.provider, error_kind)
-                    catalog = {"fresh": False, "checked_at": time.time(), "models": [], "error_kind": error_kind}
-                # A turn may have reported newer quota during catalog discovery.
-                with self._lock:
-                    current = self._samples.get(account.account_id) or {}
-                    self._samples[account.account_id] = {**current, "selection_catalog": catalog}
+                self._refresh_catalog(account)
         except Exception as error:
             if self.stopped.is_set():
                 return
@@ -391,6 +372,61 @@ class AccountMonitor:
                       "status": "stale" if "daily_buckets" in previous else "unavailable"}
         with self._lock:
             self._usage[account.account_id] = sample
+
+    def _refresh_catalog(self, account):
+        with self._lock:
+            catalog = (self._samples.get(account.account_id) or {}).get("selection_catalog") or {}
+        try:
+            native = self.accounts.runtime_catalog(account.account_id)
+            now = time.time()
+            catalog = {"fresh": True, "checked_at": now,
+                       "models": [m if isinstance(m, str) else m["id"] for m in native.get("models", []) if isinstance(m, str) or m.get("enabled", True)],
+                       "efforts_by_model": native.get("efforts_by_model", {}), "default_model": native.get("default_model", ""),
+                       "default_efforts_by_model": native.get("default_efforts_by_model", {}),
+                       "default_reasoning_effort": native.get("default_reasoning_effort", "")}
+            if "expires_at" in native:
+                catalog.update(fresh=now < native["expires_at"], expires_at=native["expires_at"],
+                               checked_at=native.get("observed_at"))
+        except Exception as error:
+            # Catalog exceptions may contain credentials or URLs. Keep
+            # the failure observable without retaining their raw text.
+            error_kind = type(error).__name__
+            if catalog.get("error_kind") != error_kind:
+                logger.warning("Account catalog read failed for %s (%s): %s",
+                               account.account_id, account.provider, error_kind)
+            catalog = {"fresh": False, "checked_at": time.time(), "models": [], "error_kind": error_kind}
+        # A turn may have reported newer quota during catalog discovery.
+        with self._lock:
+            current = self._samples.get(account.account_id) or {}
+            self._samples[account.account_id] = {**current, "selection_catalog": catalog}
+
+    def _sync_model_catalogs(self):
+        from ..providers.model_api.api_catalog import sync_candidates, sync_catalog
+
+        try:
+            with self.observations.scope():
+                for entry, version in sync_candidates():
+                    if self.stopped.is_set():
+                        return
+                    api_id = entry["id"]
+                    try:
+                        # One slot per API across restarts and all of its Harness routes.
+                        if not self._observation_store.claim(
+                            "model_catalog", f"catalog/{api_id}", now=time.time(), interval=CATALOG_SYNC_INTERVAL_SECONDS,
+                        ):
+                            continue
+                        if not sync_catalog(entry, version):
+                            continue
+                        for account in self._observable_accounts():
+                            if account.billing_account_id == api_id:
+                                self._refresh_catalog(account)
+                        self._notify_sample()
+                    except Exception as error:
+                        if not self.stopped.is_set():
+                            logger.warning("Model catalog sync failed for %s (%s)", api_id, type(error).__name__)
+        except Exception as error:
+            if not self.stopped.is_set():
+                logger.warning("Model API registry unavailable for catalog sync (%s)", type(error).__name__)
 
     def observed_catalog(self, account_id):
         sample = self._samples.get(account_id) or {}
@@ -497,6 +533,9 @@ class AccountMonitor:
                                                        account_id, type(error).__name__)
                         now = time.time()
                         accounts = self._observable_accounts()
+                        if now >= self._next_catalog_check and (self._catalog_sync is None or self._catalog_sync.done()):
+                            self._next_catalog_check = now + MIN_READ_INTERVAL_SECONDS
+                            self._catalog_sync = pool.submit(self._sync_model_catalogs)
                         for account in accounts:
                             if self.stopped.is_set():
                                 break

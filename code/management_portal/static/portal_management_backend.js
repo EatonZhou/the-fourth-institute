@@ -52,6 +52,9 @@ function modelCatalog(host, api) {
   const el = node("fieldset", undefined, {class: "backendModelCatalog", "data-backend-model-catalog": ""});
   const list = node("div", undefined, {class: "backendModelList"});
   el.append(node("legend", t("模型列表")), node("p", t("添加服务商提供的模型标识，并选择一个默认模型。名称需与服务商文档完全一致。"), {class: "backendHint"}), list);
+  if (["openai_compatible_chat", "openai_responses", "anthropic_messages"].includes(api?.kind)) {
+    list.before(node("p", t("启用后每 6 小时同步一次，保留已设的推理强度。移除的模型可能再次出现，想长期隐藏可取消勾选「启用模型」。"), {class: "backendHint"}));
+  }
   host.append(el);
   let sequence = 0, selected;
   const rows = [];
@@ -1326,7 +1329,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       if (path.value.trim()) changes.secret_file = path.value.trim();
       if (secret.value) changes.secret = secret.value; secret.value = "";
       void run(async () => {
-        try { await execute("UpdateModelApi", {api_id: api.api_id, changes}); }
+        try { await execute("UpdateModelApi", {api_id: api.api_id, changes}, {expectedVersion: api.version}); }
         finally { delete changes.secret; }
         view.close(); await Promise.all([refresh("apis"), refresh("accounts")]);
         if (setupAccountId) setupEditor(setupAccountId);

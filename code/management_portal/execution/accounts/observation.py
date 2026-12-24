@@ -71,7 +71,7 @@ def interrupt_socket(sock):
 
 
 @contextmanager
-def urlopen(request, *, timeout, follow_redirects=True):
+def urlopen(request, *, timeout, follow_redirects=True, read_limit=None):
     """Own the complete HTTP observation, including DNS, TCP and TLS setup.
 
     A short-lived process makes even an OS resolver that ignores socket
@@ -97,7 +97,7 @@ def urlopen(request, *, timeout, follow_redirects=True):
     req = Request(request) if isinstance(request, str) else request
     payload = json.dumps({"url": req.full_url, "headers": dict(req.header_items()),
         "method": req.get_method(), "body": base64.b64encode(req.data).decode() if req.data is not None else None,
-        "timeout": timeout, "follow_redirects": follow_redirects}).encode()
+        "timeout": timeout, "follow_redirects": follow_redirects, "read_limit": read_limit}).encode()
     process = spawn_process([sys.executable, "-c",
         'from management_portal.execution.accounts.observation import _http_main; _http_main()'],
         cwd=str(Path(__file__).resolve().parents[3]), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -146,7 +146,7 @@ def _http_main():
             response, error = failure, True
         with response:
             result = {"status": response.code, "headers": dict(response.headers), "error": error,
-                      "body": base64.b64encode(response.read()).decode()}
+                      "body": base64.b64encode(response.read(spec.get("read_limit"))).decode()}
     except Exception as failure:
         # The private pipe carries classification, never native diagnostics.
         result = {"failure": "timeout" if isinstance(failure, TimeoutError) or

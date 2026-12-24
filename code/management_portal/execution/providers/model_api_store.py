@@ -186,11 +186,11 @@ def create_api(entry, actor, *, secret=None, before_secret=None):
         return True
 
 
-def update_api(api_id, changes, actor, *, secret=None, before_secret=None):
+def update_api(api_id, changes, actor, *, secret=None, before_secret=None, expected_version=None):
     values = _values(changes)
     with database().transaction("apis") as c:
         row = c.execute("SELECT * FROM apis WHERE api_id=%s FOR UPDATE", (api_id,)).fetchone()
-        if row is None:
+        if row is None or (expected_version is not None and row["version"] != expected_version):
             return None
         stored = {**_decode(row), **{k: v for k, v in changes.items() if k != "routes"}}
         version = int(row["version"]) + 1

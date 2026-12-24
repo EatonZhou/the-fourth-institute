@@ -305,11 +305,12 @@ def test_create_with_provider_catalog(monkeypatch, ids, declared, expected):
     models = [{"id": i} for i in ids]
     models[0].update(context_window=10000, max_output_tokens=500, supported_parameters=["top_p"])
 
-    def read_catalog(request, *, timeout, follow_redirects):
+    def read_catalog(request, *, timeout, follow_redirects, read_limit):
         assert request.get_method() == "GET"
         assert request.full_url == "https://openai.invalid/v1/models"
         assert request.get_header("Authorization") == "Bearer sample"
         assert not follow_redirects
+        assert read_limit == api_catalog.MAX_PAGE_BYTES + 1
         return io.BytesIO(json.dumps({"data": models, "default_model": declared}).encode())
 
     monkeypatch.setattr(api_catalog, "urlopen", read_catalog)
@@ -319,6 +320,82 @@ def test_create_with_provider_catalog(monkeypatch, ids, declared, expected):
     assert result["api"]["models"] == models
     assert result["api"]["protocols"]["openai_chat"]["supports_prompt_cache_key"] is False
     assert any(row["provider"] == "opencode" for row in result["accounts"])
+
+
+def test_periodic_model_sync_preserves_verified_settings_and_refreshes_codex(monkeypatch):
+    """A complete, paginated discovery updates the API once across all routes and restarts."""
+    import io
+    import json
+    from unittest.mock import Mock
+    from management_portal.execution.accounts import monitor
+    from management_portal.execution.accounts.accounts import default_execution_accounts
+    from management_portal.execution.providers.model_api import api_catalog
+
+    original = [
+        {"id": "active", "reasoning_efforts": ["low", "high"], "context_window": 8192},
+        {"id": "off", "enabled": False, "reasoning_efforts": []},
+        {"id": "custom", "alias": "local"},
+        {"id": "plain"},
+    ]
+    _call(execution_isa.create_model_api, api_id="team", base_url="https://team.invalid/v1",
+          default_model="active", models=original, protocols={"openai_responses": {}})
+    _call(execution_isa.create_model_api, api_id="disabled", enabled=False,
+          base_url="https://disabled.invalid/v1", default_model="off")
+    pages = [
+        {"data": [{"id": "active", "reasoning_efforts": ["max"], "context_window": 4096},
+                  {"id": "off", "reasoning_efforts": ["low"]}], "has_more": True, "last_id": "off"},
+        {"data": [{"id": "plain", "reasoning_efforts": ["medium"]}, {"id": "new"}],
+         "default_model": "new"},
+    ]
+    calls = []
+
+    def read_page(request, **options):
+        calls.append(request.full_url)
+        return io.BytesIO(json.dumps(pages[1 if "?" in request.full_url else 0]).encode())
+
+    monkeypatch.setattr(api_catalog, "urlopen", read_page)
+    accounts = default_execution_accounts()
+    observer = monitor.AccountMonitor(accounts, Mock())
+    monkeypatch.setattr(observer, "_notify_sample", Mock())
+    observer._sync_model_catalogs()
+    assert calls == ["https://team.invalid/v1/models", "https://team.invalid/v1/models?after=off"]
+    api = AIProviderRegistry().get("team")
+    assert api["default_model"] == "active"
+    assert api["models"] == original[:3] + [{"id": "plain", "reasoning_efforts": ["medium"]}, {"id": "new"}]
+    catalog = observer.observed_catalog("team-codex")
+    assert "new" in catalog["models"] and "off" not in catalog["models"]
+    assert catalog["efforts_by_model"]["active"] == ["low", "high"]
+    assert model_api_store.api_version("team") == 2
+    later = monitor.AccountMonitor(accounts, Mock())
+    later._sync_model_catalogs()
+    assert len(calls) == 2
+    clock = monitor.time.time() + monitor.CATALOG_SYNC_INTERVAL_SECONDS + 1
+    monkeypatch.setattr(monitor, "time", SimpleNamespace(time=lambda: clock))
+    later._sync_model_catalogs()
+    assert len(calls) == 4
+    assert model_api_store.api_version("team") == 2
+
+
+def test_model_sync_ignores_partial_pages_and_concurrent_changes(monkeypatch):
+    import io
+    from management_portal.execution.providers.model_api import api_catalog
+
+    _call(execution_isa.create_model_api, api_id="race", base_url="https://race.invalid/v1", default_model="current")
+    entry, version = next(api_catalog.sync_candidates())
+    page = b'{"data":[{"id":"other"}],"has_more":true,"last_id":"other"}'
+    monkeypatch.setattr(api_catalog, "urlopen", lambda *a, **k: io.BytesIO(page))
+    with pytest.raises(api_catalog.CatalogUnavailable):
+        api_catalog.sync_catalog(entry, version)
+    assert model_api_store.api_version("race") == version
+
+    def concurrent_edit(*args, **kwargs):
+        _call(execution_isa.update_model_api, api_id="race", changes={"models": [{"id": "manual"}]})
+        return io.BytesIO(b'{"data":[{"id":"other"}]}')
+
+    monkeypatch.setattr(api_catalog, "urlopen", concurrent_edit)
+    assert not api_catalog.sync_catalog(entry, version)
+    assert AIProviderRegistry().get("race")["models"] == [{"id": "manual"}]
+    assert api_catalog.merge_models(entry, [{"id": "other"}]) == [{"id": "current"}, {"id": "other"}]
 
 
 def test_anthropic_discovery_uses_registered_endpoint_auth_and_version(monkeypatch):
