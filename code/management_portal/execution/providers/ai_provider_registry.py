@@ -183,6 +183,18 @@ class AIProviderRegistry:
                      if isinstance(entry, dict) and entry.get("id") == model), {})
 
     @staticmethod
+    def reasoning_efforts(item, model, *, target=None, fallback=()):
+        """Use the wire protocol that will receive the request, including converted routes."""
+        from .model_api_wire import upstream
+
+        overrides = model.get("reasoning_efforts_by_protocol")
+        if overrides:
+            protocol = upstream(item, target) if target else KINDS.get(item.get("kind"))
+            if protocol in overrides:
+                return overrides[protocol]
+        return model.get("reasoning_efforts", fallback) or []
+
+    @staticmethod
     def retry_delay(attempt: int) -> float:
         return linear_delay(0.25, attempt, maximum=2.0)
 

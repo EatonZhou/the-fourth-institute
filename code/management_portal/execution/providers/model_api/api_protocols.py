@@ -259,7 +259,7 @@ def protocol_settings(entry):
         model_id = str(model.get("id") or "")
         controls[model_id] = [key for key in model.get("supported_parameters", adapter.default_controls)
                               if key in adapter.parameters and key != "questions"]
-        declared = model.get("reasoning_efforts") or []
+        declared = AIProviderRegistry.reasoning_efforts(entry, model)
         efforts[model_id] = [str(value) for value in declared]
         if efforts[model_id] and "reasoning_effort" in adapter.parameters:
             controls[model_id].append("reasoning_effort")

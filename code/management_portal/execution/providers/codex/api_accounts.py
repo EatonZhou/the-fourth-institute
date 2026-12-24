@@ -39,8 +39,11 @@ def api_accounts(api_id: str | None = None) -> list[dict[str, Any]]:
 def catalog(entry: dict[str, Any], account_id: str) -> dict[str, Any]:
     """The Codex runtime catalog of an API route, from its Model API registration."""
     models = AIProviderRegistry.harness_models(entry)
-    efforts = {model: [value for value in AIProviderRegistry.model_entry(entry, model).get("reasoning_efforts") or []
-                       if value in EFFORTS] for model in models}
+    efforts = {}
+    for model in models:
+        row = AIProviderRegistry.model_entry(entry, model)
+        declared = AIProviderRegistry.reasoning_efforts(entry, row, target=PROTOCOL)
+        efforts[model] = [value for value in declared if value in EFFORTS]
     return {"source": "model_api", "account_id": account_id, "models": models,
             "default_model": str(entry.get("default_model") or "") or models[0], "default_reasoning_effort": "",
             "efforts_by_model": efforts, "default_efforts_by_model": {model: "" for model in models},

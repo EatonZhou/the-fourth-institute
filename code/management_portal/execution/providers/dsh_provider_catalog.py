@@ -30,8 +30,13 @@ def profile(route):
 def catalog(route):
     row = profile(route)
     models = AIProviderRegistry.harness_models(row)
-    efforts = {m: [e for e in AIProviderRegistry.model_entry(row, m).get("reasoning_efforts",
-                 AIProviderRegistry.model_entry(row, m).get("support_efforts", [])) if e in {"low", "high", "max"}] for m in models}
+    efforts = {}
+    for model in models:
+        spec = AIProviderRegistry.model_entry(row, model)
+        declared = AIProviderRegistry.reasoning_efforts(
+            row, spec, target="anthropic_messages", fallback=spec.get("support_efforts", []),
+        )
+        efforts[model] = [value for value in declared if value in {"low", "high", "max"}]
     if row.get("default_model") not in efforts:
         raise ValueError("DeepSeek Harness route needs an enabled default model")
     return {"schema": "tfi.agent-runtime-catalog", "backend": "dsh", "provider": "dsh",

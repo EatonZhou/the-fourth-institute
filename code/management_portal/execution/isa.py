@@ -170,6 +170,8 @@ def _check_api_users_keep_protocols(api_id: str, entry: dict[str, Any]) -> None:
 
 
 def _validate_models(models: Any) -> None:
+    from .providers.ai_provider_registry import HARNESS_PROTOCOLS
+
     # Only the shape that readers index by is checked; other per-model
     # metadata (aliases, support_efforts, supported_parameters…) passes through.
     if not isinstance(models, list) or not all(
@@ -181,9 +183,12 @@ def _validate_models(models: Any) -> None:
     if len(set(ids)) != len(ids):
         raise invalid("models 中的模型 id 不能重复")
     for model in models:
-        efforts = model.get("reasoning_efforts", [])
-        if not isinstance(efforts, list) or not all(isinstance(value, str) and value.strip() for value in efforts):
-            raise invalid(f"模型 {model['id']} 的 reasoning_efforts 必须是字符串数组")
+        overrides = model.get("reasoning_efforts_by_protocol", {})
+        if not isinstance(overrides, dict) or set(overrides).difference(HARNESS_PROTOCOLS):
+            raise invalid(f"模型 {model['id']} 的 reasoning_efforts_by_protocol 必须按上游协议声明")
+        for efforts in (model.get("reasoning_efforts", []), *overrides.values()):
+            if not isinstance(efforts, list) or not all(isinstance(value, str) and value.strip() for value in efforts):
+                raise invalid(f"模型 {model['id']} 的 reasoning_efforts 必须是字符串数组")
 
 
 def _host_registration_allowed(actor: str) -> bool:

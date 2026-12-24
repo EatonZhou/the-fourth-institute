@@ -132,7 +132,8 @@ def _supported_efforts(entry: dict[str, Any], row: dict[str, Any]) -> Any:
     if "support_efforts" in row or not is_declared(entry):
         return row.get("support_efforts", [] if is_native(entry) else list(EFFORTS))
     # A gateway's models offer the efforts their Model API declares, if any.
-    return [value for value in row.get("reasoning_efforts") or [] if value in EFFORTS]
+    declared = AIProviderRegistry.reasoning_efforts(entry, row, target="anthropic_messages")
+    return [value for value in declared if value in EFFORTS]
 
 
 def model_catalog(entry: dict[str, Any]) -> dict[str, Any]:

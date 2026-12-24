@@ -95,6 +95,11 @@ function modelCatalog(host, api) {
     hint(contextWindow, "填写接口实际允许的总 token 数，包括输入和输出。自托管时以服务端配置为准。");
     const efforts = node("fieldset", undefined, {class: "backendModelReasoning"});
     efforts.append(node("legend", t("支持的推理强度")), node("p", t("只勾选服务商支持的值；不支持时留空。取消勾选可移除，自定义值也可点 × 删除。"), {class: "backendHint"}));
+    for (const [protocol, values] of Object.entries(entry.reasoning_efforts_by_protocol || {})) {
+      const label = {openai_chat: "Chat Completions", openai_responses: "Responses", anthropic_messages: "Messages"}[protocol];
+      efforts.append(node("p", t("{p0} 单独使用 {p1}，其余协议使用下方设置。",
+        {p0: label || protocol, p1: values.join("、") || t("无可选档位")}), {class: "backendHint"}));
+    }
     const choices = node("div", undefined, {class: "backendModelEfforts"});
     const controls = new Map();
     const presets = ["low", "medium", "high"];

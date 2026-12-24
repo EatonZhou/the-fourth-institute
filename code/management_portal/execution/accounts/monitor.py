@@ -77,6 +77,7 @@ class AccountMonitor:
         self._refreshing = False
         self._inflight = {}
         self._catalog_sync = None
+        self._catalog_versions = {}
         self._next_catalog_check = 0.0
         self._observing = set()
         self._last_read_attempt = {}
@@ -411,15 +412,19 @@ class AccountMonitor:
                     api_id = entry["id"]
                     try:
                         # One slot per API across restarts and all of its Harness routes.
-                        if not self._observation_store.claim(
+                        due = self._observation_store.claim(
                             "model_catalog", f"catalog/{api_id}", now=time.time(), interval=CATALOG_SYNC_INTERVAL_SECONDS,
-                        ):
-                            continue
-                        if not sync_catalog(entry, version):
+                        )
+                        if due and sync_catalog(entry, version):
+                            version += 1
+                        # Rebuild local choices after a restart or registration edit, even
+                        # when the next upstream discovery is still hours away.
+                        if self._catalog_versions.get(api_id) == version:
                             continue
                         for account in self._observable_accounts():
                             if account.billing_account_id == api_id:
                                 self._refresh_catalog(account)
+                        self._catalog_versions[api_id] = version
                         self._notify_sample()
                     except Exception as error:
                         if not self.stopped.is_set():

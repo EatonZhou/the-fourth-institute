@@ -149,7 +149,9 @@ def test_model_api_models_declare_reasoning_efforts():
 
     for rejected in ("kimi", ["kimi"], [{"reasoning_efforts": ["low"]}], [{"id": " kimi"}],
                      [{"id": "kimi"}, {"id": "kimi"}], [{"id": "kimi", "reasoning_efforts": "high"}],
-                     [{"id": "kimi", "reasoning_efforts": [""]}]):
+                     [{"id": "kimi", "reasoning_efforts": [""]}],
+                     [{"id": "kimi", "reasoning_efforts_by_protocol": {"typo": ["max"]}}],
+                     [{"id": "kimi", "reasoning_efforts_by_protocol": {"openai_responses": "max"}}]):
         assert _failure(execution_isa.update_model_api, api_id="moonshot_test",
                         changes={"models": rejected}) == "instruction.invalid_arguments"
         assert _failure(execution_isa.create_model_api, **{**DEEPSEEK, "models": rejected}) == \
@@ -332,7 +334,8 @@ def test_periodic_model_sync_preserves_verified_settings_and_refreshes_codex(mon
     from management_portal.execution.providers.model_api import api_catalog
 
     original = [
-        {"id": "active", "reasoning_efforts": ["low", "high"], "context_window": 8192},
+        {"id": "active", "reasoning_efforts": ["low", "high"], "context_window": 8192,
+         "reasoning_efforts_by_protocol": {"openai_responses": ["low", "high", "max"]}},
         {"id": "off", "enabled": False, "reasoning_efforts": []},
         {"id": "custom", "alias": "local"},
         {"id": "plain"},
@@ -364,11 +367,20 @@ def test_periodic_model_sync_preserves_verified_settings_and_refreshes_codex(mon
     assert api["models"] == original[:3] + [{"id": "plain", "reasoning_efforts": ["medium"]}, {"id": "new"}]
     catalog = observer.observed_catalog("team-codex")
     assert "new" in catalog["models"] and "off" not in catalog["models"]
-    assert catalog["efforts_by_model"]["active"] == ["low", "high"]
+    assert catalog["efforts_by_model"]["active"] == ["low", "high", "max"]
+    from management_portal.execution.providers.model_api.api_protocols import protocol_settings
+    from management_portal.execution.providers.codex.api_accounts import catalog as codex_catalog
+    assert protocol_settings(api)["reasoning_efforts_by_model"]["active"] == ["low", "high"]
+    chat_only = {**api, "protocols": {"openai_chat": {}}}
+    assert codex_catalog(chat_only, "team-codex")["efforts_by_model"]["active"] == ["low", "high"]
+    responses = {**api, "kind": "openai_responses"}
+    assert protocol_settings(responses)["reasoning_efforts_by_model"]["active"] == ["low", "high", "max"]
     assert model_api_store.api_version("team") == 2
     later = monitor.AccountMonitor(accounts, Mock())
+    monkeypatch.setattr(later, "_notify_sample", Mock())
     later._sync_model_catalogs()
     assert len(calls) == 2
+    assert later.observed_catalog("team-codex")["efforts_by_model"]["active"] == ["low", "high", "max"]
     clock = monitor.time.time() + monitor.CATALOG_SYNC_INTERVAL_SECONDS + 1
     monkeypatch.setattr(monitor, "time", SimpleNamespace(time=lambda: clock))
     later._sync_model_catalogs()
