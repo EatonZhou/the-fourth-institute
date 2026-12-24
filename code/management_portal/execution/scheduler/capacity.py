@@ -17,6 +17,10 @@ SESSION_CONTROL_CAPACITY_PREFIX = "session-control:"
 SCHEDULING_MEMO_LIMIT = 4096
 
 
+def is_session_release(request: dict[str, Any]) -> bool:
+    return request.get("service_type") == "agent_session" and request.get("operation") == "release"
+
+
 def _scheduling_memo_key(row: Any) -> tuple[str, str, int]:
     return (str(row["row_version"]), (iso_time(row["updated_at"]) or ""), int(row["request_size"] or 0))
 
@@ -279,7 +283,7 @@ class SchedulerCapacity:
                 **self._capacity_limit_overrides}
 
     def capacity_key(self, request: dict[str, Any]) -> str:
-        if request.get("service_type") == "agent_session" and request.get("operation") == "release":
+        if is_session_release(request):
             return f"{SESSION_CONTROL_CAPACITY_PREFIX}{request.get('provider', '')}"
         account = self.accounts.for_request(request)
         return account.capacity_key if account else SHARED_CAPACITY_KEY

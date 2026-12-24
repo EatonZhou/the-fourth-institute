@@ -8,9 +8,15 @@ from typing import Any
 from management_common.database.time import epoch_seconds, instant
 
 from ..contracts import execution_timestamp
-from .capacity import ActiveRequests, SchedulerCapacity, capacity_settings, record_dispatch_row
+from .capacity import ActiveRequests, SchedulerCapacity, capacity_settings, is_session_release, record_dispatch_row
 from .rows import SCHEDULING_REQUEST_SQL, json_object
 from ..providers.activation import admitting_providers
+
+
+def _requires_resident_login(request: dict[str, Any]) -> bool:
+    # Releasing an old binding makes no model call, even after logout.
+    binding = str((request.get("session") or {}).get("binding_id") or "")
+    return binding.startswith("resident:") and not is_session_release(request)
 
 
 def pending_bindings(connection, binding_id: str = "") -> set[str]:
@@ -97,7 +103,7 @@ class Admission:
         disabled = {row["account_id"] for row in rows if not row["enabled"]}
         binding_accounts = {
             account.account_id for request in requests
-            if str((request.get("session") or {}).get("binding_id") or "").startswith("resident:")
+            if _requires_resident_login(request)
             if (account := self.accounts.for_request(request)) is not None
         }
         login_ids = {row["account_id"] for row in rows if row.get("kind") == "subscription_login"} & binding_accounts
@@ -118,7 +124,7 @@ class Admission:
         binding = str((request.get("session") or {}).get("binding_id") or "")
         if not interrupt_only and account and account.account_id in admission.get("disabled_accounts", set()):
             return "account_disabled"
-        if not interrupt_only and account and binding.startswith("resident:"):
+        if not interrupt_only and account and _requires_resident_login(request):
             login = admission.get("account_login", {}).get(account.account_id)
             if login in {"login_expired", "logged_out"}:
                 return login

@@ -865,6 +865,55 @@ def test_scheduler_dispatch_intervals_are_independent_by_capacity_key(
     ] == 7
 
 
+@pytest.mark.parametrize("state", ["login_expired", "logged_out"])
+def test_session_release_does_not_require_login_but_turn_does(state):
+    from management_portal.execution.accounts.login_store import login_store
+
+    scheduler = Scheduler(dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
+    worker = {"worker_id": "dev:cleanup", "capabilities": ["agent_session:codex"]}
+    scheduler.register_worker(**worker, build_id="test-build")
+    login_store().observe("codex_one", state)
+
+    def submit(operation):
+        request = ExecutionRequest.new(
+            actor="resident-one", prompt=operation, service_type="agent_session",
+            provider="codex", operation=operation,
+            session=SessionOptions(mode="persistent", binding_id=f"resident:{operation}",
+                                   backend_route_id="one"),
+        )
+        scheduler.submit(request)
+        return request.execution_id
+
+    submit("turn")
+    assert not scheduler.claim(**worker)["claimed"]
+    release_id = submit("release")
+    claim = scheduler.claim(**worker)
+    assert claim["claimed"]
+    assert claim["execution"]["execution_id"] == release_id
+    assert not scheduler.claim(**worker)["claimed"]
+
+
+def test_session_release_keeps_non_login_admission_checks():
+    scheduler = Scheduler()
+    request = {
+        "service_type": "agent_session", "operation": "release", "provider": "codex",
+        "session": {"binding_id": "resident:cleanup", "backend_route_id": "one"},
+    }
+    capacity = scheduler.capacity.capacity_key(request)
+    with scheduler.changes.connect() as connection:
+        snapshot = scheduler.admission.admission_snapshot(connection, [request])
+    snapshot["account_login"] = {"codex_one": "login_expired"}
+
+    def reason(**changes):
+        return scheduler.admission.admission_reason(request, 0, {**snapshot, **changes}, checkpoint={})
+
+    assert reason() == "ready"
+    assert reason(disabled_accounts={"codex_one"}) == "account_disabled"
+    assert reason(updating_routes={("codex", "one")}) == "runtime_update"
+    assert reason(active_bindings={"resident:cleanup"}) == "session_binding"
+    assert reason(limits={capacity: 0}) == "capacity"
+
+
 def test_session_release_bypasses_model_dispatch_interval(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
