@@ -95,7 +95,7 @@ def catalog_snapshot(route=""):
 
 
 def catalog(route=""):
-    """Discovery is carried by execution or an admitted quota read, never a page read."""
+    """Read the catalog without starting an ACP client."""
     snapshot = catalog_snapshot(route)
     if not snapshot:
         return {}
@@ -104,6 +104,25 @@ def catalog(route=""):
     # Automatic account selection checks expires_at. The settings menu can
     # use the last observed choices; session creation checks the native list.
     return {**snapshot, "expires_at": expires_at}
+
+
+def discover_catalog(account_id):
+    """Refresh models in an isolated ACP session without prompting or reading quota."""
+    from management_portal.execution.accounts.observation import cancel_resource, check_cancelled
+
+    check_cancelled()
+    env = environment(account_id)
+    with AcpClient(command(env), env=env) as client, cancel_resource(lambda: client.close(timeout=1)):
+        capabilities = client.initialize().get("agentCapabilities") or {}
+        authenticated = client.call("authenticate", {"methodId": "oauth-personal"}, timeout=30)
+        session = client.call("session/new", {
+            "cwd": str(account_home("antigravity", account_id)), "mcpServers": [],
+        }, timeout=45)
+        try:
+            save_catalog(account_id, session, capabilities, authenticated=authenticated)
+        finally:
+            if session.get("sessionId") and "close" in (capabilities.get("sessionCapabilities") or {}):
+                client.call("session/close", {"sessionId": session["sessionId"]}, timeout=10)
 
 
 def routes():

@@ -623,6 +623,16 @@ def test_account_observation_failure_does_not_invent_login_state(monkeypatch):
         adapter.observe(SimpleNamespace(account_id="antigravity_one"))
 
 
+def test_catalog_discovery_never_queries_usage_or_opens_resident_history(agent):
+    accounts.discover_catalog("antigravity_one")
+    calls = requests(agent)
+    methods = [row["method"] for row in calls]
+    assert methods[:3] == ["initialize", "authenticate", "session/new"]
+    assert methods[3:] in ([], ["session/close"])
+    assert calls[2]["params"]["mcpServers"] == []
+    assert accounts.catalog("one")["models"] == ["gemini-test"]
+
+
 def test_account_quota_uses_native_command_without_model_tools_or_resident_history(agent):
     from datetime import datetime, timezone
     sample = accounts.observe_account("antigravity_one")

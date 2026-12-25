@@ -30,6 +30,12 @@ def sync_catalogs(call, *, timeout=180, clock=time.time, monotonic=time.monotoni
                 aid = account.get("account_id")
                 if aid not in pending:
                     continue
+                # The monitor excludes expired logins from its observation loop.
+                if account.get("login_state") == "login_expired":
+                    completed[aid] = {"account_id": aid, "provider": targets[aid]["provider"],
+                                      "status": "failed", "error_code": "login_expired"}
+                    pending.remove(aid)
+                    continue
                 catalog = account.get("selection_catalog") or {}
                 observed = catalog.get("checked_at") or 0
                 if not isinstance(observed, (int, float)) or observed < started - 600:

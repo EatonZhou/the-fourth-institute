@@ -227,6 +227,12 @@ def test_antigravity_quota_refreshes_at_reset_or_on_manual_request(requested, ma
     account.provider = "antigravity"
     monkeypatch.setattr('management_portal.execution.accounts.monitor.time.time', lambda: 2000)
     monitor._antigravity_resets['one'] = (2000 if reset_due else 3000,)
+    discover = Mock()
+    monkeypatch.setattr('management_portal.execution.providers.antigravity_accounts.discover_catalog', discover)
+    accounts.runtime_catalog.side_effect = [
+        {"models": ["old"], "observed_at": 1200, "expires_at": 1500},
+        {"models": ["new"], "observed_at": 2000, "expires_at": 2300},
+    ]
     refresh = Mock()
     monkeypatch.setattr(monitor, "refresh_account", refresh)
     monkeypatch.setattr(monitor.wakeup, "wait", lambda timeout: monitor.stopped.set())
@@ -234,8 +240,33 @@ def test_antigravity_quota_refreshes_at_reset_or_on_manual_request(requested, ma
         monitor.request_refresh(manual_quota=manual)
     monitor._run()
     assert refresh.call_count == reads
+    if requested and not manual and not reset_due:
+        discover.assert_called_once_with("one")
+        assert monitor._samples["one"]["selection_catalog"]["models"] == ["new"]
+        assert not monitor._observation_store.state("antigravity", "one").get("attempted_at")
+    else:
+        discover.assert_not_called()
     if reads:
         refresh.assert_called_once_with(account, force=manual, passive=False)
+
+
+def test_antigravity_explicit_catalog_reuses_fresh_cache_and_limits_failures(monkeypatch):
+    monitor, account, accounts, _ = make_monitor()
+    account.provider = "antigravity"
+    monkeypatch.setattr('management_portal.execution.accounts.monitor.time.time', lambda: 2000)
+    discover = Mock(side_effect=TimeoutError("private"))
+    monkeypatch.setattr('management_portal.execution.providers.antigravity_accounts.discover_catalog', discover)
+    accounts.runtime_catalog.return_value = {"models": ["new"], "observed_at": 1950, "expires_at": 2250}
+    monitor._refresh_catalog(account, discover=True)
+    discover.assert_not_called()
+    assert monitor._samples["one"]["selection_catalog"]["checked_at"] == 1950
+    accounts.runtime_catalog.return_value = {"models": [], "expires_at": 0}
+    monitor._refresh_catalog(account, discover=True)
+    failure = monitor._samples["one"]["selection_catalog"]
+    assert not failure["fresh"] and failure["error_kind"] == "TimeoutError"
+    assert "private" not in json.dumps(failure)
+    monitor._refresh_catalog(account, discover=True)
+    discover.assert_called_once_with("one")
 
 
 def test_antigravity_retries_expired_reset_across_restart_until_success(monkeypatch):

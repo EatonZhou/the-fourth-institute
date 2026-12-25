@@ -65,6 +65,15 @@ def test_partial_failure_retains_success_and_does_not_claim_timeout_as_synced():
     assert rows["silent"]["error_code"] == "catalog_observation_timeout"
 
 
+def test_expired_login_fails_without_polling_or_accepting_a_recent_catalog():
+    expired = dict(account(at=950), login_state="login_expired")
+    run, calls = fixture([[expired], [expired]])
+    result = run()
+    assert result["status"] == "partial"
+    assert result["accounts"][0]["error_code"] == "login_expired"
+    assert [args["refresh"] for name, args in calls if name == "ListProviderAccounts"] == [False, True]
+
+
 def test_old_failure_does_not_preempt_new_observation():
     old = account(at=950, fresh=False)
     run, _ = fixture([[old], [old], [account(at=1002)]])

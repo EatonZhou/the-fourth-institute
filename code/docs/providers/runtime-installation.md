@@ -83,6 +83,8 @@ System Lineage 的每日时间事件直接调用 Effect，由 Effect 通过 RunS
 
 日志和 provider-update-result.json 的 model_catalogs 字段记录每个账号的观察时间、有效模型、默认模型及相对同步前快照新增/移除的条目；初次目录也按本次前后快照比较，不宣称模型首次发布时刻。没有可同步账号时明确 skipped；目录不可用、超时、权限或通信失败不能伪装为成功，部分失败仍保留其他账号的成功结果并使该次脚本非零退出，沿既有失败通知处理。输出不包含凭据、完整账号登记或原始异常正文。`--sync-model-catalogs` 提供同一同步阶段的独立 ScriptRun 验证入口，不安装或切换运行时。
 
+Antigravity 在额度查询未到期时可通过独立的目录探测刷新过期缓存，仍遵守账号目录采集限频。监控不采集登录已过期的账号。同步阶段将这些账号直接记为失败并标明 `login_expired`，继续等待其他账号的结果。
+
 每次 RunScript 使用 `provider-runtime-update` 独占键，并设四小时执行上限。更新器继续用实例状态锁防止不同入口并发修改运行时。脚本保存本次检查结果到实例 runtime 下的 `provider-update-result.json`，同时把结果输出到 ScriptRun 日志；日志、退出码与 script_run_id 保留在正式脚本运行记录中。
 
 `--lineage-update` 完成一轮检查后退出。有待启用版本时，它启动实例所属的 provider-activation 独立作业，使用 `--activate-pending` 每 30 秒检查空闲状态，最多等待 72 小时。等待启用不占住每日检查的 ScriptRun；下一天仍能重新检查版本并继续安排启用。已有活动作业直接复用。查询、安装或启动等待作业失败，以及更新锁忙而未完成检查，均不能作为成功检查返回。

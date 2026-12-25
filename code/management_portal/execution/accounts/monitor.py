@@ -374,12 +374,23 @@ class AccountMonitor:
         with self._lock:
             self._usage[account.account_id] = sample
 
-    def _refresh_catalog(self, account):
+    def _refresh_catalog(self, account, *, discover=False):
         with self._lock:
             catalog = (self._samples.get(account.account_id) or {}).get("selection_catalog") or {}
         try:
             native = self.accounts.runtime_catalog(account.account_id)
             now = time.time()
+            if discover and account.provider == "antigravity" and not (
+                    native.get("models") and native.get("expires_at", 0) > now):
+                # Explicit catalog discovery has its own admission slot. It must
+                # neither trigger /usage nor postpone a due quota reset read.
+                from ..providers.antigravity_accounts import discover_catalog
+                if self._observation_store.claim("model_catalog", f"account/{account.account_id}",
+                                                 now=now, interval=MIN_READ_INTERVAL_SECONDS):
+                    with self.observations.scope():
+                        discover_catalog(account.account_id)
+                    native = self.accounts.runtime_catalog(account.account_id)
+                    now = time.time()
             catalog = {"fresh": True, "checked_at": now,
                        "models": [m if isinstance(m, str) else m["id"] for m in native.get("models", []) if isinstance(m, str) or m.get("enabled", True)],
                        "efforts_by_model": native.get("efforts_by_model", {}), "default_model": native.get("default_model", ""),
@@ -519,7 +530,8 @@ class AccountMonitor:
                         manual_quota = self._manual_quota_requested
                         self._manual_quota_requested = False
                         self.wakeup.clear()
-                        force = self._refresh_requests.pop("all", False) or force
+                        refresh_all = self._refresh_requests.pop("all", False)
+                        force = refresh_all or force
                         self._refreshing = True
                     accounts = ()
                     try:
@@ -550,14 +562,18 @@ class AccountMonitor:
                             # Between real reads, a Provider whose turns already
                             # report quota is read from that cache only.
                             passive = self._passive_read(account)
-                            if not real and not passive:
+                            catalog_only = refresh_all and account.provider == "antigravity" and not real
+                            if not real and not passive and not catalog_only:
                                 continue
                             with self._lock:
                                 if account.account_id not in self._inflight:
                                     previous = self._samples.get(account.account_id)
-                                    self._inflight[account.account_id] = pool.submit(
-                                        self.refresh_account, account,
-                                        force=force and real, passive=not real)
+                                    if catalog_only:
+                                        future = pool.submit(self._refresh_catalog, account, discover=True)
+                                    else:
+                                        future = pool.submit(self.refresh_account, account,
+                                                             force=force and real, passive=not real)
+                                    self._inflight[account.account_id] = future
                                     self._observing.add(account.account_id)
                                     self._inflight[account.account_id].add_done_callback(
                                         partial(self._sample_ready, account.account_id, previous))
