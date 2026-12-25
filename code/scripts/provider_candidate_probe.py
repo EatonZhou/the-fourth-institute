@@ -417,6 +417,9 @@ def kimi_session(root, model):
 def dsh(root, model):
     from management_portal.execution.providers import dsh_client as module
     from management_portal.execution.native.transport import NativeAgentError
+    # Only the installed bridge creating a seed can speak the prior protocol.
+    # A candidate must resume that seed with the current protocol.
+    installed_seed = not model.previous_id and root.resolve() == module.RUNTIME.resolve()
     module.RUNTIME = root
     module.STATE, module.SOCKETS = Path.cwd() / "dsh", Path.cwd() / "s"
     key = Path.cwd() / "probe.key"
@@ -430,7 +433,9 @@ def dsh(root, model):
     transport = client._start(sid, {"provider_profile": "fixture", "cwd": os.getcwd(), "allow_subagents": False})
     try:
         info = transport._request("health", response_timeout=3)
-        check(info["protocol"] == "tfi.native-agent" and info["capabilities"]["session_compact"], "bridge health")
+        protocol_ok = info["protocol"] == "tfi.native-agent" or (
+            installed_seed and info["protocol"] == "tfi.native-agent.v1")
+        check(protocol_ok and info["capabilities"]["session_compact"], "bridge health")
         catalog = [RECEIPT]
         calls, events = [], []
         def dispatch(call):
