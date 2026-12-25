@@ -94,7 +94,8 @@ window.PortalInstructionClient = {execute: async (name, args, options) => {
       }
       return {session: {state: 'pending'}};
     case 'UpdateProviderAccountLogin':
-      assert.equal(args.authorization_code, 'http://localhost:1234/?code=synthetic&state=test');
+      assert.equal(args.authorization_code, loginSession.input_kind === 'callback_url'
+        ? 'http://localhost:1234/?code=synthetic&state=test' : 'synthetic-code');
       return {session: {state: 'succeeded'}};
     case 'CancelProviderAccountLogin': return {};
     case 'GetProviderAccountLogin':
@@ -106,7 +107,14 @@ window.PortalInstructionClient = {execute: async (name, args, options) => {
       if (loginError) throw new Error('暂时无法读取登录状态');
       if (loginSession) return {session: loginSession};
       return {session: {state: loginCancelled ? 'cancelled' : 'pending'}};
-    case 'GetProviderAccountCheck': return {check: {execution_id: 'execution_check', status: queued ? 'queued' : 'completed', passed: !queued && !fail,
+    case 'GetProviderAccountCheck':
+      if (provider === 'antigravity' && fail) {
+        assert.equal(args.include_verification_url, true);
+        return {check:{status:'failed', passed:false, message:'需要验证', next_step:'请验证账号',
+          diagnostic:{reason:'google_verification_required', http_status:403},
+          verification_url:'https://accounts.google.com/v3/signin/continue?plt=synthetic'}};
+      }
+      return {check: {execution_id: 'execution_check', status: queued ? 'queued' : 'completed', passed: !queued && !fail,
       model: 'model', message: queued ? '账号正在处理其他任务，测试排队中。' : fail ? '测试未通过：接口拒绝了身份认证。' : '测试通过',
       next_step: queued ? '等待账号监控刷新；若持续无更新，请检查账号监控服务。' : fail ? '请在模型 API 中更换 API Key，然后重新测试。' : '',
       diagnostic: fail ? {reason: 'authentication', http_status: 401} : null,
@@ -310,6 +318,13 @@ const openSetup = async () => {
   const automaticModel = window.document.querySelector('input[name=model]');
   assert.equal(automaticModel.value, '', 'the last observed catalog must not turn automatic selection into an override');
   assert.equal(automaticModel.placeholder, 'model');
+  fail = true;
+  click('测试并完成'); await flush(); await flush();
+  const validation = window.document.querySelector('[data-backend-check-next-step] a');
+  assert.equal(validation.textContent, '验证 Google 账号');
+  assert.equal(validation.rel, 'noopener noreferrer');
+  assert(!window.document.querySelector('[data-backend-check-log]').value.includes('synthetic'));
+  fail = false;
   click('测试并完成'); await flush(); await flush();
   assert.equal(calls.filter(call => call.name === 'CheckProviderAccount').at(-1).args.model, '');
   assert.equal(window.document.querySelector('dialog'), null);
@@ -382,9 +397,21 @@ const openSetup = async () => {
     assert.equal(timers.size, 0, 'visibility cannot revive a denied login');
     loginReadStatus = 0; deniedLogin.close();
   }
+  loginSession = {state:'awaiting_user', requires_code_input:true, input_kind:'authorization_code',
+    input_hint:'请复制 Google Antigravity 页面显示的一次性授权码，粘贴到这里。'};
+  const codeLogin = context.openLogin('antigravity_two'); await flush();
+  tick(); await flush();
+  const codeInput = window.document.querySelector('input[name=authorization_code]');
+  assert.match(codeInput.parentElement.textContent, /浏览器返回的授权码/);
+  codeInput.value = 'synthetic-code';
+  click('提交授权码'); await flush();
+  assert.equal(codeInput.value, '');
+  assert.match(window.document.querySelector('[data-backend-login-state]').textContent, /登录成功/);
+  codeLogin.close();
+  loginSession = null;
   const googleLogin = context.openLogin('antigravity_one'); await flush();
   loginSession = {state: 'awaiting_user', requires_code_input: true, input_kind: 'callback_url',
-    input_hint: '使用 Google 登录后，若浏览器无法打开 localhost，请粘贴地址栏中的完整回调 URL。',
+    input_hint: '若浏览器无法打开 localhost，请粘贴地址栏中的完整回调 URL。',
     verification_url: 'https://accounts.google.com/o/oauth2/auth?state=test'};
   tick(); await flush();
   const callbackInput = window.document.querySelector('input[name=authorization_code]');

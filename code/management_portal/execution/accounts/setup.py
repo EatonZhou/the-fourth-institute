@@ -150,11 +150,13 @@ def check(inv):
 
 
 def check_result(inv):
-    return {"check": _check_result(inv.argument("account_id"), inv.argument("execution_id"), inv.caller)}
+    return {"check": _check_result(inv.argument("account_id"), inv.argument("execution_id"), inv.caller,
+                                   include_verification_url=inv.argument("include_verification_url") is True)}
 
 
 _CHECK_FAILURES = {
     "verification_required": ("测试未通过：Anthropic 要求验证此账号。", "请由账号持有人登录 Anthropic，按验证门户的提示完成操作后，再测试连接。"),
+    "google_verification_required": ("登录已成功，Google 要求进一步验证账号。", "请账号持有人使用同一 Google 账号完成验证，再点“测试并完成”。"),
     "authentication": ("测试未通过：服务商拒绝了身份认证。", "请编辑已登记的模型 API，核对 API Key 与 Base URL 是否属于同一服务商，再重新测试；无需重新注册。"),
     "login": ("测试未通过：服务商拒绝了账号授权。", "请重新登录该订阅账号，再测试连接。"),
     "access_denied": ("测试未通过：服务商拒绝访问。", "请在服务商控制台检查模型权限和访问限制；此结果不能单独判定 API Key 无效。"),
@@ -191,6 +193,8 @@ def _check_failure(snapshot, row):
         reason = "cancelled"
     elif status == "completed" and not (result.get("error") or result.get("error_code")) and result.get("status") != "failed":
         reason = "empty_reply"
+    elif code == "google_verification_required":
+        reason, http_status = code, 403
     elif verification_required and verification_required(result):
         reason = "verification_required"
     elif is_usage_limit_failure(result):
@@ -249,7 +253,7 @@ def _check_log(snapshot, row, response):
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
-def _check_result(account_id, execution_id, actor):
+def _check_result(account_id, execution_id, actor, *, include_verification_url=False):
     row = account(account_id)
     snapshot = ExecutionClient().status(execution_id, actor=actor)
     checked = (snapshot.get("request", {}).get("metadata") or {}).get("provider_account_check") or {}
@@ -297,6 +301,14 @@ def _check_result(account_id, execution_id, actor):
         response.update(_check_failure(snapshot, row))
     if not passed and status in TERMINAL_STATUSES:
         response["log"] = _check_log(snapshot, row, response)
+    # Keep the challenge out of execution records, logs and ordinary status reads.
+    if include_verification_url and (response["diagnostic"] or {}).get("reason") == "google_verification_required":
+        from management_portal import permission_system
+        resolve = account_probe(row["provider"]).verification_url
+        if resolve and permission_system.allows(actor, "GetProviderAccountLogin", {"account_id": account_id}):
+            url = resolve(account_id, result)
+            if url:
+                response["verification_url"] = url
     return response
 
 

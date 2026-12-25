@@ -162,7 +162,8 @@ DECLARATIONS = (
     ), (R("execution_id", description="测试执行 ID"), R("status", description="queued")), mutates=True, target="account_id", owner="execution"),
     _d("GetProviderAccountCheck", ACCOUNT, "读取账号测试结果；账号登记或模型 API 配置改变后原测试失效。", (
         R("account_id", description="执行账号"), R("execution_id", description="CheckProviderAccount 返回的执行 ID"),
-    ), (R("check", "object", "status、passed、model、configuration_current 与脱敏提示"),), owner="execution"),
+        P("include_verification_url", "boolean", "仅在账号管理界面请求本次测试的验证链接，需具备账号登录管理权限"),
+    ), (R("check", "object", "status、passed、model、configuration_current 与脱敏提示，按请求附 verification_url"),), owner="execution"),
     _d("CreateProviderAccountLogin", ACCOUNT, "打开订阅账号登录会话。", (
         R("account_id", description="执行账号 ID"),
         P("options", "object", "此次登录的选项，按 GetProviderAccountLogin 的 login_options.schema 验证"),

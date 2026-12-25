@@ -727,7 +727,10 @@ def test_account_environment_and_login_parser_are_isolated(monkeypatch, tmp_path
     _, url = parser.feed("https://accounts.google.com/o/oauth2/auth?state=123\n")
     assert url.endswith("state=123")
     from management_portal.execution.providers.catalog import AGENT_PROVIDERS
-    assert AGENT_PROVIDERS["antigravity"].account_operations["login"].authorization_kind == "callback_url"
+    login_op = AGENT_PROVIDERS["antigravity"].account_operations["login"]
+    assert login_op.authorization_kind == "authorization_code"
+    assert login_op.authorization_prompt(url + "&redirect_uri=https%3A%2F%2Fantigravity.google%2Fcallback")[0] == "authorization_code"
+    assert login_op.authorization_prompt(url + "&redirect_uri=http%3A%2F%2Flocalhost%3A5000")[0] == "callback_url"
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
@@ -1135,7 +1138,28 @@ def test_missing_reply_ends_execution_before_same_session_continuation(agent, mo
     assert result.output["message"] == "continue"
 
 
-@pytest.mark.parametrize("new_error", ["quota", "generation", "report", "delayed", "stale"])
+def test_google_verification_link_is_scoped_to_the_native_challenge(tmp_path):
+    from management_portal.execution.providers.antigravity.history import verification_url
+
+    def field(k, data):
+        return _varint(k * 8 + 2) + _varint(len(data)) + data
+
+    directory = tmp_path / "antigravity-acp" / "conversations"
+    directory.mkdir(parents=True)
+    link = ("https://accounts.google.com/v3/signin/continue?plt=synthetic&authuser="
+            "&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini")
+    with sqlite3.connect(directory / "test.db") as db:
+        db.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)")
+        for url in [link, link.replace("accounts.google.com", "example.org"), link.replace("developers.google.com", "example.org")]:
+            info = json.dumps({"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "VALIDATION_REQUIRED",
+                               "metadata": {"validation_url": url}}).encode()
+            report = field(2, b"PERMISSION_DENIED (code 403): Verify your account to continue.") + field(10, info)
+            db.execute("INSERT INTO steps(step_type,status,step_payload) VALUES(17,3,?)", (field(24, field(3, report)),))
+            db.commit()
+            assert verification_url(tmp_path, "test") == (link if url == link else "")
+
+
+@pytest.mark.parametrize("new_error", ["quota", "generation", "report", "delayed", "stale", "verify"])
 def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_error):
 
     store = agent / "antigravity-acp" / "conversations"
@@ -1169,9 +1193,11 @@ def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_e
             payload = bytes([250, 1, len(details)]) + details
             with sqlite3.connect(store / f"{sid}.db") as db:
                 db.execute("INSERT INTO steps VALUES (5, 15, 7, ?)", (payload,))
-        elif new_error == "quota":
+        elif new_error in {"quota", "verify"}:
             with sqlite3.connect(store / f"{sid}.db") as db:
                 detail = b"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 85h35m0s."
+                if new_error == "verify":
+                    detail = b"PERMISSION_DENIED (code 403): Verify your account to continue."
                 public = bytes([18, len(detail)]) + detail
                 report = bytes([26, len(public)]) + public
                 payload = bytes([194, 1, len(report)]) + report
@@ -1184,6 +1210,11 @@ def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_e
     if new_error == "quota":
         with pytest.raises(RuntimeError, match=r"account quota exhausted .*429.*85h35m0s"):
             backend.execute(invocation(agent, warning, sid=sid), context()[0])
+    elif new_error == "verify":
+        with pytest.raises(RuntimeError, match="Google account verification") as exc:
+            backend.execute(invocation(agent, warning, sid=sid), context()[0])
+        assert exc.value.error_code == "google_verification_required"
+        assert exc.value.error_details["verification_session"] == sid
     elif new_error != "stale":
         with pytest.raises(RuntimeError, match=r"INVALID_ARGUMENT .*HTTP 400") as exc:
             backend.execute(invocation(agent, warning, sid=sid), context()[0])

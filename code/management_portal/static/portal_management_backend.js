@@ -487,9 +487,9 @@ export function openLogin(accountId, {onChanged = () => {}} = {}) {
     const callback = session.input_kind === "callback_url";
     response.parentElement.querySelector("span").textContent = t(callback ? "浏览器返回的完整地址" : "浏览器返回的授权码");
     submit.textContent = t(callback ? "提交回调地址" : "提交授权码");
-    inputHelp.textContent = session.input_hint || ""; inputHelp.hidden = !session.input_hint;
-    response.placeholder = session.input_hint || "";
-    response.title = session.input_hint || "";
+    inputHelp.textContent = session.input_hint ? t(session.input_hint) : ""; inputHelp.hidden = !session.input_hint;
+    response.placeholder = inputHelp.textContent;
+    response.title = inputHelp.textContent;
     submit.disabled = session.state !== "awaiting_user";
     if (session.state === "succeeded") { code.textContent = ""; link.hidden = true; onChanged(); }
     setOptionsDisabled(session.state === "succeeded");
@@ -1006,7 +1006,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       if (closed) return;
       if (document.hidden) { schedulePoll(() => pollCheck(executionId), 2000); return; }
       try {
-        const result = await execute("GetProviderAccountCheck", {account_id: accountId, execution_id: executionId});
+        const result = await execute("GetProviderAccountCheck", {account_id: accountId, execution_id: executionId, include_verification_url: true});
         if (closed) return;
         stageRows[2].textContent = t("测试连接") + " · " + t(result.check.passed ? "已完成" :
           ["failed", "cancelled", "completed"].includes(result.check.status) ? "失败，可重试" : "进行中");
@@ -1020,6 +1020,11 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         if (!result.check.passed) {
           nextStep.textContent = t(result.check.next_step || "请复制下方测试编号交给管理员排查；无需重新注册或再次发送 API Key。");
           nextStep.hidden = false;
+          if (result.check.diagnostic?.reason === "google_verification_required" &&
+              result.check.verification_url?.startsWith("https://accounts.google.com/v3/signin/continue?")) {
+            nextStep.append(" ", node("a", t("验证 Google 账号"), {href: result.check.verification_url,
+              target: "_blank", rel: "noopener noreferrer"}));
+          }
           checkDetail.replaceChildren(node("span", t("测试编号") + ": "), node("code", executionId));
           if (result.check.diagnostic?.reason) checkDetail.append(node("span", " · " + t("失败类别") + ": " + result.check.diagnostic.reason));
           if (Number.isInteger(result.check.diagnostic?.http_status)) checkDetail.append(node("span", " · HTTP " + result.check.diagnostic.http_status));

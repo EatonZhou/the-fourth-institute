@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 from .codex.route_media import route_takes_images as codex_route_takes_images
 
-from .account_probes import AccountProbe, claude_verification_required, prepare_claude, prepare_codex, prepare_kimi
+from .account_probes import AccountProbe, antigravity_verification_url, claude_verification_required, prepare_claude, prepare_codex, prepare_kimi
 from .account_runtime import AccountRuntime, AntigravityRuntime, CodexRuntime, KimiRuntime, NO_ACCOUNT_PROCESS
 from .account_declarations import AccountOperation, LoginProfile, SubscriptionUsage
 from .subscription_usage import ANTIGRAVITY_USAGE, CLAUDE_USAGE, CODEX_USAGE, KIMI_USAGE
@@ -14,6 +14,17 @@ from .subscription_usage import ANTIGRAVITY_USAGE, CLAUDE_USAGE, CODEX_USAGE, KI
 from ..harness.capability_names import ACTIVE_TURN_INPUT, NATIVE_IMAGE_INPUT, AUTO_COMPACT_THRESHOLD, CONTEXT_USAGE_EVENTS, ERROR_CONTINUATION, INPUT_IMAGE_DETAIL, NATIVE_MCP, NATIVE_TOOL_EVENTS, PORTAL_TOOLS, SUBAGENT_EVENTS, SUBAGENT_STOP, SUBAGENTS, TURN_REASONING_EFFORT
 
 LOGGER = logging.getLogger(__name__)
+
+
+def antigravity_authorization_prompt(url):
+    from urllib.parse import parse_qs, urlsplit
+    try:
+        redirect = urlsplit(parse_qs(urlsplit(url).query).get("redirect_uri", [""])[0])
+    except ValueError:
+        redirect = None
+    if redirect and redirect.scheme == "http" and redirect.hostname in {"localhost", "127.0.0.1"}:
+        return "callback_url", "若浏览器无法打开 localhost，请粘贴地址栏中的完整回调 URL。"
+    return "authorization_code", "请复制 Google Antigravity 页面显示的一次性授权码，粘贴到这里。"
 
 # The slash commands a Provider's session may answer, in menu order.  Which
 # of them it answers follows from what it declares (``native_commands``).
@@ -253,8 +264,8 @@ DEFAULT_DECLARATIONS = {
                       harness=frozenset({PORTAL_TOOLS, NATIVE_TOOL_EVENTS, CONTEXT_USAGE_EVENTS, ERROR_CONTINUATION}),
                       upstream="google",
                       account_operations={"login": AccountOperation(
-                          NATIVE_LOGIN, authorization_kind="callback_url",
-                          authorization_hint="使用 Google 登录后，若浏览器无法打开 localhost，请粘贴地址栏中的完整回调 URL。",
+                          NATIVE_LOGIN, authorization_kind="authorization_code",
+                          authorization_prompt=antigravity_authorization_prompt,
                       )},
                       login=LoginProfile(
                           home_env="GEMINI_HOME", hosts=("accounts.google.com",),
@@ -270,7 +281,8 @@ DEFAULT_DECLARATIONS = {
                       ),
                       scoped_lifecycle_operations=frozenset({"create", "turn"}),
                       previous_session_settings={"runtime_settings": ("model", "permissions"), "active_turn_input": False},
-                      account_probe=AccountProbe(discovers_model=True, permission_preset="portal-tools-only"),
+                      account_probe=AccountProbe(discovers_model=True, permission_preset="portal-tools-only",
+                                                 verification_url=antigravity_verification_url),
                       system_instructions_place="ACP session 的 systemPrompt.append，恢复时完整替换",
                       credential_globs=(".gemini*",),
                       session_environment_via_tool=True,

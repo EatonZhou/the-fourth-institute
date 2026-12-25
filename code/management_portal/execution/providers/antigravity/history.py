@@ -1,9 +1,11 @@
 """Read the native conversation store for usage and committed compact checkpoints."""
 from contextlib import closing
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import re
 import sqlite3
+from urllib.parse import parse_qs, urlsplit
 
 from ...native.session_compaction import NativeCompaction, summary_history
 
@@ -98,20 +100,67 @@ _INVALID_ARGUMENT = b"INVALID_ARGUMENT (code 400):"
 _BAD_REQUEST_MESSAGE = "Antigravity INVALID_ARGUMENT (HTTP 400): Google rejected the model request."
 
 
+_VERIFY = b"PERMISSION_DENIED (code 403): Verify your account to continue."
+VERIFICATION_REQUIRED = "Antigravity requires Google account verification (HTTP 403)"
+
+
+def _field(data, number):
+    return next((v for k, w, v in _pb_fields(data) if k == number and w == 2), b"")
+
+
+def _verification_link(report):
+    for k, wire, value in _pb_fields(report):
+        if k != 10 or wire != 2:
+            continue
+        info = json.loads(value)
+        if (info.get("@type") != "type.googleapis.com/google.rpc.ErrorInfo"
+                or info.get("reason") != "VALIDATION_REQUIRED"):
+            continue
+        link = info.get("metadata", {}).get("validation_url", "")
+        url = urlsplit(link)
+        query = parse_qs(url.query, keep_blank_values=True)
+        if (url.scheme == "https" and url.netloc == "accounts.google.com"
+                and url.path == "/v3/signin/continue" and not url.fragment
+                and set(query) <= {"plt", "continue", "sarp", "scc", "flowName", "authuser"}
+                and len(query.get("plt", [])) == 1 and query["plt"][0]
+                and query.get("continue") == ["https://developers.google.com/gemini-code-assist/auth/auth_success_gemini"]):
+            return link
+    return ""
+
+
+def verification_url(home, sid):
+    """Resolve only the failed check's native challenge, never log or persist the URL."""
+    if not sid or not re.fullmatch(r"[a-zA-Z0-9_-]+", sid):
+        return ""
+    db = Path(home) / "antigravity-acp" / "conversations" / f"{sid}.db"
+    try:
+        with closing(sqlite3.connect(db.absolute().as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
+            row = conn.execute("SELECT step_payload FROM steps WHERE step_type=17 AND status=3 ORDER BY idx DESC LIMIT 1").fetchone()
+        if row:
+            report = _field(_field(row[0], 24), 3)
+            if _field(report, 2).strip() == _VERIFY:
+                return _verification_link(report)
+    except (sqlite3.Error, ValueError, AttributeError, TypeError, IndexError):
+        pass
+    return ""
+
+
 def _native_error_message(payload, *, generation=False):
-    def field(data, number):
-        return next((v for k, w, v in _pb_fields(data) if k == number and w == 2), b"")
 
     # A failed generation can be committed before its separate error report.
     # Read only the status code and signature, never expose transport details.
     if generation:
-        details = field(payload or b"", 31)
+        details = _field(payload or b"", 31)
         code = next((v for k, wire, v in _pb_fields(details) if k == 7 and wire == 0), None)
-        if code == 400 and _INVALID_ARGUMENT in field(details, 2):
+        if code == 403 and _field(details, 2).strip() == _VERIFY:
+            return VERIFICATION_REQUIRED
+        if code == 400 and _INVALID_ARGUMENT in _field(details, 2):
             return _BAD_REQUEST_MESSAGE
         return None
     # Cortex error report -> public diagnostic -> provider status text.
-    diagnostic = field(field(field(payload or b"", 24), 3), 2)
+    diagnostic = _field(_field(_field(payload or b"", 24), 3), 2)
+    if diagnostic.strip() == _VERIFY:
+        return VERIFICATION_REQUIRED
     if diagnostic.startswith(_INVALID_ARGUMENT):
         return _BAD_REQUEST_MESSAGE
     if diagnostic.startswith(b"RESOURCE_EXHAUSTED (code 429): Individual quota reached"):

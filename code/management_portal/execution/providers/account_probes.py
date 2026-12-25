@@ -20,6 +20,7 @@ class AccountProbe:
     observed_subscription_catalog: bool = False
     prepare: Callable[[dict, Callable], dict | None] | None = None
     verification_required: Callable[[dict], bool] | None = None
+    verification_url: Callable[[str, dict], str] | None = None
     discovers_model: bool = False
     permission_preset: str = ""
     turn_timeout_seconds: int | None = None
@@ -153,6 +154,13 @@ def prepare_kimi(row, catalog):
             "本站的 Kimi Code 共享服务未能就绪。请检查本站后台服务后重试；现有账号登记与授权保持不变。",
             details={"reason": "account.service_not_ready"}, retryable=True) from None
     return None
+
+
+def antigravity_verification_url(account_id, result):
+    from ..accounts.paths import account_home
+    from .antigravity.history import verification_url
+    details = result.get("error_details") or {}
+    return verification_url(account_home("antigravity", account_id), details.get("verification_session", ""))
 
 
 def claude_verification_required(result):

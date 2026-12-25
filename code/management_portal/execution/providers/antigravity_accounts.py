@@ -400,7 +400,7 @@ def main():
     env = host_routed_environment(dict(os.environ))
     args = command(env)
     # Newer agy releases require terminal auth on headless hosts. The native
-    # command prints a browser URL and accepts the returned address on stdin.
+    # command prints a browser URL and accepts the returned code on stdin.
     help_result = subprocess.run([args[0], "acp", "--help"], env=env, capture_output=True, timeout=10)
     if re.search(rb"(?m)^\s*--login(?:\s|$)", help_result.stdout + help_result.stderr):
         return subprocess.run([*args, "--login"], env=env).returncode

@@ -21,13 +21,21 @@ from . import cli as antigravity_cli
 from ...backend_contracts import BackendResult
 from ...context.seed import context_seed, quote_context_seed, seed_reached_provider
 from ...native.harness_tools import prepare_tools
-from .history import _read_steps, _committed_checkpoints, _native_tail
+from .history import VERIFICATION_REQUIRED, _read_steps, _committed_checkpoints, _native_tail
 from ..turn_usage import TOKEN_USAGE_KEYS, _CAMEL_KEYS, usage_payload
 from ...resident.capability_assembly import require_offered_tools
 from ...native.socket_backend import _report_tool_events, _observe_tool_edit_artifacts, record_native_compaction
 from ...native.tool_events import tool_started, tool_completed
 from ...turn_continuation import ProviderTurnEnded
 from ..failures import ProviderOutcomeUnknown
+
+
+class AntigravityVerificationRequired(RuntimeError):
+    error_code = "google_verification_required"
+
+    def __init__(self, sid):
+        super().__init__(VERIFICATION_REQUIRED)
+        self.error_details = {"retryable": False, "verification_session": sid}
 
 
 class AntigravityModelUnavailable(ValueError):
@@ -490,7 +498,7 @@ class AntigravityCliBackend:
             tail = _native_tail(turn.env, turn.sid)
             # ACP can return end_turn before SQLite publishes the failure.
             # A warning only triggers a recheck. Quoted errors are valid text.
-            if "".join(turn.text_parts).strip().startswith("⚠ INVALID_ARGUMENT (code 400):"):
+            if "".join(turn.text_parts).strip().startswith(("⚠ INVALID_ARGUMENT (code 400):", "⚠ PERMISSION_DENIED (code 403):")):
                 for delay in (0.05, 0.1, 0.2, 0.4, 0.8):
                     if tail and tail[0] > baseline[0] and tail[1]:
                         break
@@ -500,6 +508,8 @@ class AntigravityCliBackend:
                     tail = _native_tail(turn.env, turn.sid)
             if tail is not None and tail[0] > baseline[0] and tail[1]:
                 turn.accept()
+                if tail[1] == VERIFICATION_REQUIRED:
+                    raise AntigravityVerificationRequired(turn.sid)
                 raise RuntimeError(tail[1])
             if turn.request.operation == "turn" and (turn.after_tool or not "".join(turn.text_parts).strip()):
                 turn.accept()

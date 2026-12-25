@@ -14,6 +14,7 @@ class AccountOperation:
     references: bool = False
     authorization_kind: str = ""
     authorization_hint: str = ""
+    authorization_prompt: Callable[[str], tuple[str, str]] | None = None
 
     def __call__(self, *args, **kwargs):
         module, _, name = self.adapter.rpartition(".")

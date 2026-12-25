@@ -412,9 +412,12 @@ def _provider_login(inv, action):
         arguments["authorization_code"] = inv.argument("authorization_code")
     result = dict(operation(registration, action, **arguments))
     if result.get("session"):
+        kind, hint = operation.authorization_kind, operation.authorization_hint
+        if operation.authorization_prompt:
+            kind, hint = operation.authorization_prompt(result["session"].get("verification_url") or "")
         result["session"] = {
             **result["session"], "requires_code_input": bool(operation.authorization_kind),
-            "input_kind": operation.authorization_kind, "input_hint": operation.authorization_hint,
+            "input_kind": kind, "input_hint": hint,
         }
     option_values = result.pop("option_values", {})
     if operation.schema is not None and action in {"open", "get"}:

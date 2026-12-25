@@ -332,6 +332,35 @@ def test_check_failure_explains_recorded_transport_without_exposing_secrets(chec
     assert "private" not in json.dumps(result)
 
 
+def test_google_verification_is_actionable_only_for_login_managers(check_snapshot, monkeypatch):
+    from management_portal import permission_system
+    from management_portal.execution.providers.antigravity import history
+    snapshot, account = check_snapshot
+    account.update(provider="antigravity", kind="subscription_login")
+    snapshot["result"] = {"error_code": "google_verification_required",
+                          "error_details": {"verification_session": "native-session"}}
+    args = dict(account_id="existing", execution_id="execution_test")
+    resolver = Mock(return_value="https://accounts.google.com/v3/signin/continue?plt=private")
+    monkeypatch.setattr(history, "verification_url", resolver)
+    monkeypatch.setattr("management_portal.execution.accounts.paths.account_home", lambda *args: "test-home")
+    allowed = Mock(return_value=False)
+    monkeypatch.setattr(permission_system, "allows", allowed)
+    assert "verification_url" not in setup.check_result(invoke(**args))["check"]
+    args["include_verification_url"] = True
+    check = setup.check_result(invoke(**args))["check"]
+    assert check["diagnostic"] == {"reason": "google_verification_required", "http_status": 403}
+    assert not check["passed"] and "verification_url" not in check
+    allowed.assert_called_once_with("alice", "GetProviderAccountLogin", {"account_id": "existing"})
+    resolver.assert_not_called()
+    allowed.return_value = True
+    check = setup.check_result(invoke(**args))["check"]
+    assert check["verification_url"] == resolver.return_value
+    assert "private" not in check["log"] and "native-session" not in check["log"]
+    resolver.assert_called_once_with("test-home", "native-session")
+    account["version"] += 1
+    assert "verification_url" not in setup.check_result(invoke(**args))["check"]
+
+
 @pytest.mark.parametrize("wrapped", [False, True])
 def test_claude_verification_check_requires_account_holder(check_snapshot, wrapped):
     snapshot, account = check_snapshot
