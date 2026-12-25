@@ -117,10 +117,10 @@ def _launch(monkeypatch, tmp_path, params: dict) -> tuple[dict, dict, dict]:
     runtime = tmp_path / "runtime"
     (runtime / "node_modules/@deepseek-ai/dsh/lib").mkdir(parents=True)
     (runtime / "node_modules/@deepseek-ai/dsh/lib/bin.js").write_text("")
-    if params.pop("explicit_tool_executor", False):
-        executor = runtime / "node_modules/@deepseek-ai/dsh-tool-executor-native"
-        executor.mkdir(parents=True)
-        (executor / "package.json").write_text('{"name":"@deepseek-ai/dsh-tool-executor-native"}')
+    for name in params.pop("packages", ()):
+        package = runtime / "node_modules/@deepseek-ai" / name
+        package.mkdir(parents=True)
+        (package / "package.json").write_text(json.dumps({"name": "@deepseek-ai/" + name}))
     key = tmp_path / "key"
     key.write_text("test-key")
     monkeypatch.setattr(dsh_client, "RUNTIME", runtime)
@@ -213,12 +213,20 @@ def test_dsh_subagents_follow_the_residents_setting(monkeypatch, tmp_path):
     assert closed == [session, session]
 
 
-@pytest.mark.parametrize("explicit", [False, True])
-def test_dsh_composes_the_distributions_native_tool_executor(monkeypatch, tmp_path, explicit):
-    plugins, _, _ = _launch(monkeypatch, tmp_path, {"explicit_tool_executor": explicit})
-    assert ("dsh-tool-executor-native" in plugins) is explicit
-    if explicit:
-        assert list(plugins).index("dsh-tools") < list(plugins).index("dsh-tool-executor-native")
+@pytest.mark.parametrize("packages,dispatch", [
+    ((), None),
+    (("dsh-tool-executor-native",), "dsh-tool-executor-native"),
+    (("dsh-session-store", "dsh-tool-registry-native"), "dsh-tool-registry-native"),
+])
+def test_dsh_composes_the_distributions_native_tool_executor(monkeypatch, tmp_path, packages, dispatch):
+    plugins, _, _ = _launch(monkeypatch, tmp_path, {"packages": packages})
+    assert set(plugins) & {"dsh-tool-executor-native", "dsh-tool-registry-native"} == (
+        {dispatch} if dispatch else set())
+    if dispatch:
+        assert list(plugins).index("dsh-tools") < list(plugins).index(dispatch)
+    assert set(plugins) & {"dsh-session", "dsh-session-store", "dsh-session-data-persisted"} == (
+        {"dsh-session-store", "dsh-session-data-persisted"} if "dsh-session-store" in packages
+        else {"dsh-session"})
 
 
 def test_catalogs_use_common_account_adapter_without_exposing_secrets(monkeypatch):

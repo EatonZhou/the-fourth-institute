@@ -234,13 +234,18 @@ class DshClient:
             rows = []
             def plugin(name, config=None, **extra):
                 rows.append({"id": name, "name": "@deepseek-ai/" + name, **({"config": config} if config else {}), **extra})
-            for name in ("cordis-plugin-timer", "dsh-llm", "dsh-session", "dsh-session-projection", "dsh-tools", "dsh-agent"):
+            # DSH 0.3 keeps the event types in dsh-session and provides the
+            # two session services through separate plugins.
+            packages = RUNTIME.resolve() / "node_modules/@deepseek-ai"
+            sessions = (("dsh-session-data-persisted", "dsh-session-store")
+                        if (packages / "dsh-session-store/package.json").is_file() else ("dsh-session",))
+            for name in ("cordis-plugin-timer", "dsh-llm", *sessions, "dsh-session-projection", "dsh-tools", "dsh-agent"):
                 plugin(name)
-            # Newer DSH distributions publish native dispatch as a separate
-            # capability instead of selecting it inside dsh-tools. Compose
-            # that capability when the installed distribution provides it.
-            if (RUNTIME.resolve() / "node_modules/@deepseek-ai/dsh-tool-executor-native/package.json").is_file():
-                plugin("dsh-tool-executor-native")
+            # Native dispatch was renamed from executor to registry in 0.3.
+            for dispatch in ("dsh-tool-registry-native", "dsh-tool-executor-native"):
+                if (packages / dispatch / "package.json").is_file():
+                    plugin(dispatch)
+                    break
             plugin("dsh-system-prompt", {"includeHarnessIdentity": False, "includeRuntimeContext": False})
             models = []
             for model in shared_ai_provider_registry.harness_models(row):

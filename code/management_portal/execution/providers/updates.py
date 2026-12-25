@@ -673,7 +673,10 @@ class DshRuntime(ProviderRuntime):
         if versions == self.stdio_revision_versions:
             self.install_stdio_revision(root, source, package["portalStdioRevision"])
         run_command("node", "--check", str(root / "bridge.mjs"), timeout=60)
-        run_command("node", "--input-type=module", "-e", "const m=await import(process.argv[1]); if(typeof m.apply !== 'function') process.exit(1)", (root / "bridge.mjs").as_uri(), timeout=90)
+        run_command("node", "--input-type=module", "-e",
+                    "for (const url of process.argv.slice(1)) { const m=await import(url); "
+                    "if(typeof m.apply !== 'function') process.exit(1); }",
+                    (root / "bridge.mjs").as_uri(), (root / "api_provider.mjs").as_uri(), timeout=90)
         self.mark_edition(root, version)
         if version != llm:
             (root / "PROVIDER_EDITION").write_text(label.rsplit("-", 1)[1] + "\n")

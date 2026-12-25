@@ -4,7 +4,7 @@ import localIpc from './local_ipc.cjs';
 import { chmodSync, closeSync, fstatSync, openSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork';
+import { buildForkSeed } from '@deepseek-ai/dsh-session';
 import { freezeMessage } from '@deepseek-ai/dsh-llm';
 import { observeModelRequests } from './request_timing.mjs';
 

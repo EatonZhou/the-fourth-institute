@@ -125,6 +125,8 @@ Resident 的“允许开启 sub agent”打开时，DSH 的模型多一个 `suba
 
 ## 运行时包
 
+会话启动时按安装包提供的插件组合服务。DSH 0.2 的会话插件同时提供事件与存储能力。0.3 由 `dsh-session-data-persisted` 和 `dsh-session-store` 提供持久化数据与会话服务，桥接插件从 `dsh-session` 的公开入口读取分支功能。原生工具调度只加载一个插件，0.3 使用 `dsh-tool-registry-native`，旧版沿用原生执行器或内置调度。
+
 `management_portal/dsh_runtime/package.json` 是共享运行时的包模板，列出 DSH 的 npm 依赖 `@deepseek-ai/cordis`、`@deepseek-ai/dsh`、`@deepseek-ai/dsh-llm`，不写版本。安装共享运行时时，`management_portal/execution/providers/updates.py` 的 `DshRuntime` 把选定的 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-llm` 版本写入运行时目录的 package.json，`@deepseek-ai/cordis` 取该 dsh-llm 版本声明的 peer 依赖。每次启动会话时，DshClient 从自身 Portal 源码复制 bridge.mjs、api_provider.mjs 和 request_timing.mjs 到会话配置目录；第三方依赖从运行时目录加载。`health` 报告运行时中实际安装的 `@deepseek-ai/dsh` 版本。运行时目录缺少 DSH 启动程序时，会话无法启动，错误提示安装经过验证的共享运行时。新版本的安装、验证和切换见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)。
 
 ## 相关实现与测试

@@ -86,6 +86,7 @@ MODULES = {
         "registrations",
     ),
     "management_portal/execution/providers": (
+        "account_declarations",
         "ai_provider_registry",
         "claude_account_usage",
         "claude_code_daemon",
@@ -103,6 +104,9 @@ MODULES = {
         "model_api_stream",
         "model_api_wire",
         "provider_transport_diagnostics",
+    ),
+    "management_portal/execution/providers/claude": (
+        "usage_windows",
     ),
     "management_portal/execution/providers/model_api": (
         "api_protocols",
