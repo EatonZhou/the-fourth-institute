@@ -76,7 +76,7 @@ def uses_default_subscription(record):
                 and awaits_account_choice(record))
 
 
-def configuration(record, binding):
+def configuration(record, binding, *, accounts=None):
     if has_session_binding(binding):
         return None
     initial = uses_default_subscription(record)
@@ -100,7 +100,7 @@ def configuration(record, binding):
         anchor = source["account_id"] if source else ""
         if initial and not any(row["kind"] == "subscription_login" and row.get("enabled") is not False for row in rows):
             raise DefaultAccountUnavailable("暂无可用的订阅账号")
-        samples = observations()
+        samples = observations() if accounts is None else accounts
         if initial:
             # An unanchored selection uses subscriptions only. Do not bind a new
             # assistant to an account that would immediately close its intake.

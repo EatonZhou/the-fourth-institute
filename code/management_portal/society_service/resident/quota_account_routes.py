@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import Any, Callable, Iterable, Mapping
 from ..domain_ports import execution_port
 from . import backend as resident_backend
+from . import default_backend
 from .default_backend import awaits_account_choice, has_session_binding
 
 
@@ -28,8 +29,9 @@ def _execution_account_routes(
 def _resident_quota_account_resolver(
     accounts: Iterable[Mapping[str, Any]],
 ) -> Callable[[Mapping[str, Any], Mapping[str, Any]], str]:
-    """Resolve account ownership once per distinct unbound Resident route."""
+    """Resolve intake against the same account snapshot used to assess quota."""
 
+    accounts = list(accounts)
     account_routes, account_ids = _execution_account_routes(accounts)
     resolved_defaults: dict[tuple[str, str], str] = {}
 
@@ -46,6 +48,15 @@ def _resident_quota_account_resolver(
         # never a native Provider's empty route.
         if resident_backend.execution_backend(record) == "provider_api":
             return account_routes.get((provider, ""), provider if provider in account_ids else "")
+        if not has_session_binding(binding) and route_id and default_backend.selection_mode(record) == "auto":
+            # The saved route anchors billing. The new session may use another
+            # permitted account with a compatible model and effort.
+            try:
+                selected = default_backend.configuration(record, binding, accounts=accounts)
+            except default_backend.DefaultAccountUnavailable:
+                # Keep the existing quota guard while there is no selectable account.
+                return account_routes.get((provider, route_id), "")
+            route_id = selected["backend_route_id"]
         # A live Session owns the entire route, including an empty service
         # route. A missing catalog row cannot authorize a fresh selection.
         if has_session_binding(binding) or route_id or (provider, route_id) in account_routes:

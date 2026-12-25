@@ -31,6 +31,45 @@ def test_threshold_evidence(changes, expected):
     assert observed_intake(account, time.time()) == expected
 
 
+def test_unbound_auto_intake_tracks_execution_account(catalog, monkeypatch):
+    from management_portal.execution.accounts import selection
+    from management_portal.society_service.resident import default_backend
+    from tests.support.account_selection_test_support import account
+
+    rid, = populate(1, routes=[("codex", "one")])
+    store = resident_catalog.get_catalog().state_store
+    record = store.resident_record(rid)
+    record.update(intake_open=False, intake_transition_id="quota:old",
+                  execution_settings={"account_selection": "auto", "model": "model", "reasoning_effort": "high"})
+    store.put_resident_record(rid, record, commit_intake=True, commit_configuration=True)
+    one, two = [dict(account("codex_" + route, 0), backend_route_id=route) for route in ("one", "two")]
+    for item in (one, two):
+        item["quota_reserve"].update(status="reserved", complete=True, observed_at=time.time())
+    two["quota_reserve"]["credits_active"] = True
+    accounts = [one, two]
+    monkeypatch.setattr(selection, "observations", lambda: accounts)
+    assert default_backend.configuration(record, {})["backend_route_id"] == "two"
+    monkeypatch.setattr(selection, "observations", lambda: pytest.fail("must reuse the observer snapshot"))
+    monkeypatch.setattr(observer, "_accounts", lambda: accounts)
+    wakes = []
+    monkeypatch.setattr(observer, "wake_execution_binding", wakes.append)
+    observer.reconcile_quota_intake()
+    assert wakes == [rid]
+    assert store.resident_record(rid)["intake_open"]
+    assert store.resident_record(rid)["backend_route_id"] == "one"
+    resolve = observer._resident_quota_account_resolver(accounts)
+    assert resolve(record, {}) == "codex_two"
+    assert resolve(record, {"backend_route_id": "one"}) == "codex_one"
+    assert resolve({**record, "execution_settings": {"account_selection": "fixed"}}, {}) == "codex_one"
+
+    # Only the selected route changes. Revisit this unbound Resident even
+    # though its saved route has remained depleted throughout.
+    previous = observer._facts(accounts, time.time())
+    depleted = [one, {**two, "quota_reserve": {**two["quota_reserve"], "credits_active": False}}]
+    observer._reconcile(depleted, observer._facts(depleted, time.time()), previous, set(), active=lambda: True)
+    assert not store.resident_record(rid)["intake_open"]
+
+
 def test_unassigned_resident_does_not_inherit_default_quota_or_migration(catalog, monkeypatch):
     new, automatic, manual, rejected, assigned = populate(5, routes=[("codex", "")] * 4 + [("codex", "one")])
     owner = resident_catalog.get_catalog()

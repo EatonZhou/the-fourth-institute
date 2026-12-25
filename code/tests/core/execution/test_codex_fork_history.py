@@ -18,6 +18,32 @@ from management_portal.execution.providers.codex.backend import CodexBackend
 from tests.support.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation
 
 
+def test_legacy_codex_setup_records_are_not_conversation_items():
+    def injected(kind, content):
+        return {"segment_type": "harness", "content": content,
+                "metadata": {"source": "codex_native_record", "kind": "provider_injected",
+                             "role": "system", "injection_type": kind}}
+
+    environment = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "env"}]}
+    history = [
+        {"segment_type": "input", "content": "before"},
+        injected("base_instructions", {"text": "old settings", "provenance": {}}),
+        injected("dynamic_tools", [{"type": "function", "name": "old_tool"}]),
+        injected("turn_context", {"cwd": "old", "model": "old"}),
+        injected("environment_context", environment),
+        {"segment_type": "model", "content": "after"},
+    ]
+    original = copy.deepcopy(history)
+    assert response_items_from_segments(history) == [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "before"}]},
+        environment,
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "after"}]},
+    ]
+    assert history == original
+    with pytest.raises(ValueError, match="unsupported historical harness content"):
+        response_items_from_segments([injected("unknown", {"text": "do not drop"})])
+
+
 def test_compacted_multimodal_history_is_not_converted_to_user_text_contracts(subtests, isolated_portal_case):
     """压缩后的多模态历史原样重放，不转成用户文本，未知片段类型报错"""
     with subtests.test(contract='test_compacted_multimodal_history_is_not_converted_to_user_text'), isolated_portal_case() as case_path:

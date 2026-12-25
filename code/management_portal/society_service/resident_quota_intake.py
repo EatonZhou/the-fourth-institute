@@ -11,6 +11,7 @@ from .resident import record_domain as resident_record_domain, session_credits a
 from .domain_ports import execution_port
 from .lifecycle import wake_execution_binding
 from .resident.intake_reason import should_switch_closed_account
+from .resident.default_backend import has_session_binding
 from .resident.quota_account_routes import _resident_quota_account_resolver
 from .resident.quota_observation import observation_deadline, observed_intake
 
@@ -63,7 +64,8 @@ def _candidate_pages(catalog, facts, previous, after, exclude):
             rows = connection.execute(
                 "SELECT r.resident_id, r.backend, r.backend_route_id, "
                 "r.intake_transition_id LIKE 'quota:%%' AS quota_closed, "
-                "r.automatic, r.reopened FROM (SELECT resident_id,backend,backend_route_id,intake_open,intake_transition_id, "
+                "r.automatic, r.reopened, r.auto_select FROM (SELECT resident_id,backend,backend_route_id,intake_open,intake_transition_id, "
+                "execution_settings_json->>'account_selection' = 'auto' AS auto_select, "
                 "quota_reserve_override_json ? 'threshold_scope' AS reopened, "
                 "execution_settings_json->'auto_switch_on_quota' = 'true'::jsonb AND EXISTS "
                 "(SELECT 1 FROM family_residents m WHERE m.resident_id=s.resident_id AND m.role<>'facade') AS automatic "
@@ -88,6 +90,7 @@ def _candidate_pages(catalog, facts, previous, after, exclude):
             binding = batch.get(key, {})
             provider, route = resident_backend.execution_account_key(row, binding)
             if not (row["quota_closed"] or row["reopened"] or not route or (provider, route) in low
+                    or row["auto_select"] and not has_session_binding(binding) and provider in providers
                     or row["automatic"] and (provider, route) in sources):
                 continue
             ids.append(rid)

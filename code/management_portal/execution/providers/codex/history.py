@@ -118,6 +118,19 @@ def is_display_only_reasoning(segment: Mapping[str, Any]) -> bool:
     return (segment.get("metadata") or {}).get("kind") == "reasoning"
 
 
+def _legacy_codex_setup(metadata: Mapping[str, Any], content: Any) -> bool:
+    """Native rollout settings belong to the old thread, not the Responses item stream."""
+    if metadata.get("source") != "codex_native_record" or metadata.get("kind") != "provider_injected":
+        return False
+    injection = metadata.get("injection_type")
+    if injection == "dynamic_tools":
+        return isinstance(content, list)
+    if not isinstance(content, Mapping) or "type" in content:
+        return False
+    return (injection == "base_instructions" and isinstance(content.get("text"), str)
+            or injection == "turn_context" and "model" in content and "cwd" in content)
+
+
 def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Preserve a selected window's order, media and native compaction items."""
     items: list[dict[str, Any]] = []
@@ -138,6 +151,8 @@ def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[
             continue
         if kind not in {"input", "model", "tool", "harness"}:
             raise ValueError(f"unsupported Codex history segment: {kind}")
+        if kind == "harness" and _legacy_codex_setup(metadata, content):
+            continue
         if isinstance(content, Mapping) and isinstance(content.get("type"), str):
             if not _display_only_item(content):
                 items.append(copy.deepcopy(dict(content)))
