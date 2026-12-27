@@ -146,7 +146,8 @@ def test_preference_write_read_and_same_origin_at_the_browser_entry(monkeypatch)
     import json
     from types import SimpleNamespace
     from management_portal.hatg import routing
-    from management_portal.web import asgi
+    from management_portal.identity.presentation_store import PortalUIStateStore
+    from management_portal.web import asgi, http_documents, http_responses
 
     store = ExecutionStore(portal_database(schema="web_instructions"))
     store.install()
@@ -165,7 +166,8 @@ def test_preference_write_read_and_same_origin_at_the_browser_entry(monkeypatch)
 
     request = Request()
     request.body = {"instruction": "UpdatePortalPreferences",
-                    "arguments": {"preferences": {"onboarding": {"welcome_dismissed": True}}},
+                    "arguments": {"preferences": {"onboarding": {"welcome_dismissed": True},
+                                                  "appearance": {"language": "zh-CN"}}},
                     "idempotency_key": "native-page-prefs"}
     request.local = False
     assert asyncio.run(asgi.instruction_execute(request)).status_code == 403
@@ -173,15 +175,31 @@ def test_preference_write_read_and_same_origin_at_the_browser_entry(monkeypatch)
     saved = asyncio.run(asgi.instruction_execute(request))
     assert saved.status_code == 200, saved.body
     assert json.loads(saved.body)["result"]["preferences"]["onboarding"]["welcome_dismissed"] is True
+    associations = PortalUIStateStore()
+    first = associations.get("alice", "portal.preferences", "current")
+    assert first["updated_at"]
+    assert first["value"]["appearance"]["language"] == "zh-CN"
     request.body = {"instruction": "UpdatePortalPreferences",
                     "arguments": {"preferences": {"appearance": {"motion": "reduced"}}},
                     "idempotency_key": "native-page-motion"}
     assert asyncio.run(asgi.instruction_execute(request)).status_code == 200
+    request.body = {"instruction": "UpdatePortalPreferences",
+                    "arguments": {"preferences": {"appearance": {"language": "en"}}},
+                    "idempotency_key": "native-page-language"}
+    switched = asyncio.run(asgi.instruction_execute(request))
+    assert switched.status_code == 200, switched.body
+    assert associations.get("alice", "portal.preferences", "current")["updated_at"] != first["updated_at"]
+    assert associations.get("bob", "portal.preferences", "current") is None
     request.body = {"instruction": "GetPortalPreferences", "arguments": {}}
     received = asyncio.run(asgi.instruction_execute(request))
     preferences = json.loads(received.body)["result"]["preferences"]
+    assert preferences["appearance"]["language"] == "en"
     assert preferences["appearance"]["motion"] == "reduced"
     assert preferences["onboarding"]["welcome_dismissed"] is True
+
+    monkeypatch.setattr(http_responses, "_serve_payload", lambda handler, status, data, *args, **kwargs: data)
+    document = http_documents._serve_bytes(login_request("alice"), 200, b"<html><head></head></html>", "text/html")
+    assert b'window.__PORTAL_LANGUAGE__="en";' in document
 
 
 @pytest.mark.parametrize("session_user,expected", [(None, 403), ("other", 403), ("alice", 200)])

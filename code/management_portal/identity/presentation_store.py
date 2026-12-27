@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS favorites (
 );
 CREATE TABLE IF NOT EXISTS associations (
     actor TEXT NOT NULL, namespace TEXT NOT NULL, association_key TEXT NOT NULL,
-    value_json JSONB NOT NULL, updated_at TIMESTAMPTZ,
+    value_json JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY(actor,namespace,association_key)
 );
 CREATE INDEX IF NOT EXISTS associations_namespace ON associations(namespace,actor);
@@ -60,9 +60,7 @@ def update_preferences(actor, update):
     with database().transaction('preferences:' + actor) as connection:
         row = connection.execute("SELECT value_json FROM associations WHERE actor=%s AND namespace='portal.preferences' AND association_key='current'", (actor,)).fetchone()
         value = update(row[0] if row else {})
-        connection.execute("""INSERT INTO associations (actor,namespace,association_key,value_json)
-            VALUES (%s,'portal.preferences','current',%s::jsonb) ON CONFLICT(actor,namespace,association_key)
-            DO UPDATE SET value_json=excluded.value_json""", (actor, json.dumps(value)))
+        write_association(connection, actor, "portal.preferences", "current", value, wall_clock=True)
         return value
 
 
