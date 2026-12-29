@@ -130,7 +130,7 @@ def _item(call_id: str, name: str, arguments: dict[str, Any], cwd: str) -> dict[
     return {"type": "dynamicToolCall", "id": call_id, "tool": name, "arguments": arguments}
 
 
-def _image_url(part: Mapping[str, Any]) -> str:
+def native_tool_image_url(part: Mapping[str, Any]) -> str:
     """Preserve an explicitly typed image's actual URL or declared MIME."""
     source = _mapping(part.get("source"))
     image = part.get("imageUrl") or part.get("image_url")
@@ -170,7 +170,7 @@ def _output_parts(value: object) -> tuple[str, list[str]]:
             continue
         kind = part.get("type")
         if kind in {"image", "image_url", "input_image", "inputImage"}:
-            images.append(_image_url(part))
+            images.append(native_tool_image_url(part))
         elif isinstance(part.get("text"), str):
             texts.append(part["text"])
     return "\n".join(texts), images

@@ -1,12 +1,93 @@
 """
 :module: platform.core
 """
+import base64
 import json
+from email.message import Message
+from io import BytesIO
 from unittest.mock import Mock
 
 import pytest
 
 from management_portal.execution.providers.kimi_transcript_client import KimiTranscriptClient, TurnItems
+from management_portal.execution.providers.kimi_live_events import KimiLiveItems
+from management_portal.execution.providers.kimi import tool_media
+from management_portal.execution.native.tool_events import NativeToolEventTranslator
+
+
+@pytest.mark.parametrize("protocol", ["transcript", "live"])
+def test_read_media_tool_image_survives_capture_and_replay(monkeypatch, protocol):
+    """ReadMediaFile carries a session reference, including in completed snapshots."""
+    from PIL import Image
+    from management_portal.execution.providers.codex.history import _tool_output
+
+    response = BytesIO()
+    Image.new("RGB", (2, 3)).save(response, format="PNG")
+    expected = "data:image/png;base64," + base64.b64encode(response.getvalue()).decode()
+    response.seek(0)
+    response.headers = Message()
+    response.headers["Content-Type"] = "image/png"
+    fetch = Mock(return_value=response)
+    monkeypatch.setattr(tool_media, "urlopen", fetch)
+    events = []
+    base_url = "http://localhost/api/v1"
+    image = ({"type": "image", "source": {"kind": "session_media", "file_id": "file-1"}}
+             if protocol == "transcript" else {"type": "image_url", "imageUrl": {"url": "kimi-file://file-1"}})
+    parts = [{"type": "text", "text": "before"}, image, {"type": "text", "text": "after"}]
+    if protocol == "transcript":
+        items = TurnItems("s", "p", events.append, base_url=base_url)
+        frame = {"kind": "tool", "frameId": "1", "toolCallId": "t", "name": "ReadMediaFile",
+                 "state": "running", "output": parts}
+        turn = {"steps": [{"state": "running", "frames": [frame]}]}
+        items.render(turn)
+        fetch.assert_not_called()
+        frame["state"] = "done"
+        items.render(turn)
+        items.render(turn)
+    else:
+        live = KimiLiveItems("s", events.append, prompt_id="p", base_url=base_url)
+        live.observe({"type": "tool.call.started", "session_id": "s",
+                      "payload": {"toolCallId": "t", "name": "ReadMediaFile"}})
+        live.observe({"type": "tool.result", "session_id": "s",
+                      "payload": {"toolCallId": "t", "output": parts}})
+    fetch.assert_called_once_with(base_url + "/sessions/s/media/file-1", timeout=5, follow_redirects=False)
+    assert [event["method"] for event in events] == ["item/started", "item/completed"]
+    output = events[-1]["params"]["item"]["output"]
+    assert _tool_output({"output": output})[1] == {"type": "input_image", "image_url": expected}
+    translator = NativeToolEventTranslator()
+    translator.translate(events[0])
+    completed, = translator.translate(events[1])
+    assert completed["params"]["item"]["contentItems"] == [
+        {"type": "inputText", "text": "before\nafter"}, {"type": "inputImage", "imageUrl": expected}]
+    assert parts[1] == image
+
+
+@pytest.mark.parametrize("failure", ["expired", "wrong-content"])
+def test_missing_kimi_preview_keeps_other_blocks_and_answer(monkeypatch, failure):
+    response = BytesIO(b"not a picture")
+    response.headers = Message()
+    response.headers["Content-Type"] = "image/png"
+    fetch = Mock(return_value=response, side_effect=TimeoutError if failure == "expired" else None)
+    monkeypatch.setattr(tool_media, "urlopen", fetch)
+    events = []
+    items = TurnItems("s", "p", events.append, base_url="http://localhost/api/v1")
+    frame = {"kind": "tool", "frameId": "1", "toolCallId": "t", "name": "ReadMediaFile",
+             "state": "error", "output": [
+                 {"type": "image", "source": {"kind": "session_media", "file_id": "file-2"}},
+                 {"type": "text", "text": "other text"},
+                 {"type": "image", "source": {"kind": "url", "url": "https://example.test/a.png"}},
+                 {"type": "image", "source": {"kind": "base64", "media_type": "image/jpeg", "data": "YWJj"}}]}
+    answer, _ = items.render({"state": "completed", "steps": [{"state": "completed", "frames": [
+        frame, {"kind": "text", "role": "assistant", "frameId": "answer", "text": "finished"}]}]})
+    assert answer == "finished"
+    fetch.assert_called_once()
+    completed, = NativeToolEventTranslator().translate(events[0])
+    item = completed["params"]["item"]
+    assert item["status"] == "failed"
+    assert item["contentItems"] == [
+        {"type": "inputText", "text": "[Kimi 工具图片无法读取]\nother text"},
+        {"type": "inputImage", "imageUrl": "https://example.test/a.png"},
+        {"type": "inputImage", "imageUrl": "data:image/jpeg;base64,YWJj"}]
 
 
 @pytest.mark.parametrize("version, marked", [(None, False), ("2.2.0", True), ("2.5.3", False), ("2.5.3", True)])

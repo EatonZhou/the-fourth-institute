@@ -686,7 +686,7 @@ class KimiCodeClient:
             emit(event)
 
         live = KimiLiveItems(session_id, deliver, prompt_id=prompt_id, joining=resumed,
-                             request_timing=None)
+                             request_timing=None, base_url=self.base_url)
         from .kimi_settings import model_catalog
         windows = model_catalog()["context_windows"]
         live.context_window = windows.get(model, 0)

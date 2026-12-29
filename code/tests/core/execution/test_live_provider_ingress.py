@@ -56,7 +56,7 @@ def test_kimi_only_complete_live_blocks_and_explicit_tool_results_enter_items():
         frame('turn.started'), frame('turn.step.started', step=1),
         frame('thinking.delta', delta='thought'), frame('assistant.delta', delta='working'),
         frame('tool.call.started', toolCallId='call1', name='Shell', args={'command':'ls'}),
-        frame('tool.result', toolCallId='call1', output=[{'type':'text','text':'ok'},{'type':'image','url':'fixture'}], isError=False),
+        frame('tool.result', toolCallId='call1', output=[{'type':'text','text':'ok'},{'type':'image','url':'https://example.test/a.png'}], isError=False),
         frame('turn.started', agent='child'), frame('tool.call.started', agent='child', toolCallId='call2', name='Read', args={}),
         frame('tool.result', agent='child', toolCallId='call2', output='denied', isError=True),
         frame('assistant.delta', delta='answer'), frame('turn.step.completed', step=1),
@@ -65,7 +65,7 @@ def test_kimi_only_complete_live_blocks_and_explicit_tool_results_enter_items():
     main=[x['params']['item'] for x in output if x['method']=='item/completed']
     assert [x['type'] for x in main] == ['reasoning','agentMessage','toolCall','agentMessage']
     assert main[-1]['phase']=='final_answer' and live.response=='answer'
-    assert main[2]['output'][1]['type']=='image'
+    assert main[2]['output'][1] == {'type':'input_image','image_url':'https://example.test/a.png'}
     assert all(x['params']['turnId']=='p' for x in output if x['method']!='subagent/event')
     child=[x['params']['event']['params']['item'] for x in output if x['method']=='subagent/event']
     assert child[-1]['status']=='failed'

@@ -17,6 +17,7 @@ from .kimi_http_client import (KimiCodeClient, KimiCodeDetached, KimiCodeObserva
                                KimiCodeTurnFailed, KimiCodeTurnResult, KimiCodeUnavailable,
                                SNAPSHOT_RECOVERY_SECONDS)
 from .kimi_live_events import KimiLiveStream, KimiSessionNotFound, UnsupportedKimiProtocol
+from .kimi.tool_media import tool_output
 
 
 class TranscriptStream(KimiLiveStream):
@@ -54,8 +55,9 @@ class TranscriptStream(KimiLiveStream):
 
 
 class TurnItems:
-    def __init__(self, session, prompt, emit):
+    def __init__(self, session, prompt, emit, *, base_url=""):
         self.session = session
+        self.base_url = base_url
         self.prompt = prompt
         self.emit = emit
         self.runs = SubagentRuns()
@@ -124,8 +126,12 @@ class TurnItems:
                         children[ref["agentId"]] = frame
                     status = frame["state"]
                     method = "item/started" if status == "running" else "item/completed"
+                    if (key, method) in self.delivered:
+                        continue
+                    output = None if status == "running" else tool_output(
+                        frame.get("output"), base_url=self.base_url, session=self.session)
                     item = {"id": call, "type": "toolCall", "name": frame.get("name"),
-                            "input": frame.get("input"), "output": frame.get("output"),
+                            "input": frame.get("input"), "output": output,
                             "status": {"running": "running", "error": "failed", "done": "completed"}[status],
                             "error": status == "error"}
                 elif kind == "thinking" or (kind == "text" and frame.get("role") == "assistant"):
@@ -324,7 +330,7 @@ class KimiTranscriptClient(KimiCodeClient):
                 return
             emit(event)
 
-        items = TurnItems(session_id, prompt_id, publish)
+        items = TurnItems(session_id, prompt_id, publish, base_url=self.base_url)
         resolved = set()
         last_contact = time.monotonic()
         refresh = True

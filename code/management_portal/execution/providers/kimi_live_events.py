@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from management_common.provider.subagent_runs import PROGRESS_METHOD, SubagentRuns
 
 from .provider_websocket import WebSocketTransport
+from .kimi.tool_media import tool_output
 
 
 class UnsupportedKimiProtocol(ConnectionError):
@@ -233,8 +234,10 @@ def _usage(value: object) -> dict[str, int]:
 
 
 class KimiLiveItems:
-    def __init__(self, session_id: str, emit: Callable[[dict[str, Any]], None], *, prompt_id: str = "", joining: bool = False, request_timing=None) -> None:
+    def __init__(self, session_id: str, emit: Callable[[dict[str, Any]], None], *, prompt_id: str = "",
+                 joining: bool = False, request_timing=None, base_url: str = "") -> None:
         self.session_id = session_id
+        self.base_url = base_url
         self.emit = emit
         self.request_timing = request_timing
         self.prompt_id = prompt_id
@@ -445,7 +448,8 @@ class KimiLiveItems:
                 if agent == "main" and isinstance(args, dict) and isinstance(args.get("prompt"), str):
                     self.call_prompts[call] = args["prompt"]
             else:
-                item.update(output=payload.get("output"), status="failed" if payload.get("isError") else "completed", error=bool(payload.get("isError")))
+                item.update(output=tool_output(payload.get("output"), base_url=self.base_url, session=self.session_id),
+                            status="failed" if payload.get("isError") else "completed", error=bool(payload.get("isError")))
             self._send(agent, state, "item/started" if typ == "tool.call.started" else "item/completed", item, str(frame.get("timestamp") or ""))
         elif typ == "turn.step.completed":
             self._finish_block(agent, state)
