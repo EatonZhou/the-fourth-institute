@@ -426,6 +426,68 @@ def test_wall_protocol_heading_rename_preserves_point(wall_project):
     assert updated["title"] == "Execute work" and "Submit the work" in updated["content"]
 
 
+def test_wall_syntax_reference_rows_are_not_design_points():
+    """WALL 不把设计章节中的语法、变量和示例说明拆成独立卡片。"""
+    source = Source("script.md", "Script", "HATG", "design")
+    prefix = "---\nimportance: 10\n---\n# Script\n## 设计点\n### Effect\n"
+    reference = r"""**语法：**
+
+| 写法 | 含义 |
+| --- | --- |
+| `$变量`、`${变量.字段}`、`${变量.列表.0}` | 读取变量 |
+| `# …`、行尾 `\` | 注释；续行 |
+
+| 变量 | 内容 |
+| --- | --- |
+| `event` | 激活本次运行的 Event |
+
+> | 方法 | 示例 |
+> | --- | --- |
+> | demo | 仅作说明 |
+
+"""
+    assert parse_points(source, prefix + reference) == []
+    rules = "- **执行**。按序运行。\n\n"
+    tail = "- **恢复**。从中断处继续。\n"
+    expected = parse_points(source, prefix + rules + tail)
+    text = prefix + rules + reference + tail
+    points = parse_points(source, text)
+    assert [p["id"] for p in points] == [p["id"] for p in expected]
+    assert [p["title"] for p in points] == ["执行", "恢复"]
+    assert replace_point(text, points[0], "") == prefix + reference + tail
+
+
+def test_wall_reference_table_preserves_declared_rows_and_existing_ids():
+    """WALL 保留明确的设计表、带标记的行及同名点的原地址。"""
+    source = Source("spec.md", "Spec", "Core", "design")
+    text = """# Spec
+## 设计点
+| 字段 | 说明 |
+| --- | --- |
+| state | 当前状态 |
+| <!-- wall: {"key":"saved","title":"保留的规则"} --> old | 手动标记 |
+
+| **设计点** | 内容 |
+| --- | --- |
+| state | 只有一次状态变更 |
+
+| Method | Behavior |
+| --- | --- |
+| run | Start |
+
+| 取值 | 说明 |
+| --- | --- |
+| ok | 成功 |
+"""
+    points = parse_points(source, text)
+    assert [p["title"] for p in points] == ["保留的规则", "state", "run"]
+    assert points[0]["id"] == "spec.md#saved"
+    legacy = parse_points(source, text.replace("| 字段 |", "| 规则 |"))
+    assert [p["id"] for p in points] == [p["id"] for p in legacy[1:]]
+    protocol = text.replace("## 设计点", "## 公开接口")
+    assert parse_points(source, protocol) == points
+
+
 def test_wall_table_importance_edit_keeps_table(wall_project):
     """WALL 修改表格设计点重要度时保留表格结构"""
     path = wall_project / "design.md"

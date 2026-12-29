@@ -23,6 +23,13 @@ from ...runtime.shared_state import atomic_replace_text
 KINDS = frozenset({"design", "improvement", "inconsistency", "direction"})
 RESOURCE_ID = re.compile(r"\b(?:decision|plan|thinking)_[0-9a-f]{12}\b")
 POINT_SECTIONS = re.compile(r"设计点|核心规则|设计原则|功能设计|设计要点|改进点|问题与机会|问题.*改进|未来.*探索|演化方向|不一致点|待发布|design points|improvements", re.I)
+# The first column names the subject of each independent row. A reference
+# table elsewhere in the same chapter (syntax, fields, examples) is prose.
+POINT_COLUMNS = frozenset({
+    "设计点", "设计要点", "设计原则", "规则", "要点", "point", "design point", "rule",
+    "接口", "方法", "方法与路径", "请求", "回调", "指令", "端点",
+    "api", "interface", "method", "method and path", "request", "callback", "instruction", "endpoint", "rpc",
+})
 CONTEXT_SECTIONS = re.compile(r"概念|共同语言|核心对象|参与者|定义|相关|术语|背景|参考|附录|变更记录|使用记录")
 WALL_COMMENT = re.compile(r"<!--\s*wall:\s*(\{.*?\})\s*-->", re.S)
 DOCUMENT_ANCHOR = re.compile(
@@ -520,6 +527,9 @@ def parse_points(source: Source, text: str) -> list[dict[str, Any]]:
     depth = 0
     active = False
     table_header = False
+    top_level_table = False
+    first_column = None
+    reference_rows: set[int] = set()
     implicit_spans: list[tuple[int, int, str]] = []
     explicit_spans: list[tuple[int, int, str]] = []
     for i, token in enumerate(tokens):
@@ -546,11 +556,23 @@ def parse_points(source: Source, text: str) -> list[dict[str, Any]]:
             depth -= 1
         elif token.type == "table_open" and token.map:
             tables.append(tuple(token.map))
+            top_level_table = token.level == 0
         elif token.type == "thead_open":
             table_header = True
+            first_column = None
+        elif table_header and token.type == "inline" and first_column is None:
+            first_column = plain(token.content).casefold()
         elif token.type == "thead_close":
             table_header = False
         elif token.type == "tr_open" and not table_header and depth == 0 and token.map:
+            # Keep row boundaries until heading/list ownership and duplicate
+            # keys are resolved. Otherwise a glossary entry can silently give
+            # its old ID to a same-named section or change another point's ID.
+            if source.kind == "design" and (
+                not top_level_table
+                or first_column not in POINT_COLUMNS and not has_point_annotations(lines[token.map[0]])
+            ):
+                reference_rows.add(token.map[0])
             if active:
                 spans.append((*token.map, "table"))
             elif any(re.search(r"接口|Instruction|RPC|逐方法|合同", h) for _, h in headings):
@@ -621,6 +643,8 @@ def parse_points(source: Source, text: str) -> list[dict[str, Any]]:
         basis = str(annotation.get("key") or digest(label))
         duplicates[basis] = duplicates.get(basis, 0) + 1
         key = basis if duplicates[basis] == 1 else f"{basis}-{duplicates[basis]}"
+        if syntax == "table" and start in reference_rows:
+            continue
         kind = str(annotation.get("kind") or source.kind)
         if kind not in KINDS:
             kind = source.kind
