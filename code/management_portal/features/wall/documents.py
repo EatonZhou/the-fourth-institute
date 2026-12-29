@@ -191,6 +191,15 @@ class _InvalidIndexReferences(Exception):
         self.issues = issues
 
 
+class ProjectDirectoryUnavailable(FileNotFoundError):
+    """A missing registration target cannot establish an empty set of points."""
+
+
+def require_project_directory(root: Path) -> None:
+    if not root.is_dir():
+        raise ProjectDirectoryUnavailable("工程目录不可用，请检查工程登记位置或挂载状态。")
+
+
 def index_sources(root: Path, *, spec_only: bool = False,
                   errors: list[dict[str, str]] | None = None) -> list[Source]:
     """Return indexed sources; callers requesting diagnostics may keep valid ones.
@@ -198,6 +207,7 @@ def index_sources(root: Path, *, spec_only: bool = False,
     Release generation remains strict by default: a broken reference must not
     silently disappear from an exported specification.
     """
+    require_project_directory(root)
     root = root.resolve()
     names = {"spec.md"} if spec_only else {"spec.md", "improve.md"}
     indexes = [index_file(root, name.upper().replace(".MD", ".md")) for name in sorted(names)]

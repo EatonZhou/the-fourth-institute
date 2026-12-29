@@ -285,3 +285,21 @@ def test_lease_expires_while_waiting_for_result_file(wall_project, monkeypatch):
         wall._finish(record, job, {"status": "completed", "summary": "late"})
     assert not (wall_project / ".wall/dev.md").exists()
     assert not wall._state_store().read_job(job["id"]).get("summary")
+
+
+@pytest.mark.parametrize("state", ["cancelled", "failed"])
+def test_wall_distinguishes_input_cancellation_from_failure(submission, monkeypatch, state):
+    """A stop in Resident Chat ends WALL work even without a WALL stop request."""
+    def observe(**kwargs):
+        raise resident_handoff.ResidentInputTerminated({'state': state})
+
+    monkeypatch.setattr(wall, '_observe_result', observe)
+    job_id = submission.job['id']
+    assert wall._run_job(job_id) is None
+    assert wall._run_job(job_id) is None
+    saved = wall_store.WallState().read_job(job_id)
+    assert saved['status'] == state
+    assert saved['message_id'] == 'msg_actual'
+    assert bool(saved.get('error')) == (state == 'failed')
+    assert not saved.get('cancel_requested')
+    assert len(submission.triggers) == 1

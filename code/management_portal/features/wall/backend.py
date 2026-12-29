@@ -3,14 +3,12 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json
 from pathlib import Path
 from management_common.portal.paths import path as portal_path
-SOURCE_ROOT = Path(__file__).resolve().parents[3]
 
 from .job_tasks import ACTIVE, KIND as JOB_KIND, LIFETIME as JOB_LIFETIME
 
 import copy
 import json
 import logging
-import os
 import re
 import secrets
 import threading
@@ -28,7 +26,8 @@ from .workflows import PROJECT_ACTIONS
 from ...resources.project_deletion_effects import exclusive as project_lifecycle_lock
 from management_common.state import reads as reading_state
 from . import schedules as schedule_tasks
-from .store import ProjectBusy, WallState, project_lock
+from .store import ProjectBusy, WallState, portal_root, project_lock
+from .documents import ProjectDirectoryUnavailable, require_project_directory
 from . import cleanup_tasks
 from .documents import KINDS, POINT_FORMAT_HINT, RESOURCE_ID, Source, apply_importance, digest, importance, index_sources, inside, parse_points, source_diagnostics, index_file, frontmatter, point_markdown, public_point, read_source, read_resource_source_with_version, replace_point, write_source, metadata_comment, source_version, document_markdown, remove_index_reference, update_frontmatter, has_point_annotations
 from management_common.knowledge.metadata import validate_metaness
@@ -36,7 +35,6 @@ from management_common.site.config import portal_project_ids
 from management_common.operation.errors import OperationError, failure_payload
 
 LOG = logging.getLogger(__name__)
-PORTAL_ROOT = Path(os.getenv("WALL_PORTAL_ROOT", str(SOURCE_ROOT)))
 WALL_LOCK_ROOT = portal_path("runtime") / "locks" / "wall"
 SCAN_TTL = 60
 _CACHE: dict[tuple[str, str], dict[str, Any]] = {}
@@ -44,7 +42,7 @@ _CACHE_LOCK = threading.RLock()
 
 
 def _default_project() -> dict[str, Any]:
-    return {"id": "portal", "title": "TFI Portal", "root": str(PORTAL_ROOT),
+    return {"id": "portal", "title": "TFI Portal", "root": str(portal_root()),
             "project_id": next(iter(portal_project_ids()), ""),
             "automation": {"enabled": False, "interval_minutes": 60, "auto_fix": True}}
 
@@ -125,7 +123,7 @@ def register(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     if not any(index_file(root, name).is_file() for name in ("SPEC.md", "IMPROVE.md")):
         raise ValueError("工程内尚未找到 SPEC.md 或 IMPROVE.md")
     access_project = str(payload.get("project_id") or "").strip()
-    item = {"id": "portal" if root == PORTAL_ROOT.resolve() else "project-" + digest(str(root)),
+    item = {"id": "portal" if root == portal_root().resolve() else "project-" + digest(str(root)),
             "title": str(payload.get("title") or root.name).strip(), "root": str(root),
             "project_id": access_project, "automation": {"enabled": False, "interval_minutes": 60, "auto_fix": True}}
     def put(data):
@@ -357,6 +355,9 @@ def _scan(record: dict[str, Any], actor: str) -> None:
                 return
             errors = [{"error": str(exc)}]
             changed = entry.get("errors") != errors
+            if isinstance(exc, ProjectDirectoryUnavailable):
+                # Do not offer actions on cards from a disconnected workspace.
+                entry = _CACHE[cache_key] = {"generation": generation, "points": []}
             rescan_others = False
             entry.update(loading=False, errors=errors, checked_at=time.monotonic())
 
@@ -676,6 +677,7 @@ def mark_read(payload: dict[str, Any], actor: str) -> dict[str, Any]:
 def create(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     key = str(payload.get("project") or "portal")
     record = project(key, actor, write=True)
+    require_project_directory(Path(record["root"]))
     kind = str(payload.get("kind") or "improvement")
     if kind not in KINDS:
         raise ValueError("未知的点类型")
@@ -924,6 +926,8 @@ def _action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         raise ValueError("未知 WALL 操作")
     if name in PROJECT_ACTIONS and block_id:
         raise ValueError("工程级操作不能指定卡片")
+    if name in PROJECT_ACTIONS:
+        require_project_directory(Path(record["root"]))
     point = None
     if name == 'reject':
         if any(item["block"] == block_id for item in _state_store().cleanup(key).values()):
@@ -1198,6 +1202,7 @@ def _run_active_job(job: dict[str, Any]) -> None:
             if job.get("submission_state") or job["status"] == "running":
                 # A recorded submission without a locator cannot be safely resent.
                 return
+            require_project_directory(Path(record["root"]))
             point = _point(job["project"], job["block"], job["actor"])[1] if job["block"] else None
             scope = job.get("resident_scope") or (
                 f"wall-work:{record['id']}:regression" if job["action"] == "verify" else
@@ -1260,6 +1265,10 @@ def _run_active_job(job: dict[str, Any]) -> None:
     except ProjectBusy:
         return  # The same task observes its completed input again on its next attempt.
     except Exception as exc:
+        if isinstance(exc, resident_handoff.ResidentInputTerminated) and exc.status == "cancelled":
+            # The input may have been stopped in Chat instead of through WALL.
+            _patch_job(job_id, status="cancelled", error="", summary="", operation_error=None)
+            return
         latest = _state_store().read_job(job_id) or {}
         receipt = failure_payload(exc)
         service_recoverable = isinstance(exc, (SocietyServiceBusy, SocietyServiceUnavailable)) or (

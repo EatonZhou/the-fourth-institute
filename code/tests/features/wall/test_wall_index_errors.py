@@ -91,3 +91,55 @@ def test_repairing_link_target_recovers_without_rewriting_index(tmp_path):
     errors = []
     assert [s.address for s in documents.index_sources(tmp_path, errors=errors)] == ['design.md']
     assert not errors
+
+
+def test_builtin_wall_follows_checkout_after_relocation(wall_project, monkeypatch):
+    """An obsolete checkout must not override the active instance or discard preferences."""
+    from management_portal.features.wall import store
+
+    old = wall_project.parent / "old"
+    old.mkdir()
+    (old / 'SPEC.md').write_text('# Old checkout\n')
+    with store.WallState().transaction() as c:
+        c.execute("""INSERT INTO wall_projects(id, title, root, project_id, automation)
+            VALUES ('portal','Existing Portal',%s,'AI员工','{"enabled":false,"interval_minutes":90}'),
+                   ('other','Other',%s,'AI员工','{}')""", (str(old), str(old)))
+    listed = {item['id']: item for item in wall.projects('owner')['projects']}
+    assert listed['other']['root'] == str(old)
+    portal = wall.project('portal', 'owner')
+    assert portal == listed['portal'] == wall._read_state()['projects']['portal']
+    assert portal['root'] == str(wall_project)
+    assert portal['title'] == 'Existing Portal' and portal['automation']['interval_minutes'] == 90
+    assert portal['project_id'] == 'AI员工'
+    wall._scan(portal, 'owner')
+    board = wall.board('portal', 'owner')
+    assert {p['title'] for p in board['blocks']} >= {'Existing', 'Improve', 'Keep'}
+    assert not board['errors']
+    wall._change(lambda state: state['projects']['portal'].update(title='Renamed'), project_key='portal')
+    with store.database().read() as c:
+        assert c.execute("SELECT root FROM wall_projects WHERE id='portal'").fetchone()['root'] is None
+    monkeypatch.delenv("WALL_PORTAL_ROOT")
+    assert Path(wall.project('portal', 'owner')['root']) == store.configuration().manifest.code_root()
+
+
+def test_unavailable_directory_is_not_an_empty_scan(wall_project):
+    """Missing roots cannot clear review marks, launch new work or be recreated by Create."""
+    record = wall.project('portal', 'owner')
+    wall._scan(record, 'owner')
+    point = wall.board('portal', 'owner')['blocks'][0]
+    wall.set_reviewed({'block': point['id'], 'read_revision': point['read_revision'], 'reviewed': True}, 'owner')
+    moved = wall_project.rename(wall_project.parent / 'moved')
+    wall._scan(record, 'owner')
+    board = wall.board('portal', 'owner')
+    assert board['errors'] and not board['blocks'] and not board['loading']
+    with pytest.raises(documents.ProjectDirectoryUnavailable):
+        wall.create({'kind': 'design', 'title': 'New', 'content': 'Body'}, 'owner')
+    with pytest.raises(documents.ProjectDirectoryUnavailable):
+        wall.action({'action': 'publish-all'}, 'owner')
+    assert not wall_project.exists()
+    assert wall.action({'action': 'stop', 'job_id': 'absent'}, 'owner')['accepted']
+    moved.rename(wall_project)
+    wall._scan(record, 'owner')
+    board = wall.board('portal', 'owner')
+    assert not board['errors']
+    assert next(p for p in board['blocks'] if p['id'] == point['id'])['reviewed']

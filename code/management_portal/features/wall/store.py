@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from functools import lru_cache
 from . import cleanup_tasks, job_tasks
 import hashlib
+import os
+from pathlib import Path
 from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import identifier, read_rows
@@ -101,6 +103,22 @@ def guard_project_deletion(project_id):
         yield
 
 
+def portal_root() -> Path:
+    """Both listeners edit the instance's shared source checkout."""
+    return Path(os.environ.get("WALL_PORTAL_ROOT") or configuration().manifest.code_root())
+
+
+def _projects(rows):
+    projects = {}
+    for row in rows:
+        record = {k: v for k, v in dict(row).items() if v is not None}
+        if record["id"] == "portal":
+            # Only its preferences and Project binding belong to the database.
+            record["root"] = str(portal_root())
+        projects[record["id"]] = record
+    return projects
+
+
 def _save(connection, name, identity, item, previous=None):
     """Save one locked business record and its task in the same transaction."""
     table = 'wall_' + name
@@ -111,6 +129,8 @@ def _save(connection, name, identity, item, previous=None):
     if name == "jobs":
         job_tasks.save(connection, {**item, "id": identity}, previous)
         item = {k: v for k, v in item.items() if k not in job_tasks.FIELDS}
+    if name == "projects" and identity == "portal":
+        item = {k: v for k, v in item.items() if k != "root"}
     row = encode_times(stored_record({key: identity, **item}), TIME_FIELDS.get(table, ()))
     if extra := set(row) - set(fields):
         raise ValueError(f"Unknown {table} fields: {sorted(extra)}")
@@ -197,7 +217,7 @@ class WallState:
         with database().read() as c:
             rows = (c.execute("SELECT * FROM wall_projects WHERE id=%s", (key,)) if key is not None
                     else c.execute("SELECT * FROM wall_projects"))
-            return {row["id"]: located_record({k: v for k, v in dict(row).items() if v is not None}) for row in rows}
+            return located_record(_projects(rows))
 
     def view(self, project, actor, bindings, *, block=None):
         """A board or card only needs this viewer's jobs and exact binding keys.
@@ -247,8 +267,7 @@ class WallState:
         with database().database.snapshot() as c:
             return located_record({
                 "jobs": _jobs(c),
-                "projects": {r["id"]: {k: v for k, v in r.items() if v is not None}
-                             for r in read_rows(c, "wall_projects")},
+                "projects": _projects(read_rows(c, "wall_projects")),
                 "discussions": {r["binding_key"]: {k: v for k, v in r.items()
                                                      if k != "binding_key" and v is not None}
                                 for r in read_rows(c, "wall_discussions")},

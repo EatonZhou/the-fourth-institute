@@ -34,7 +34,7 @@ def wall_project(tmp_path, monkeypatch):
         if not any(row["id"] == "AI员工" for row in registry["projects"]):
             registry["projects"].append({"id": "AI员工", "directory": {"owner_id": "AI员工"}, "path": str(root)})
     monkeypatch.setattr(wall, "portal_project_ids", lambda: ["AI员工"])
-    monkeypatch.setattr(wall, "PORTAL_ROOT", root)
+    monkeypatch.setenv("WALL_PORTAL_ROOT", str(root))
     monkeypatch.setattr(wall, "WALL_LOCK_ROOT", tmp_path / "wall-locks")
     wall._CACHE.clear()
     class Access:

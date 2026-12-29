@@ -695,13 +695,13 @@ export function mountNativeView(host, { elements }) {
     return card;
   }
 
-  function sortedBlocks() {
+  function sortedBlocks(zoom) {
     const query = state.query.trim().toLocaleLowerCase();
     const expanded = new Set(Array.from(state.expanded).flatMap(id => relatedIds(state.blocks.get(id) || {})));
     const blocks = semanticBlocks().filter(block => {
       if (!matchesModule(block) || !matchesImportance(block) || !matchesMetaness(block) || !matchesReadState(block) || !matchesReviewState(block)) return false;
       if (state.kind !== "all" && category(block) !== state.kind) return false;
-      if (state.zoom === "overview" && block.kind !== "direction" && !expanded.has(block.id)) return false;
+      if (zoom === "overview" && block.kind !== "direction" && !expanded.has(block.id)) return false;
       return !query || [block.title, block.preview, block.content, block.source_id, block.source_title, block.domain, ...modulePath(block)].join(" ").toLocaleLowerCase().includes(query);
     });
     const recentRanks = new Map(state.recentOpenings.map((key, index) => [key, index]));
@@ -721,10 +721,15 @@ export function mountNativeView(host, { elements }) {
   function renderBoard() {
     const scrollLeft = element("Board").scrollLeft;
     renderModuleFilter();
-    const blocks = sortedBlocks();
+    const directions = Array.from(state.blocks.values()).filter(block => block.kind === "direction");
+    // Keep the user's preferred zoom for projects that have directions.
+    const noDirections = state.blocks.size > 0 && directions.length === 0;
+    const zoom = noDirections && state.zoom === "overview" ? "cards" : state.zoom;
+    element("Zoom").querySelector('[value="overview"]').disabled = noDirections;
+    element("Zoom").value = zoom;
+    const blocks = sortedBlocks(zoom);
     state.visibleCount = blocks.length;
     const groups = new Map();
-    const directions = Array.from(state.blocks.values()).filter(block => block.kind === "direction");
     for (const block of blocks) {
       let key = modulePath(block).join(" / ") || block.domain || "未分类";
       let title = key;
@@ -773,13 +778,19 @@ export function mountNativeView(host, { elements }) {
       stages.push(section);
     }
     reconcile(element("Board"), stages);
-    element("Board").dataset.zoom = state.zoom;
+    element("Board").dataset.zoom = zoom;
     for (const [key, card] of state.cards) if (!state.blocks.has(key)) { card.remove(); state.cards.delete(key); }
     const empty = element("Empty");
     empty.hidden = !!blocks.length;
-    empty.dataset.state = state.error && !state.board ? "error" : !state.board || state.board.loading ? "loading" : "empty";
-    text(empty, !state.project ? "暂无可访问的工程。" : !state.board ? state.error || "正在读取墙面…" : state.board.loading && !state.blocks.size ? "正在扫描工程文档…" : state.blocks.size ? state.zoom === "overview" ? "没有匹配的方向。" : "没有匹配的点。" : "工程中暂无设计点。");
-    if (!blocks.length && state.board && !state.board.loading) {
+    const failed = !state.blocks.size && (state.error || state.board?.errors?.length);
+    const loading = !state.board || state.board.loading;
+    empty.dataset.state = failed ? "error" : loading ? "loading" : "empty";
+    if (failed) text(empty, "未能读取工程内容，请检查上方提示后刷新。");
+    else if (!state.project) text(empty, "暂无可访问的工程。");
+    else if (!state.board) text(empty, "正在读取墙面…");
+    else if (loading && !state.blocks.size) text(empty, "正在扫描工程文档…");
+    else if (!blocks.length) {
+      text(empty, state.blocks.size ? zoom === "overview" ? "没有匹配的方向。" : "没有匹配的点。" : "工程中暂无设计点。");
       const hint = state.blocks.size ? window.PortalI18n.t("请检查筛选、搜索和缩放条件；未识别的文档会显示来源与原因。") : state.board.format_hint;
       if (hint) text(empty, `${empty.textContent}\n${hint}`);
     }
@@ -836,6 +847,17 @@ export function mountNativeView(host, { elements }) {
     renderProjectJobs();
   }
 
+  function jobTime(seconds) {
+    const time = document.createElement("time");
+    const date = new Date(Number(seconds) * 1000);
+    if (seconds && Number.isFinite(date.getTime())) {
+      time.dateTime = date.toISOString();
+      time.textContent = window.PortalUI.formatDateTime(date, { style: "compact" });
+      time.title = window.PortalUI.formatDateTime(date, {});
+    } else time.textContent = window.PortalI18n.t("完成时间未记录");
+    return time;
+  }
+
   function renderProjectJobs() {
     const visible = job => !job.block || (!state.blocks.has(job.block) && activeStatuses.has(job.status));
     const jobs = new Map((state.board?.jobs || []).filter(visible).map(job => [job.id, job]));
@@ -846,12 +868,13 @@ export function mountNativeView(host, { elements }) {
       node.className = "wallProjectJob";
       node.dataset.jobId = job.id;
       const pending = state.pending.has(actionKey(state.project, job.block || job.id));
-      const signature = JSON.stringify([jobText(job), job.title, job.block, job.resident_id, job.resident_available, job.tau_run_id, job.test_run_ids, pending, writable()]);
+      const signature = JSON.stringify([jobText(job), job.completed_at, job.title, job.block, job.resident_id, job.resident_available, job.tau_run_id, job.test_run_ids, pending, writable()]);
       if (node.dataset.signature !== signature) {
         node.dataset.signature = signature;
         const summary = document.createElement("span");
         summary.textContent = [job.block ? job.title : "", jobText(job)].filter(Boolean).join(" · ");
         node.replaceChildren(summary);
+        if (job.completed_at) node.prepend(jobTime(job.completed_at));
         if (job.resident_id && job.resident_available === false) {
           const unavailable = document.createElement("span");
           unavailable.textContent = window.PortalI18n.t("原 Resident 已不可用，可从上方操作重新发起任务。");
@@ -898,16 +921,7 @@ export function mountNativeView(host, { elements }) {
       meta.className = "wallCompletedMeta";
       const action = document.createElement("span");
       action.textContent = actionLabels[record.action] || record.action || window.PortalI18n.t("工作");
-      const time = document.createElement("time");
-      const completedAt = new Date(Number(record.completed_at) * 1000);
-      if (record.completed_at && Number.isFinite(completedAt.getTime())) {
-        time.dateTime = completedAt.toISOString();
-        time.textContent = window.PortalUI.formatDateTime(completedAt, {
-                    style: "compact",
-        });
-        time.title = window.PortalUI.formatDateTime(completedAt, {});
-      } else time.textContent = window.PortalI18n.t("完成时间未记录");
-      meta.append(action, time);
+      meta.append(action, jobTime(record.completed_at));
       const summary = document.createElement("p");
       summary.className = "wallCompletedSummary";
       summary.textContent = record.summary || "";
@@ -965,7 +979,7 @@ export function mountNativeView(host, { elements }) {
     },
     apply: payload => {
       if (payload?.unchanged === true) {
-        if (state.error) { state.error = ""; renderChrome(state.visibleCount); }
+        if (state.error) { state.error = ""; renderBoard(); }
         return;
       }
       if (!payload || !Array.isArray(payload.blocks)) throw new Error("墙面响应缺少 blocks");
