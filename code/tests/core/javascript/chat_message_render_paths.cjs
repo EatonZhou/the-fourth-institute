@@ -263,6 +263,38 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
       ['GetResourceReference', address(zip)],
       ['preview', address(zip), zip.getAttribute('href') + '&download=1'],
     ]);
+    const project = '/projects?project=' + encodeURIComponent('AR眼镜');
+    const projectText = `项目：[AR眼镜](${project})，已创建。`;
+    const map = w.location.origin + project + '&view=map#notes';
+    const other = [
+      'AR眼镜', '`AR眼镜`', '`project:AR眼镜`', '[列表](/projects)', '[无项目](/projects?project=)',
+      `[重复](${project}&project=Other)`, `[冲突](${project}&item=article_111111111111)`,
+      `[站外](https://example.org${project})`, '[筛选](/resource/knowledge?project=AR眼镜)',
+    ].join(' ');
+    workspace.setMessages([
+      message('project', 1, {content: projectText, content_parts: [{type: 'text', text: projectText}]}),
+      message('map', 2, {content: `[研究地图](${map})`}),
+      message('other', 3, {content: other}),
+    ], {force: true});
+    await settle();
+    const chip = row('project').querySelector('a.portalResourceChip');
+    assert.ok(chip, 'a Project link in a reply is a chip even without an underscore in the HTML');
+    assert.equal(chip.textContent, 'AR眼镜');
+    assert.equal(chip.getAttribute('href'), project);
+    assert.equal(chip.dataset.portalFileLinkBound, undefined);
+    assert.equal(chip.dataset.portalPreviewLinkBound, undefined);
+    assert.equal(row('other').querySelectorAll('.portalResourceChip').length, 0);
+    const mapChip = row('map').querySelector('a.portalResourceChip');
+    assert.equal(mapChip.textContent, '研究地图');
+    assert.equal(mapChip.href, map);
+    const opened = [], readCount = reads.length, previewCount = previews.length;
+    w.open = href => opened.push(href);
+    w.PortalResourceChips.enhance(row('map'));
+    mapChip.dispatchEvent(new w.MouseEvent('click', {bubbles: true, cancelable: true, ctrlKey: true}));
+    await settle();
+    assert.deepEqual(opened, [map]);
+    assert.equal(reads.length, readCount);
+    assert.equal(previews.length, previewCount);
     console.log('PASS each way of drawing the message list binds what it drew, tells the host and keeps the place');
   } finally {
     workspace.destroy();

@@ -20,6 +20,11 @@
   }
   const TEXT_RESOURCE_TYPES = new Set(routeContract.text_resource_types);
   const NAVIGATION_RESOURCE_TYPES = new Set(routeContract.navigation_resource_types || []);
+  // A Project's name is its ID. Only its registered page gives that name
+  // meaning, so keep it out of the text and inline-code matchers.
+  const projectRoute = routeContract.routes.find(route => route.resource_type === "project"
+    && route.path !== routeContract.pages?.knowledge?.path);
+  const PROJECT_PREFIX = "project:";
   const NAVIGATION_REFERENCE_ROUTES = (routeContract.navigation_references || [])
     .map(item => ({
       referenceType: String(item.reference_type || "").trim(),
@@ -111,6 +116,13 @@
   function navigationReferenceRoute(value) {
     const clean = String(value || "").trim();
     return NAVIGATION_REFERENCE_ROUTES.find(route => route.exactMatcher.test(clean)) || null;
+  }
+
+  function chipNavigationRoute(address) {
+    if (projectRoute && String(address || "").startsWith(PROJECT_PREFIX)) {
+      return {referenceType: "project", title: window.PortalI18n.t("Project"), id: address.slice(PROJECT_PREFIX.length)};
+    }
+    return navigationReferenceRoute(address);
   }
 
   function normalizePortalReference(value) {
@@ -224,6 +236,16 @@
     const url = portalUrlFromValue(value);
     if (!url) return "";
     const routePath = url.pathname.replace(/\/+$/, "");
+    if (projectRoute && routePath === projectRoute.path) {
+      // A fragment alone inherits the current page's query, but names no Project.
+      if (!String(value).split("#", 1)[0].includes("?")) return "";
+      const names = url.searchParams.getAll(projectRoute.parameter);
+      const id = names[0]?.trim();
+      if (names.length !== 1 || !id || /[\u0000-\u001f\u007f\ufffd/\\]/.test(id)) return "";
+      if ([...PORTAL_RESOURCE_IDENTITY_PARAMETERS].some(key =>
+        key !== projectRoute.parameter && url.searchParams.has(key))) return "";
+      return PROJECT_PREFIX + id;
+    }
     const route = NAVIGATION_REFERENCE_ROUTES.find(candidate => {
       if (candidate.path !== routePath) return false;
       const values = url.searchParams.getAll(candidate.parameter);
@@ -305,7 +327,7 @@
   }
 
   function resourceUsesNavigation(address, reference = {}) {
-    if (navigationReferenceRoute(address)) return true;
+    if (chipNavigationRoute(address)) return true;
     const clean = normalizeResourceAddress(address);
     if (!clean) return false;
     if (clean.includes("/")) return false;
@@ -314,7 +336,7 @@
   }
 
   function resourceSupportsPreview(address, reference = {}) {
-    if (navigationReferenceRoute(address)) return false;
+    if (chipNavigationRoute(address)) return false;
     const clean = normalizeResourceAddress(address);
     if (!clean || resourceUsesNavigation(clean, reference)) return false;
     if (resourceSupportsTextPreview(clean, reference)) return true;
@@ -444,6 +466,18 @@
 
   function linkifyElement(root) {
     if (!root || typeof document === "undefined") return root;
+    if (projectRoute) {
+      for (const link of root.querySelectorAll('a[href*="?"][data-portal-preview-link]')) {
+        if (link.closest(REFERENCE_SKIP + ",pre,code,[contenteditable]:not([contenteditable=false])")
+          || link.querySelector("img") || !link.textContent.trim()) continue;
+        const reference = navigationReferenceFromPortalHref(link.getAttribute("href"));
+        if (!reference.startsWith(PROJECT_PREFIX)) continue;
+        // Keep the author's label, view parameters and fragment on the same anchor.
+        link.classList.add("portalResourceChip");
+        link.dataset.navigationReference = reference;
+        link.removeAttribute("data-portal-preview-link");
+      }
+    }
     linkifyStandaloneInlineCode(root);
     global.PortalUIPrimitives.referenceNodes(root, "text", REFERENCE_SKIP).forEach(node => {
       const value = String(node.nodeValue || "");
@@ -492,7 +526,8 @@
   function linkifyHtml(html) {
     const source = String(html || "");
     if (!source || typeof document === "undefined") return source;
-    if (!/[_&]/.test(source) && !aliasPatterns.some(pattern => pattern.test(source))) return source;
+    if (!/[_&]/.test(source) && !(projectRoute && source.includes("data-portal-preview-link"))
+      && !aliasPatterns.some(pattern => pattern.test(source))) return source;
     const template = document.createElement("template");
     template.innerHTML = source;
     linkifyElement(template.content);
@@ -901,20 +936,18 @@
     hoverState.node?.removeAttribute("aria-describedby");
     hoverState.node = node;
     node.setAttribute("aria-describedby", card.id);
-    const navigationRoute = navigationReferenceRoute(address);
+    const navigationRoute = chipNavigationRoute(address);
     if (navigationRoute) {
-      const meta = resourceTypeLabel(navigationRoute.referenceType);
+      const meta = navigationRoute.id ? "" : resourceTypeLabel(navigationRoute.referenceType);
+      const id = navigationRoute.id || address;
       renderHoverCard(card, {
         title: navigationRoute.title || meta,
         meta,
-        resourceId: address,
+        resourceId: id,
         hint: node.dataset.resourceHoverHint || "",
         state: "resolved",
       });
-      node.setAttribute(
-        "aria-label",
-        `${navigationRoute.title || meta}，${meta}，${address}`,
-      );
+      node.setAttribute("aria-label", [navigationRoute.title, meta, id].filter(Boolean).join("，"));
       card.hidden = false;
       hoverState.overlay?.activate({ trigger: node });
       positionHoverCard(node, card);
@@ -990,14 +1023,14 @@
     const address = portalReferenceFromNode(node);
     const handler = resourcePreviewHandler(chipOptions.get(node));
     const supportsPreview = resourceSupportsPreview(address);
-    const navigationRoute = navigationReferenceRoute(address);
+    const navigationRoute = chipNavigationRoute(address);
     const targetLabel = navigationRoute?.title || window.PortalI18n.t("Resource");
     const actionHint = supportsPreview && typeof handler === "function"
       ? window.PortalI18n.t("点击在 Preview 中打开 · Ctrl/⌘ 点击新标签页")
       : window.PortalI18n.text`点击打开 ${targetLabel} · Ctrl/⌘ 点击新标签页`;
     node.dataset.resourceHoverHint = actionHint;
     node.removeAttribute("title");
-    node.setAttribute("aria-label", `${address}，${actionHint}`);
+    node.setAttribute("aria-label", `${navigationRoute?.id || address}，${actionHint}`);
     if (supportsPreview && typeof handler === "function") {
       node.dataset.portalResourcePreviewBound = "1";
       node.dataset.resourcePreviewKind = resourcePreviewKind("", address);
@@ -1016,7 +1049,7 @@
       if (options.openInNewTab) global.open(navigationHref, "_blank", "noopener");
       else global.location.assign(navigationHref);
     };
-    if (navigationReferenceRoute(address)) {
+    if (chipNavigationRoute(address)) {
       navigate();
       return;
     }
