@@ -3061,6 +3061,7 @@ modules:
   - management_portal/execution/providers/jev_provider.py
   - management_portal/execution/providers/kimi/account_login.py
   - management_portal/execution/providers/kimi/runtime_patch.py
+  - management_portal/execution/providers/kimi/tool_media.py
   - management_portal/execution/providers/kimi_http_client.py
   - management_portal/execution/providers/kimi_settings.py
   - management_portal/execution/providers/model_api/api_catalog.py
