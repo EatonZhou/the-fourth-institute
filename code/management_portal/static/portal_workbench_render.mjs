@@ -136,6 +136,12 @@ export default (function (global) {
         restoreCommittedWorkbenchState();
         if (JSON.stringify(renderedModelReference) === JSON.stringify(shellState.model)) {
           shellState.model = renderedModelReference;
+          // In-place refresh has already changed the live tabs, ARIA state
+          // and slot visibility. Restore them before notifying listeners.
+          if (restored && refreshed) {
+            if (updatedStack) updateStackTab(canvas, updatedStack, panelId);
+            refreshNode(previous, renderedModelReference);
+          }
         }
         root.dispatchEvent(new CustomEvent("portal:workbench-layout-error", {
           detail: Object.freeze({

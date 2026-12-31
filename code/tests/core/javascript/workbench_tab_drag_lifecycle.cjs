@@ -105,3 +105,21 @@ test('drop recomputes the edge after dragleave and avoids redundant splits on a 
     await h.settle();
   } finally { await h.cleanup(); }
 });
+
+test('layout locking and removing the source mid-drag release the preview and embedded content', async () => {
+  const h = setup();
+  try {
+    for (const interrupt of [() => h.outer.setLayoutLocked(true), () => h.inner.hidePanel('a')]) {
+      h.start();
+      h.fire(h.target(), 'dragover');
+      assert.equal(h.overlays().length, 1);
+      interrupt();
+      await h.settle();
+      h.clean();
+      h.outer.setLayoutLocked(false);
+      const layout = plain(h.inner.getLayout());
+      assert.equal(h.fire(h.target(), 'drop').defaultPrevented, false);
+      assert.deepEqual(plain(h.inner.getLayout()), layout);
+    }
+  } finally { await h.cleanup(); }
+});

@@ -2,14 +2,14 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium, webkit } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
+const { chromium, webkit, firefox } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { portalWorkbenchScripts, STATIC } = require('./portal_workbench_scripts.cjs');
 const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 const { babelParse } = require('./babel_parse.cjs');
 
 (async () => {
-  for (const engine of [chromium, webkit]) await testEngine(engine);
+  for (const engine of [chromium, webkit, firefox]) await testEngine(engine);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 
 async function testEngine(engine) {
@@ -90,6 +90,7 @@ async function testEngine(engine) {
     console.log(engine.name(), 'inner native drag committed, outer layout unchanged');
     await reveal.evaluate(node=>node.remove());
     await testDocuments(page, engine.name());
+    await testParked(page, engine.name());
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }
@@ -213,4 +214,47 @@ async function testDocuments(page, engine) {
   ]),[true,'unsaved draft',1,0,[]]);
   await page.evaluate(()=>{inner.destroy();outer.destroy();});
   console.log(engine, 'bidirectional iframe and nested drops, document, draft, custom element and flat edges preserved');
+}
+
+async function testParked(page, engine) {
+  const result = await page.evaluate(async () => {
+    const {stack,split}=PortalWorkbench.model;
+    const wb=PortalWorkbench.create({id:'parking',root:'#root',
+      initialEditors:['first','later'].map(id=>({id, type:'fixture-drag', title:id})),
+      defaultLayout:stack(['first','later']),store:{read:()=>({}),replace:value=>value}});
+    const root=document.querySelector('#root');
+    const failures=[];
+    root.addEventListener('portal:workbench-layout-error',e=>failures.push(e.detail.code));
+    function embed(id) {
+      const frame=document.createElement('iframe');
+      frame.style.cssText='height:100%;width:100%;border:none';
+      wb.descriptors.get(id).element.replaceChildren(frame);
+      frame.contentDocument.body.innerHTML='<input>';
+      frame.contentDocument.querySelector('input').value=id;
+      return {id, frame, doc:frame.contentDocument};
+    }
+    const first=embed('first');
+    wb.hidePanel('later');
+    const later=embed('later');
+    const opened=wb.showPanel('later');
+    root.style.transformOrigin='0 0';
+    root.style.transform='scale(.8)';
+    const applied=wb.applyWorkspace({layout:split('horizontal',[stack(['later']),stack(['first'])]),hidden:[]});
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const errors=[later,first].map(({id, frame})=>{
+      const rect=frame.getBoundingClientRect();
+      const slot=root.querySelector('[data-portal-workbench-panel-slot="'+id+'"]')?.getBoundingClientRect();
+      return slot ? Math.max(...['x','y','width','height'].map(axis=>Math.abs(rect[axis]-slot[axis]))) : null;
+    });
+    const documents=[first,later].map(({frame,doc})=>doc===frame.contentDocument && doc.querySelector('input').value);
+    wb.destroy();
+    root.style.transform='';
+    return {opened,applied,failures,documents,errors};
+  });
+  console.log(engine,'compatibility',JSON.stringify(result));
+  assert.equal(result.opened,true);
+  assert.equal(result.applied,true);
+  assert.deepEqual(result.failures,[]);
+  assert.deepEqual(result.documents,['first','later']);
+  assert.ok(result.errors.every(value=>value!==null && value<2));
 }

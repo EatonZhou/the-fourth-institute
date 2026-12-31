@@ -86,29 +86,52 @@ export default (function (global) {
       return frames;
     }
 
+    function parkPanelElement(descriptor) {
+      if (typeof parking.moveBefore === "function") return mountPanelElement(parking, descriptor.element);
+      // A hidden panel can load a live document at any time. Give it a
+      // connected frame before that happens, even on the first render.
+      const frame = renderPanelFrame(descriptor, false, false, canvas);
+      delete frame.dataset.portalWorkbenchPanelSlot;
+      if (mountPanelElement(frame, descriptor.element)) return true;
+      frame.remove();
+      return false;
+    }
+
     function reconcilePanelMounts(frames) {
-      for (const { id, element } of descriptors.values()) {
-        const target = frames.get(id) || parking;
+      for (const descriptor of descriptors.values()) {
+        const { id, element } = descriptor;
+        const slot = frames.get(id);
         const frame = element.parentElement;
-        // Keep only a verified live frame owned by this canvas. An atomic
-        // move that throws or has no effect must still fail the transaction.
-        if (target !== frame && typeof target.moveBefore !== "function" && element.isConnected
+        // Only reuse a frame owned by this canvas. A failed native move
+        // must still reject the transaction.
+        if (typeof (slot || parking).moveBefore !== "function" && slot !== frame
             && frame?.dataset.portalWorkbenchPanelFrame === id && frame.closest(".portalWorkbenchCanvas") === canvas
-            && (retained.has(frame) || requiresConnection(element))) continue;
-        if (!mountPanelElement(target, element)) return false;
+            && (!slot || retained.get(frame)?.slot === slot || (element.isConnected && requiresConnection(element)))) continue;
+        if (slot ? !mountPanelElement(slot, element) : !parkPanelElement(descriptor)) return false;
       }
       return true;
     }
 
     function positionFrames() {
       if (shellState.destroyed || !retained.size) return;
-      const origin = canvas.getBoundingClientRect();
       const boxes = [];
       for (const [frame, { slot }] of retained) {
         if (slot && !slot.hidden) boxes.push([frame, slot.getBoundingClientRect()]);
       }
+      if (!boxes.length) return;
+      const origin = canvas.getBoundingClientRect();
+      // Client rectangles include ancestor scaling. Absolute coordinates
+      // must be expressed in the canvas's own CSS pixels.
+      const scaleX = origin.width / canvas.offsetWidth || 1;
+      const scaleY = origin.height / canvas.offsetHeight || 1;
+      const offsetX = canvas.scrollLeft - canvas.clientLeft;
+      const offsetY = canvas.scrollTop - canvas.clientTop;
       for (const [frame, rect] of boxes) {
-        const bounds = { left: rect.left - origin.left, top: rect.top - origin.top, width: rect.width, height: rect.height };
+        const bounds = {
+          left: (rect.left - origin.left) / scaleX + offsetX,
+          top: (rect.top - origin.top) / scaleY + offsetY,
+          width: rect.width / scaleX, height: rect.height / scaleY,
+        };
         for (const [key, value] of Object.entries(bounds)) {
           if (frame.style[key] !== value + "px") frame.style[key] = value + "px";
         }
@@ -199,6 +222,9 @@ export default (function (global) {
         }
         if (element.parentElement !== originalParent) complete = false;
       });
+      for (const frame of canvas.querySelectorAll(":scope > [data-portal-workbench-panel-frame]")) {
+        if (!frame.hasChildNodes()) frame.remove();
+      }
       return complete;
     }
 
@@ -223,7 +249,7 @@ export default (function (global) {
     function parkPanelFrame(frame, descriptor) {
       // An immovable frame needs a fresh layout so that its ancestors
       // can be retired without keeping a second set of stack handlers.
-      if (descriptor && frame.contains(descriptor.element) && !mountPanelElement(parking, descriptor.element)) return false;
+      if (descriptor && frame.contains(descriptor.element) && !parkPanelElement(descriptor)) return false;
       frame.remove();
       return true;
     }

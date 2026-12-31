@@ -49,6 +49,30 @@ async function atomicFailure(options) {
       assert.ok(element.textContent.includes(content), 'failed commit preserves content');
       assert.ok(roots.includes(element) && element.isConnected, 'original roots remain connected');
     }
+    // A failed in-place addition must undo the tab and active slot too.
+    assert.ok(wb.applyWorkspace({ layout: stack(['canvas', 'preview', 'navigation'], 'canvas'), hidden: [] }));
+    assert.ok(wb.hidePanel('preview'));
+    const prior = plain(wb.getState().layout);
+    const previewTab = '[data-portal-workbench-tab="preview"]';
+    assert.equal(root.querySelector(previewTab), null);
+    Object.defineProperty(w.Element.prototype, 'moveBefore', { configurable: true, writable: true, value() {} });
+    try {
+      assert.equal(wb.showPanel('preview'), false);
+    } finally {
+      if (descriptor) Object.defineProperty(w.Element.prototype, 'moveBefore', descriptor);
+      else delete w.Element.prototype.moveBefore;
+    }
+    assert.deepEqual(h.errors.splice(0), [
+      'PortalWorkbench fixture preserved the previous layout because a Panel could not be moved atomically.',
+    ]);
+    assert.deepEqual(failures, ['panel-move-unavailable', 'panel-move-unavailable']);
+    assert.deepEqual(plain(wb.getState().layout), prior);
+    assert.equal(root.querySelector(previewTab), null, 'rollback removes the uncommitted tab');
+    assert.equal(root.querySelector('[data-portal-workbench-panel-slot="preview"]'), null);
+    assert.equal(root.querySelector('[data-portal-workbench-tab="canvas"]').getAttribute('aria-selected'), 'true');
+    assert.equal(wb.descriptors.get('canvas').element.parentElement.hidden, false);
+    assert.ok(wb.showPanel('preview'));
+    assert.equal(root.querySelectorAll(previewTab).length, 1);
     await h.settle();
   } finally { await h.cleanup(); }
 }

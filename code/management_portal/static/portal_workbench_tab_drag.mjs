@@ -23,6 +23,7 @@ export default (function (global) {
     } = dependencies;
 
     let activeTab = null;
+    let dragObserver;
     let destroyed = false;
     const previews = new Set();
     function clearPreviews() {
@@ -30,6 +31,9 @@ export default (function (global) {
       previews.clear();
     }
     function finishDrag() {
+      dragObserver?.disconnect();
+      dragObserver = null;
+      document.removeEventListener("visibilitychange", onVisibility);
       clearPreviews();
       activeTab?.classList.remove("is-dragging");
       activeTab = null;
@@ -44,13 +48,15 @@ export default (function (global) {
       global.removeEventListener("keydown", cancelDrag, true);
       global.removeEventListener("pointerdown", finishDrag, true);
     }
+    function onVisibility() { if (document.hidden) finishDrag(); }
     function cancelDrag(event) { if (event.key === "Escape") finishDrag(); }
     function ownsDrag(event) {
       if (!event.dataTransfer?.types.includes(PANEL_TYPE)) return false;
       // The source Workbench owns the hit, even over a nested Workbench.
       if (destroyed || activeDrag?.canvas !== canvas) return false;
       event.stopPropagation();
-      return !isLayoutLocked();
+      if (!activeTab?.isConnected || isLayoutLocked()) { finishDrag(); return false; }
+      return true;
     }
     function showPreview(stackElement, zone) {
       clearPreviews();
@@ -71,6 +77,17 @@ export default (function (global) {
         activeDrag = { canvas, panelId, finish: finishDrag };
         tab.classList.add("is-dragging");
         document.body.classList.add("draggingWorkbenchTab");
+        // Removing a source tab can suppress dragend. A parent Workbench
+        // can also lock the layout without a pointer or keyboard event.
+        dragObserver = new MutationObserver(() => {
+          if (!tab.isConnected || !tab.draggable || isLayoutLocked()) finishDrag();
+        });
+        // Only the source path matters, not changes within panel content.
+        for (let parent = tab.parentElement; parent; parent = parent.parentElement) {
+          dragObserver.observe(parent, { childList: true });
+        }
+        dragObserver.observe(tab, { attributes: true, attributeFilter: ["draggable"] });
+        document.addEventListener("visibilitychange", onVisibility);
         global.addEventListener("dragend", finishDrag, true);
         global.addEventListener("drop", finishDrag);
         global.addEventListener("blur", finishDrag);
