@@ -191,6 +191,10 @@ class PortalSlashCommandsTest(unittest.TestCase):
             )
             self.assertEqual(reconciled, {"collaboration_mode": "plan"})
             service.return_value.runtime_catalog.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "unlisted-current"):
+                codex_runtime_settings.validate_codex_runtime_updates(
+                    current, {"reasoning_effort": "high"}, account_id="bound-account",
+                )
             selected = codex_runtime_settings.validate_codex_runtime_updates(
                 current,
                 {"model": "limited-model"},

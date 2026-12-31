@@ -726,15 +726,18 @@ def test_new_resident_session_account_is_independent_of_project(resident_record)
     assert request.metadata["project_id"] == project_id
 
 
-def test_execution_reconciles_a_stale_provider_tuple_before_submission(
+@pytest.mark.parametrize("automatic", [False, True])
+def test_execution_rejects_a_stale_model_without_rewriting_settings(
+    automatic: bool,
     resident_record: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """执行提交前按当前账号修正过期模型设置"""
+    """普通提交不能以目录变化为由自动换模型"""
     stale = resident_runtime_settings.merge_settings(
         resident_runtime_domain.read_resident_runtime_settings(resident_record),
         {
             "model": "deleted-model",
+            "auto_switch_on_quota": automatic,
             "reasoning_effort": "xhigh",
             "service_tier": "priority",
         },
@@ -759,29 +762,20 @@ def test_execution_reconciles_a_stale_provider_tuple_before_submission(
         catalog,
     )
 
-    request = resident_execution_domain._build_resident_execution_request(
-        resident_record,
-        {
-            "actor": "CASE-A",
-            'execution_id': "job_provider_catalog_drift",
-            "user_message_id": "message_provider_catalog_drift",
-            "message": "continue after catalog change",
-        },
-    )
+    with pytest.raises(ValueError, match="deleted-model"):
+        resident_execution_domain._build_resident_execution_request(
+            resident_record,
+            {
+                "actor": "CASE-A",
+                'execution_id': "job_provider_catalog_drift",
+                "user_message_id": "message_provider_catalog_drift",
+                "message": "continue after catalog change",
+            },
+        )
 
-    persisted = resident_runtime_domain.read_resident_runtime_settings(resident_record)
-    assert {
-        field: persisted[field]
-        for field in ("model", "reasoning_effort", "service_tier")
-    } == {
-        "model": "replacement-model",
-        "reasoning_effort": "medium",
-        "service_tier": "",
-    }
     canonical = resident_record_domain.find_resident(str(resident_record["resident_id"]))
-    assert request.runtime_options["runtime_settings"]["model"] == "replacement-model"
-    assert request.runtime_options["runtime_settings"]["reasoning_effort"] == "medium"
-    assert "service_tier" not in request.runtime_options
+    assert resident_runtime_domain.read_resident_runtime_settings(canonical) == stale
+    assert canonical.get("backend_route_id") == resident_record.get("backend_route_id")
     assert set(catalog_accounts) == {"zero"}
 
 

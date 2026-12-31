@@ -108,3 +108,13 @@ def test_fork_resets_quota_policy_even_if_target_also_has_settings():
 def test_quota_policy_rejects_invalid_preferences(invalid):
     with pytest.raises(ValueError):
         resident_runtime_payload.runtime_settings_updates_from_payload(invalid)
+
+
+def test_restart_cannot_replace_selected_model_with_catalog_default(monkeypatch):
+    monkeypatch.setattr(resident_runtime_domain, "read_resident_runtime_settings",
+                        lambda _: {"model": "astra", "auto_switch_on_quota": False})
+    adapter = SimpleNamespace(reconcile=lambda *_: {"model": "luna"})
+    definition = SimpleNamespace(runtime_adapter=lambda: adapter)
+    target = SimpleNamespace(definition=definition, provider="codex", route="one", source_provider="codex")
+    with pytest.raises(ValueError, match="astra"):
+        resident_restart_domain._target_runtime_settings({}, {}, target, "CASE-A")

@@ -40,7 +40,10 @@ def test_unbound_auto_intake_tracks_execution_account(catalog, monkeypatch):
     store = resident_catalog.get_catalog().state_store
     record = store.resident_record(rid)
     record.update(intake_open=False, intake_transition_id="quota:old",
-                  execution_settings={"account_selection": "auto", "model": "model", "reasoning_effort": "high"})
+                  execution_settings={"account_selection": "auto", "auto_switch_on_quota": True,
+                                      "model": "model", "reasoning_effort": "high"})
+    disabled = dict(record, execution_settings=dict(record["execution_settings"], auto_switch_on_quota=False))
+    assert default_backend.configuration(disabled, {}) is None
     store.put_resident_record(rid, record, commit_intake=True, commit_configuration=True)
     one, two = [dict(account("codex_" + route, 0), backend_route_id=route) for route in ("one", "two")]
     for item in (one, two):

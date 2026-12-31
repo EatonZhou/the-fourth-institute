@@ -604,6 +604,10 @@ def _target_runtime_settings(
     if definition and native_updates:
         checked = definition.runtime_adapter().validate_updates(definition, target_route, target_runtime_settings, native_updates)
         target_runtime_settings = definition.runtime_adapter().reconcile(definition, target_route, {**target_runtime_settings, **checked})
+    if definition:
+        resident_runtime_domain.require_selected_model(
+            body.get("model") or current_settings.get("model"), target_runtime_settings,
+        )
     if definition and "account_selection" in body:
         from management_portal.execution.accounts.selection_contract import mode
         target_runtime_settings["account_selection"] = mode(body["account_selection"])

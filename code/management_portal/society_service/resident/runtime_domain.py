@@ -445,6 +445,15 @@ def resident_settings_revision(record: dict[str, Any], settings: dict[str, Any])
     )
 
 
+def require_selected_model(model: str | None, resolved: dict[str, Any]) -> None:
+    """Catalog defaults may fill an empty selection, never replace an existing one."""
+    if model and resolved.get("model") != model:
+        raise ValueError(
+            f"该账号无法使用已选模型 {model}，已保留原设置。"
+            "请手动切换到支持该模型的账号或选择其他模型后重试。"
+        )
+
+
 def reconcile_resident_codex_runtime_configuration(
     record: dict[str, Any],
 ) -> dict[str, Any]:
@@ -467,6 +476,7 @@ def reconcile_resident_codex_runtime_configuration(
             if resident_backend.execution_account(current) != account or read_resident_runtime_settings(current) != before:
                 record = current
                 continue
+            require_selected_model(before.get("model"), resolved)
             current["backend_route_id"] = route
             current["updated_at"] = resident_domain_common.now_iso()
 

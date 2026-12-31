@@ -34,7 +34,10 @@ def require_backend_use(record, provider, route_id):
 
 
 def selection_mode(record):
-    return (record.get("execution_settings") or {}).get("account_selection", "fixed")
+    settings = record.get("execution_settings") or {}
+    if record.get("backend_route_id") and settings.get("auto_switch_on_quota") is not True:
+        return "fixed"
+    return settings.get("account_selection", "fixed")
 
 
 def _needs_account_route(backend, route_id):

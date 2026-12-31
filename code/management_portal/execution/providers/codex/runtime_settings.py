@@ -197,7 +197,7 @@ def validate_codex_runtime_updates(
     resolved = resolve_codex_runtime_configuration(
         candidate,
         account_id=account_id,
-        explicit_fields=set(checked) & set(CODEX_PROVIDER_CONFIGURATION_FIELDS),
+        explicit_fields=(set(checked) & set(CODEX_PROVIDER_CONFIGURATION_FIELDS)) | {"model"},
     )
     reconciled = any(
         resolved[field] != before[field]
