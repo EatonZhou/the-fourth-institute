@@ -15,7 +15,7 @@ const declarations = homeStatements();
 const names = ['accountConcurrencyRows', 'accountConcurrencyHtml', 'accountThresholdHtml', 'accountIntervalHtml',
   'accountSettingsPending', 'accountQuotaWindowIsStale', 'accountQuotaWindows', 'accountSummaryQuotaWindows',
   'accountQuotaWarning', 'accountSubscriptionHtml', 'accountBillingUrl', 'accountCreditsHtml', 'accountReloginButton', 'renderAccountDetails',
-  'ensureAccountDetails', 'openAccountDetails', 'syncAccountDetailsButtons'];
+  'ensureAccountDetails', 'openAccountDetails', 'loadAccountDetails', 'loadAccountThresholds', 'syncAccountDetailsButtons'];
 const source = names.map(name => declarations.find(item => item.node.id?.name === name).source).join('\n');
 const results = [];
 
@@ -53,13 +53,18 @@ const results = [];
         window.accountThresholdEdits = new Map();
         window.accountIntervalEdits = new Map();
         window.accountDetails = null;
-        window.snapshot = {total:8,queued_messages:3,intake:{open:5,closed:3},work:{running:2,idle:6},open_resident_ids:['r1'],closed_resident_ids:['r2']};
+        window.snapshot = {account_id:account.account_id,total:8,queued_messages:3,intake:{open:5,closed:3},work:{running:2,idle:6},open_resident_ids:['r1'],closed_resident_ids:['r2']};
         window.loadAgentStatus = () => {};
-        window.loadAccountDetails = details => {details.snapshot=snapshot;renderAccountDetails();};
+        window.PortalInstructionClient = {execute:async name => {
+          if (name === 'ListProviderAccounts') return {accounts:[account]};
+          if (name === 'GetAccountResidentOverview') return snapshot;
+          throw new Error(name);
+        }};
         window.changeAccountResidentsIntake = () => {};
         window.saveAccountConcurrency = window.saveAccountThreshold = window.saveAccountInterval = () => {};
       });
       await page.addScriptTag({path:path.join(assets, 'portal_overlay.js')});
+      await page.addScriptTag({path:path.join(assets, 'portal_refresh_coordinator.js')});
       await page.addScriptTag({content:source});
       await page.evaluate(() => document.querySelector('#trigger').addEventListener('click', event => openAccountDetails(event.currentTarget)));
       await page.click('#trigger');
@@ -99,7 +104,13 @@ const results = [];
       assert.equal(await page.locator('[data-account-action="close"]').evaluate(el=>el===document.activeElement),true);
       if (evidence) await page.screenshot({path:path.join(evidence,`${engine.name()}-account-desktop.png`)});
       await page.locator('[name=maximum]').fill('9');
-      await page.evaluate(() => renderAccountDetails());
+      await page.evaluate(() => {
+        window.snapshot = {...snapshot, intake:{open:0,closed:8},closed_resident_ids:['r1','r2'],open_resident_ids:[]};
+        window.dispatchEvent(new CustomEvent('portal:change', {detail:{domains:['resident'],
+          resident_events:[{resident_id:'r1',event_type:'resident.state.changed'}]}}));
+      });
+      await page.waitForFunction(() => document.querySelector('[data-account-metric="closed"]').textContent === '8');
+      assert(await page.locator('[data-account-action=close-all]').isDisabled());
       assert.equal(await page.locator('[name=maximum]').inputValue(),'9');
       assert.equal(await page.locator('[name=maximum]').evaluate(el=>el===document.activeElement),true,'refresh keeps focus on the maximum field');
       await page.locator('[data-account-action="threshold-help"]').click();

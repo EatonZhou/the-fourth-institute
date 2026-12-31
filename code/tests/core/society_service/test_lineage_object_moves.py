@@ -96,9 +96,12 @@ def test_move_connected_objects_preserves_identity_and_replays(teams, empty_targ
     session = resident_backend.record_session_id(record)
     folder = resident_record_domain.resident_folder_path(record)
     (folder / "sample.txt").write_text("preserved")
+    if empty_target:
+        ok("SetIntakeOpen", {"resident_ids": [member["resident_id"]], "open": False}, actor=ACTOR)
     call = move_call(teams, ids)
     first = execute(call)
     result = first.raise_for_error()
+    assert result["closed_resident_ids"] == ([member["resident_id"]] if empty_target else [])
     assert graph(source)["revision"] > before[0]["revision"]
     assert graph(target)["revision"] > before[1]["revision"]
     assert result["detached"] == []
@@ -122,6 +125,7 @@ def test_move_connected_objects_preserves_identity_and_replays(teams, empty_targ
     assert ok("GetMoveOperation", {"operation_id": result["operation_id"]})["status"] == "completed"
     current = resident_record_domain.find_resident(member["resident_id"])
     assert current["lineage_id"] == target["lineage_id"]
+    assert current["intake_open"] is (not empty_target)
     assert current["owned_workspace_id"] == record["owned_workspace_id"]
     assert resident_backend.record_session_id(current) == session
     assert (resident_record_domain.resident_folder_path(current) / "sample.txt").read_text() == "preserved"

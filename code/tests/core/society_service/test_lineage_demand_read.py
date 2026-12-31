@@ -27,6 +27,17 @@ def test_resident_menu_keeps_direct_family_and_router_without_other_members(line
     assert run("GetLineage", {"lineage_id": lineage, "resident_menu_id": "resident_000000000000"}).error
 
 
+def test_visible_lineage_does_not_grant_private_member_summary_or_menu(lineage):
+    public = resident(lineage, "Public")
+    private = resident(lineage, "Private")
+    db = reads.lineage_aggregate.lineage_catalog_store().state_store.database
+    db.write(lambda c: c.execute("UPDATE residents SET personal_owner_id=%s WHERE resident_id=%s",
+                                 ("another-owner", private)))
+    summary = ok("GetLineage", {"lineage_id": lineage, "node_summary": True, "node_ids": [public, private]})
+    assert [row["id"] for row in summary["lineage"]["nodes"]] == [public]
+    assert run("GetLineage", {"lineage_id": lineage, "resident_menu_id": private}).error
+
+
 def test_lineage_demand_read_projects_only_requested_postgres_facts(lineage, monkeypatch):
     first = resident(lineage, "Reader")
     other = resident(lineage, "Other")

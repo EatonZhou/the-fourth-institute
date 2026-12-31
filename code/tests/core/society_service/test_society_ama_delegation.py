@@ -54,7 +54,8 @@ def test_file_and_lineage_changes_use_precise_resource_and_action(world, monkeyp
     lend(world, resource=WORKSPACE)
     assert lineage_access_policy.file_reaches(CALLER, WORKSPACE, write=False, owner="owner") is (True)
     assert not lineage_access_policy.file_reaches(CALLER, WORKSPACE, write=True, owner="owner")
-def test_exact_resident_can_be_read_without_opening_its_private_parent(world, monkeypatch):
+@pytest.mark.parametrize("visible_home", [False, True])
+def test_private_resident_requires_exact_access_even_after_move(world, monkeypatch, visible_home):
     from management_portal.permission_system import temporary
     monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda actor: True)
     _scheme, engine, _instance = world.implementation.current()
@@ -66,7 +67,8 @@ def test_exact_resident_can_be_read_without_opening_its_private_parent(world, mo
     monkeypatch.setattr(resident_access.get_portal_access_store(), "is_service_actor", lambda actor: True)
     monkeypatch.setattr(resident_catalog.get_catalog(), "get_identity_records", lambda ids: [record])
     monkeypatch.setattr(resident_catalog, "registration_ready", lambda record: True)
-    monkeypatch.setattr(resident_access.resident_lineage_host_port, "actor_lineage_access_records", lambda *args: [])
+    monkeypatch.setattr(resident_access.resident_lineage_host_port, "actor_lineage_access_records",
+                        lambda *args: [{"lineage_id": LINEAGE}] if visible_home else [])
     assert resident_access.visible_resident_records([AMA], CALLER, "portal") == [record]
     assert not personal_ama.reaches(CALLER, "owner", LINEAGE)
     clock[0] = loan["expires_at"]

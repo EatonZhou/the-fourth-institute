@@ -538,6 +538,8 @@
         panel, placement: "bottom", align: "start",
         onClose: event => {
           details.requestVersion += 1;
+          details.live?.destroy();
+          details.live = null;
           details.abort?.abort();
           details.trigger?.setAttribute("aria-expanded", "false");
           if ((event?.key === "Escape" || panel.contains(event?.target)) && details.trigger?.isConnected) details.trigger.focus({ preventScroll: true });
@@ -548,6 +550,7 @@
     }
 
     function destroyAccountDetails() {
+      accountDetails?.live?.destroy();
       accountDetails?.popover.destroy();
       accountDetails?.panel.remove();
       accountDetails = null;
@@ -566,15 +569,47 @@
       const bounds = button.getBoundingClientRect();
       details.popover.open({ x: bounds.left, y: bounds.bottom });
       syncAccountDetailsButtons();
+      details.live?.destroy();
+      details.live = null;
+      const account = executionAccounts(currentAgentStatusData()).find(row => row.account_id === accountId);
+      if (account?.capabilities?.resident_details !== false) {
+        // Invalidate the authorized overview. Never infer membership or counts
+        // from event payloads, which may come from another account or Lineage.
+        details.live = window.PortalRefreshCoordinator.create({
+          key: accountId, keepInvalidationDeadline: true, initialDelay: 30000,
+          interval: 30000, repairInterval: 60000, disconnectDelay: 30000,
+          subscribe: window.PortalRefreshCoordinator.portalSubscription({
+            domains: ["resident", "lineage"], refreshOnAttach: false, debounceMs: 600,
+            matches: change => {
+              if (change.snapshot_required || change.domains?.includes("lineage")) return true;
+              const snapshot = details.snapshot;
+              return change.resident_events?.some(event => {
+                if (event.live || !["resident.state.changed", "resident.queue.changed", "resident.input.state.changed"].includes(event.event_type)) return false;
+                return !snapshot || snapshot.open_resident_ids?.includes(event.resident_id)
+                  || snapshot.closed_resident_ids?.includes(event.resident_id);
+              });
+            },
+          }),
+          fetch: () => loadAccountDetails(details, true),
+        });
+        details.live.start();
+      }
       loadAccountDetails(details);
       details.panel.querySelector('[data-account-action="close"]')?.focus({ preventScroll: true });
     }
 
-    async function loadAccountDetails(details) {
+    async function loadAccountDetails(details, background = false) {
       const accountId = details.accountId;
-      const version = ++details.requestVersion;
-      details.abort?.abort();
-      details.abort = new AbortController();
+      if (background && (details.loading || accountIntakePending.has(accountId))) {
+        details.live?.invalidate({ delay: 600 });
+        return;
+      }
+      if (!background) {
+        details.requestVersion += 1;
+        details.abort?.abort();
+        details.abort = new AbortController();
+      }
+      const version = details.requestVersion;
       if (executionAccounts(currentAgentStatusData()).find(item => item.account_id === accountId)?.capabilities?.resident_details === false) {
         details.loading = false;
         details.error = "";
@@ -584,8 +619,10 @@
       }
       details.loading = true;
       details.error = "";
-      void loadAccountThresholds(details, version);
-      renderAccountDetails();
+      if (!background) {
+        void loadAccountThresholds(details, version);
+        renderAccountDetails();
+      }
       try {
         const scope = executionAccounts(currentAgentStatusData()).find(item => item.account_id === accountId)?.details_scope;
         const snapshot = await window.PortalInstructionClient.execute("GetAccountResidentOverview", { account_id: accountId, account_scope: scope === "model_api" ? scope : "execution" }, { signal: details.abort.signal });
@@ -616,7 +653,7 @@
       const account = executionAccounts(currentAgentStatusData()).find(item => item.account_id === details.accountId);
       let body = "";
       if (account?.capabilities?.resident_details !== false) {
-        body = window.PortalI18n.html`<section class="account-details-stats"><p class="account-details-note">${window.PortalI18n.t("统计范围：你可见的 Resident")}</p>
+        body = window.PortalI18n.html`<section class="account-details-stats"><p class="account-details-note">${window.PortalI18n.t("仅统计你有权查看的 Resident。迁入团队不会自动开放个人权限。")}</p>
       <dl class="account-details-metrics">${metric("total", window.PortalI18n.t("节点总数"), snapshot.total)}${metric("queued_messages", window.PortalI18n.t("待发消息"), snapshot.queued_messages)}</dl>
       <h4>接单状态</h4><dl class="account-details-metrics is-intake">${metric("open", window.PortalI18n.t("Open"), snapshot.intake?.open)}${metric("closed", "Closed", snapshot.intake?.closed)}${snapshot.intake?.unknown ? metric("intake_unknown", window.PortalI18n.t("状态未知"), snapshot.intake.unknown) : ""}</dl>
       <h4>工作状态</h4><dl class="account-details-metrics is-work">${metric("running", window.PortalI18n.t("运行中"), snapshot.work?.running)}${metric("queued", window.PortalI18n.t("排队中"), snapshot.work?.queued)}${metric("idle", window.PortalI18n.t("空闲"), snapshot.work?.idle)}${metric("stopping", window.PortalI18n.t("停止中"), snapshot.work?.stopping)}${snapshot.work?.unknown ? metric("work_unknown", window.PortalI18n.t("状态未知"), snapshot.work.unknown) : ""}</dl>

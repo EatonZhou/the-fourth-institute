@@ -278,11 +278,11 @@ def resident_summary_rows(connection: Any, lineage_id: str, node_ids: list[str] 
     selected = " AND n.node_id=ANY(%s)" if node_ids is not None else ""
     params = (lineage_id, "resident") if node_ids is None else (lineage_id, "resident", node_ids)
     return connection.execute(
-        f"""SELECT n.node_id AS resident_id,n.lineage_id,r.title FROM lineage_nodes n
+        f"""SELECT n.node_id AS resident_id,n.lineage_id,r.title,r.personal_owner_id FROM lineage_nodes n
             JOIN residents r ON r.resident_id=n.node_id
             WHERE n.lineage_id=%s AND n.node_type=%s{selected}
             UNION ALL
-            SELECT n.node_id,n.lineage_id,r.title FROM lineage_node_references ref
+            SELECT n.node_id,n.lineage_id,r.title,r.personal_owner_id FROM lineage_node_references ref
             JOIN lineage_nodes n USING(node_id) JOIN residents r ON r.resident_id=n.node_id
             WHERE ref.lineage_id=%s AND n.node_type=%s{selected} AND n.lineage_id<>ref.lineage_id
             ORDER BY resident_id""",

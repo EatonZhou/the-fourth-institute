@@ -215,10 +215,12 @@ def _visible_batch(requested: list[str], actor_id: str) -> list[dict[str, Any]]:
         record = records_by_id.get(resident_id)
         if record is None or not resident_catalog.registration_ready(record):
             continue
-        if str(record.get("lineage_id") or "").strip() in visible_lineage_ids:
-            visible.add(resident_id)
-        elif record.get("personal_owner_id"):
+        # A move changes membership, not personal ownership. A readable
+        # destination cannot authorize state or controls on a private member.
+        if record.get("personal_owner_id"):
             private.append(record)
+        elif str(record.get("lineage_id") or "").strip() in visible_lineage_ids:
+            visible.add(resident_id)
     visible.update(row["resident_id"] for row in readable_records(private, actor_id))
     return [records_by_id[rid] for rid in requested if rid in visible]
 

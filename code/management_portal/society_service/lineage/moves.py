@@ -202,10 +202,11 @@ def move_lineage_subgraph(lineage_id: str, payload: dict[str, Any], actor: str) 
 
             _record_move_operation(operation_id, lineage_id, target_id, plan, operations, actor)
 
-        operations = resident_domain.move_resident_identities(lineage_id, target_id, plan["resident_ids"], actor, commit_graphs)
+        operations, closed_ids = resident_domain.move_resident_identities(lineage_id, target_id, plan["resident_ids"], actor, commit_graphs)
         return {key: value for key, value in plan.items() if key not in {"source", "target"}} | {
             "source_lineage_id": lineage_id, "target_lineage_id": target_id,
             "operations": operations, "workspace_pending": bool(operations),
+            "closed_resident_ids": closed_ids,
             "operation_id": operation_id,
         }
 
@@ -259,6 +260,7 @@ def move_lineage_resident(lineage_id: str, payload: dict[str, Any], actor: str) 
         "target_lineage_id": target_id,
         "operation_id": result["operation_id"],
         "workspace_pending": result["workspace_pending"],
+        "closed_resident_ids": [resident_id] if result.get("intake_open") is False else [],
         "family_id": family["id"] if family is not None else "",
         "detached": plan["detached"],
     }

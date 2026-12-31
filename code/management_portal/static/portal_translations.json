@@ -35136,9 +35136,9 @@
     "en": "Unified ID, or unified ID plus internal path",
     "zh-CN": "统一 ID，或统一 ID 加内部路径"
   },
-  "统计范围：你可见的 Resident": {
-    "en": "Statistics scope: Residents visible to you",
-    "zh-CN": "统计范围：你可见的 Resident"
+  "仅统计你有权查看的 Resident。迁入团队不会自动开放个人权限。": {
+    "en": "Only Residents you can view are counted. Moving a Resident into a team does not grant access to private Residents.",
+    "zh-CN": "仅统计你有权查看的 Resident。迁入团队不会自动开放个人权限。"
   },
   "继承了来源的 {p0} 条消息，显示在下方。": {
     "en": "Inherited {p0} messages from the source, shown below.",

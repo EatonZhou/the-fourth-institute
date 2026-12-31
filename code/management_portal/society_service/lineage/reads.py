@@ -574,6 +574,10 @@ def get_lineage_slice(lineage_id: str, actor: str, *, wire_ids: list[str] | None
             blocks = family_storage.resident_menu_blocks(connection, lineage_id, resident_menu_id)
             node_ids = [resident_menu_id] + [b["family"]["router"] for b in blocks if b["family"].get("router")]
         residents = graph_storage.resident_summary_rows(connection, lineage_id, node_ids)
+        private = [dict(item) for item in residents if item["personal_owner_id"]]
+        if private:
+            readable = {item["resident_id"] for item in resident_access.readable_records(private, actor_id)}
+            residents = [item for item in residents if not item["personal_owner_id"] or item["resident_id"] in readable]
         if resident_menu_id is not None:
             if not any(item["resident_id"] == resident_menu_id and item["lineage_id"] == lineage_id for item in residents):
                 raise KeyError("Resident not found in Lineage")

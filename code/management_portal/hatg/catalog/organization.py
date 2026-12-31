@@ -89,7 +89,7 @@ DECLARATIONS = (
         P("busy_resident_ids", "array", "dry_run：正在执行的 Resident"),
         P("blockers", "array", "dry_run：阻止改名的挂载与服务"),
     ), mutates=True, target="project_id", owner="resource"),
-    _d("MoveLineageObjects", (On("lineage_id", "lineage"), On("target_lineage_id", "lineage", optional=True)), "把一组对象及其中的 Resident 原子迁移到目标 Lineage，保留身份、会话和运行游标。", (R("lineage_id", description="对象当前所属的源 Lineage"),
+    _d("MoveLineageObjects", (On("lineage_id", "lineage"), On("target_lineage_id", "lineage", optional=True)), "把一组对象及其中的 Resident 原子迁移到目标 Lineage，保留身份、会话、运行游标、接单状态和个人权限。迁移自带执行保护，不要为迁移调用 SetIntakeOpen 关单。", (R("lineage_id", description="对象当前所属的源 Lineage"),
         R("object_ids", "array", "要迁移的 Resident、组件或 Function Block，至少一个；所在 Function Block 整体迁移",
           items={"type": "string"}),
         P("target_lineage_id", description="省略时迁入一个新 Lineage"),
@@ -99,6 +99,7 @@ DECLARATIONS = (
         R("source_lineage_id", description="迁出的源 Lineage"),
         R("target_lineage_id", description="迁入的目标 Lineage；省略参数时为新建的 Lineage"),
         R("detached", "array", "被断开的关系"),
+        R("closed_resident_ids", "array", "迁移时仍关闭接单且你可读的成员。若为本次迁移临时关闭，完成后只恢复原先开启且仍应开启的成员。", items={"type": "string"}),
     ), mutates=True, target="object_ids"),
     _d("GetMoveOperation", FIXED, "读取一次迁移操作的阶段和终态。", (
         R("operation_id", description="MoveLineageObjects 返回的操作 ID"),

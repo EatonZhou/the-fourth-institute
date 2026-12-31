@@ -10,7 +10,7 @@ from management_common.actor_identity import canonical_actor_id
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from . import backend as resident_backend, catalog as resident_catalog, conversation_projection_domain as resident_conversation_projection_domain, conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, intake_domain as resident_intake_domain, lifecycle_domain as resident_lifecycle_domain, lineage as resident_lineage, record_domain as resident_record_domain, state as resident_state, workspace_domain as resident_workspace_domain
 from ..domain_ports import resident_lineage_host_port
-from .access import ensure_resident_visible_to_actor
+from .access import ensure_resident_visible_to_actor, readable_records
 
 
 def derived_resident_title_is_generated(resident: Mapping[str, Any]) -> bool:
@@ -359,7 +359,7 @@ def rename_resident_identity(resident_id: str, actor: str, title: str) -> dict:
 def move_resident_identities(
     source_id: str, target_id: str, resident_ids: list[str], actor: str,
     commit_graphs: Callable[[dict[str, dict[str, Any]], list[dict[str, Any]]], None],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[str]]:
     """Publish a batch membership transition and workspace intents in one transaction.
 
     The Lineage owner holds both graph scopes; this owner takes sorted Resident
@@ -418,8 +418,10 @@ def move_resident_identities(
                 projections[resident_id] = _resident_lineage_node_projection(record)
                 operation_id = resident_workspace_domain.enqueue_resident_lineage_move(record, transfer, source_id, previous_path)
                 operations.append({"resident_id": resident_id, "operation_id": operation_id})
+            closed = (record for record, _, _ in prepared if record.get("intake_open") is False)
+            closed_ids = [row["resident_id"] for row in readable_records(closed, actor)]
             commit_graphs(projections, operations)
-            return operations
+            return operations, closed_ids
 
         try:
             result = resident_catalog.get_catalog().state_store.membership_transaction(commit)
