@@ -149,6 +149,32 @@ def _addressed_to(notification: dict[str, Any], actor: str) -> bool:
     return any(str(name).casefold() == actor.casefold() for name in notification.get("recipients") or [])
 
 
+def _project_recovery_notices(groups):
+    """Keep the original receipt and unread identity, but retire stale instructions."""
+    from ..resident.conversation_stream import get_repository
+
+    notices = {}
+    for group in groups:
+        for item in group["notifications"]:
+            if item["created_by"] != "portal" or not item["id"].startswith("work-recovery:"):
+                continue
+            rid, _, mid = item["id"].removeprefix("work-recovery:").partition(":")
+            if rid.startswith("resident_") and mid and ":" not in mid:
+                notices[(rid, mid)] = item
+    if not notices:
+        return
+    states = get_repository().input_statuses_by_id(list(notices))
+    for pair, item in notices.items():
+        state = states.get(pair, {}).get("state")
+        if state == "completed":
+            item.update(title="Family 原输入已完成", severity="success",
+                        message=f"原输入 {pair[1]} 已完成，无需手动恢复。")
+        elif state in {"running", "cancelled"}:
+            label = "正在执行" if state == "running" else "已取消"
+            item.update(title=f"Family 原输入{label}", severity="info",
+                        message=f"原输入 {pair[1]} {label}。")
+
+
 def list_actor_notifications(actor: str, lineage_ids=None) -> list[dict[str, Any]]:
     """Notifications addressed to ``actor``, grouped by Lineage ("" for none, listed only without ``lineage_ids``)."""
 
@@ -164,4 +190,5 @@ def list_actor_notifications(actor: str, lineage_ids=None) -> list[dict[str, Any
                 "lineage_id": record["lineage_id"], "title": record["title"],
                 "notifications": notifications,
             })
+    _project_recovery_notices(result)
     return result

@@ -170,7 +170,15 @@ def _notify_steward_blocked(record: Mapping[str, Any], message_id: str, reason: 
     if recovery_entry(record, message_id).get("owner_notified"):
         return
     from ..family.owners import recovery_recipients
-    message = resident_conversation_stream.get_repository().message(str(record["resident_id"]), message_id)
+    from ..family.recovery import routed_request_completed
+    repo = resident_conversation_stream.get_repository()
+    rid = str(record["resident_id"])
+    message = repo.message(rid, message_id)
+    if routed_request_completed(record, message_id, message or {}):
+        return  # Steward review still owns the failed task and its delivery receipt.
+    current = repo.input_statuses_by_id([(rid, message_id)], fresh=True).get((rid, message_id), {})
+    if current.get("state") in {"completed", "cancelled", "running"}:
+        return
     owners = recovery_recipients(record, message or {})
     if owners:
         lineage_human_notifications.create_notification(

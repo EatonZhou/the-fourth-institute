@@ -305,18 +305,12 @@ def relay_completed(facade, request_id):
             repository.set_input_state(*key, "completed")
 
 
-def route_task_failed(resident_id: str, message_id: str) -> None:
-    """Project an admitted Router input's failure without requiring a Trigger Path."""
+def _route_source(router, message_id, original):
+    """Only the witnessed Router task can speak for a facade request."""
     from ..resident import record_domain as resident_record_domain; from ..graph import paths as trigger_paths
 
-    router = resident_record_domain.find_resident(resident_id)
-    if not router:
-        return
+    resident_id = router["resident_id"]
     repository = resident_conversation_stream.get_repository()
-    state = _state(repository, resident_id, message_id)
-    if state["state"] != "failed":
-        return
-    original = repository.message(resident_id, message_id) or {}
     ref = repository.message_business_ref(resident_id, message_id)
     source = relay_marks.parse_relay_mark(ref.removeprefix("family-route/")) if ref.startswith("family-route/") else None
     family = router.get("family") or {}
@@ -331,10 +325,38 @@ def route_task_failed(resident_id: str, message_id: str) -> None:
     payload = event.get("payload") or {}
     witnessed = (event.get("type") == "resident.message_received"
                  and (payload.get("resident_id"), payload.get("message_id")) == source)
-    if not witnessed:
+    return (facade, source[1]) if witnessed else None
+
+
+def routed_request_completed(router, message_id, original):
+    """A completed relay is evidence against asking the owner to replay the Router."""
+    if (router.get("family") or {}).get("role") != "router":
+        return False
+    source = _route_source(router, message_id, original)
+    if not source:
+        return False
+    facade, mid = source
+    status = _request_statuses(facade, [mid], status_only=True)[mid]
+    return bool(status.get("member_message_id") and status["state"] == "completed")
+
+
+def route_task_failed(resident_id: str, message_id: str) -> None:
+    """Project an admitted Router input's failure without requiring a Trigger Path."""
+    from ..resident import record_domain as resident_record_domain
+
+    router = resident_record_domain.find_resident(resident_id)
+    if not router:
+        return
+    repository = resident_conversation_stream.get_repository()
+    state = _state(repository, resident_id, message_id)
+    if state["state"] != "failed":
+        return
+    original = repository.message(resident_id, message_id) or {}
+    source = _route_source(router, message_id, original)
+    if not source:
         return
     routing_failed({"occurred_at": original.get("created_at"), "payload": {
-        "resident_id": source[0], "message_id": source[1],
+        "resident_id": source[0]["resident_id"], "message_id": source[1],
     }}, str((state.get("error") or {}).get("message") or "Family Router 执行失败"),
         error_code=str((state.get("error") or {}).get("code") or ""))
 

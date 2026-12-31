@@ -203,6 +203,51 @@ def test_answer_and_organization_requests_can_reach_own_steward(quota_family, ty
         assert family_facade.relay_links(facade)[answer]["resident_id"] == f.member
 
 
+def test_completed_relay_does_not_request_replay_of_failed_router(quota_family, monkeypatch):
+    from management_portal.society_service.family import recovery
+    from management_portal.society_service.resident import work_recovery
+
+    f = quota_family
+    repo = resident_conversation_stream.get_repository()
+    target = relay_domain.relay_message(f.facade, f.message, f.member, ACTOR)["message_id"]
+    router = {**_record(f.spare), "family": {"role": "router", "family_id": "fbi_test"}}
+    mid = "msg_" + "a" * 32
+    monkeypatch.setattr(recovery, "_route_source", lambda *args: (_record(f.facade), f.message))
+    assert not recovery.routed_request_completed(router, mid, {})
+    repo.set_input_state(f.member, target, "completed")
+    assert recovery.routed_request_completed(router, mid, {})
+    monkeypatch.setattr(family_facade, "is_operating_role", lambda record: True)
+    monkeypatch.setattr("management_portal.society_service.family.owners.recovery_recipients",
+                        lambda *args: pytest.fail("already delivered"))
+    work_recovery._notify_steward_blocked(router, mid, "timeout")
+
+
+def test_recovery_notification_follows_exact_input_and_preserves_receipt(quota_family):
+    f = quota_family
+    repo = resident_conversation_stream.get_repository()
+    lid = _record(f.steward)["lineage_id"]
+    mid = "msg_" + "b" * 32
+    key = f"work-recovery:{f.steward}:{mid}"
+    failed = repo.set_input_state(f.steward, mid, "failed")
+    repo.set_input_state(f.member, mid, "completed")
+    original = lineage_human_notifications.create_notification(
+        lid, title="需恢复", message="请手动恢复", severity="error", recipients=[ACTOR],
+        notification_id=key, created_by="portal")["notification"]
+
+    def read():
+        return next(item for group in lineage_human_notifications.list_actor_notifications(ACTOR, [lid])
+                    for item in group["notifications"] if item["id"] == key)
+
+    assert read() == original
+    assert repo.inputs.resolve_verified_delivery(f.steward, mid, failed["updated_at"], f.spare, "review")
+    resolved = read()
+    assert resolved["severity"] == "success" and "无需手动恢复" in resolved["message"]
+    assert resolved["created_at"] == original["created_at"]
+    stored = next(n for group in lineage_human_notifications.get_lineage_data_store().human_notification_records([lid])
+                  for n in group["runtime"]["notifications"] if n["id"] == key)
+    assert stored == original
+
+
 def test_blocked_steward_recovery_notifies_only_the_failed_inputs_human(quota_family, monkeypatch):
     """steward 恢复受阻仅通知失败输入的人类发起者
 
