@@ -55,3 +55,22 @@ def test_rail_restored_panel_collapses_to_nothing():
         ["node", "--test", str(source)], capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_workbench_controls_in_browser():
+    """工作台键盘切换与焦点、分栏手势中断、窄容器布局菜单及移动面板操作。
+
+    :risk: no-external-side-effects
+    :profiles: local.fixture
+    """
+    from management_portal.features.test_framework import slots
+    source = Path(__file__).with_name("javascript") / "workbench_controls.browser.cjs"
+    lease = slots.acquire('browser', 1, stop=lambda: False)
+    try:
+        result = subprocess.run(
+            ["node", str(source)], capture_output=True, text=True, timeout=90,
+        )
+        print(result.stdout, end="")
+        assert result.returncode == 0, result.stdout + result.stderr
+    finally:
+        lease.release()

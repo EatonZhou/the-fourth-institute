@@ -111,7 +111,7 @@ export default (function (global) {
       };
       if (locked) collectTabGroups(shellState.model);
       const signature = JSON.stringify(tabGroups.map(node => [node.id, node.children.map(child => (
-        [child.panelId, descriptors.get(child.panelId).title, shellState.collapsed.has(child.panelId)]
+        [child.panelId, shellState.collapsed.has(child.panelId)]
       ))]));
       if (signature !== fixedSwitcherSignature) {
         fixedSwitcherSignature = signature;
@@ -133,7 +133,14 @@ export default (function (global) {
           fixedSwitchers.append(select);
         });
       }
-      tabGroups.forEach((node, index) => { fixedSwitchers.children[index].value = node.activePanelId; });
+      tabGroups.forEach((node, index) => {
+        const select = fixedSwitchers.children[index];
+        for (const option of select.options) {
+          const title = descriptors.get(option.value).title;
+          if (option.textContent !== title) option.textContent = title;
+        }
+        select.value = node.activePanelId;
+      });
       fixedSwitchers.hidden = !locked || !fixedSwitchers.childElementCount || global.PortalResponsive?.isMobile?.() === true;
       toolbar.hidden = inherited && fixedSwitchers.hidden;
       chromeBefore.forEach(before => {

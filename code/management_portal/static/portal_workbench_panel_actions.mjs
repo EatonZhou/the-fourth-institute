@@ -10,7 +10,7 @@ export default (function (global) {
     "descriptors", "findNode", "findPanel", "firstStack", "hiddenPanelsForLayout", "id", "isLayoutLocked",
     "lastOpenTargetByType", "minimumForNode", "normalizeCurrent", "normalizeNode", "options", "panelIds", "panelNode",
     "panelPlacement", "persist", "placements", "refreshTabTitle", "registerPanelCommands", "removePanelFromNode", "render", "renderMenu", "replaceNode", "root",
-    "runtimeContext", "shellState", "splitNode", "stackNode", "unregisterPanelCommands",
+    "runtimeContext", "shellState", "splitNode", "stackNode", "syncLayoutLock", "unregisterPanelCommands",
   ]);
 
   function createPanelActions(dependencies) {
@@ -21,7 +21,7 @@ export default (function (global) {
       findNode, findPanel, firstStack, hiddenPanelsForLayout, id, isLayoutLocked, lastOpenTargetByType,
       minimumForNode, normalizeCurrent, normalizeNode, options, panelIds, panelNode, panelPlacement, persist, placements,
       refreshTabTitle, registerPanelCommands, removePanelFromNode, render, renderMenu, replaceNode, root, runtimeContext, shellState, splitNode,
-      stackNode, unregisterPanelCommands,
+      stackNode, syncLayoutLock, unregisterPanelCommands,
     } = dependencies;
 
     function focusPanel(panelId) {
@@ -273,6 +273,7 @@ export default (function (global) {
           .find(node => node.closest(".portalWorkbenchCanvas") === canvas);
       if (tab) {
         refreshTabTitle(tab, descriptor);
+        if (isLayoutLocked()) syncLayoutLock();
         renderMenu();
         if (descriptor.restoreOnReload) persist();
       } else {

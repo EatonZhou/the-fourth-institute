@@ -2433,8 +2433,11 @@ export default (function () {
       this.pendingSnapshot = null;
       this.detail = null;
       this.residentProjection = null;
+      // A 404 also covers targets that are not visible to this viewer.
       this.showError(
-        deleted || status === 404 ? window.PortalI18n.t("该 Resident 已删除或不存在。") : window.PortalI18n.t("没有查看这个 Resident 的权限。"),
+        deleted ? window.PortalI18n.t("该 Resident 已删除或不存在。")
+          : status === 404 ? window.PortalI18n.t("Resident 暂不可用")
+          : window.PortalI18n.t("没有查看这个 Resident 的权限。"),
         {
           title,
           subtitle: window.PortalI18n.t("Resident 不可用"),

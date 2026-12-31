@@ -113,7 +113,9 @@ export default (function (global) {
       // Only a live gesture owns global listeners and the removal observer.
       // Captured nodes can disappear when their layout is replaced or destroyed.
       const observer = new MutationObserver(() => {
-        if (!handle.isConnected) finish?.(new Event("pointercancel"));
+        if (!handle.isConnected || handle.hidden || handle.getAttribute("aria-disabled") === "true") {
+          finish?.(new Event("pointercancel"));
+        }
       });
       const listeners = [
         [global, "pointermove", move, true],
@@ -136,7 +138,10 @@ export default (function (global) {
         options.onDone?.({ event: doneEvent, start });
       };
       listeners.forEach(([target, type, listener, capture]) => target.addEventListener(type, listener, capture));
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      for (let parent = handle.parentElement; parent; parent = parent.parentElement) {
+        observer.observe(parent, { childList: true });
+      }
+      observer.observe(handle, { attributeFilter: ["hidden", "aria-disabled"] });
       try { handle.setPointerCapture?.(pointerId); }
       catch { finish(event); return; }
       event.preventDefault();
@@ -179,9 +184,17 @@ export default (function (global) {
       options.onDone?.({ event, start, keyboard: true });
       syncSeparatorAria(handle, options, event);
     };
+    const sync = () => syncSeparatorAria(handle, options);
     handle.addEventListener("keydown", keydown);
-    syncSeparatorAria(handle, options);
+    handle.addEventListener("focus", sync);
+    // Workbench builds split trees while detached. Measure once connected.
+    const frame = handle.isConnected ? null : requestAnimationFrame(() => {
+      if (handle.isConnected && !handle.hidden) sync();
+    });
+    if (handle.isConnected) sync();
     return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      handle.removeEventListener("focus", sync);
       handle.removeEventListener("keydown", keydown);
       delete handle.dataset[boundKey];
     };
@@ -325,7 +338,7 @@ export default (function (global) {
       }, event);
     };
     const done = ({ event, start }) => {
-      const size = Number(options.readSize(event) || start?.size || 0);
+      const size = Number((handle.isConnected && options.readSize(event)) || start?.size || 0);
       if (options.store && options.stateKey) options.store.write({ [options.stateKey]: size });
       options.onDone?.(size, { event, start });
     };
@@ -1067,12 +1080,12 @@ export default (function (global) {
       render: (...args) => render(...args), replaceNode, shellState, splitNode, stackNode,
     });
 
-    const { refreshNode, refreshTabTitle, renderNode, topologyOf, updateStackTab } = PortalWorkbenchLayoutView.createLayoutView({
+    const { observeControls, refreshNode, refreshTabTitle, renderNode, topologyOf, updateStackTab } = PortalWorkbenchLayoutView.createLayoutView({
       announceChange: (...args) => announceChange(...args), bindSplitter,
       bindTabStripReveal, bindStackDrop, bindTabDrag, registerStack, clamp, compactExtentForNode, descriptors,
       executeCommand, expandPanel: (...args) => expandPanel(...args), isLayoutLocked, lastOpenTargetByType,
       minimumForNode, parkPanelFrame, persist, refreshPanelFrame, render: (...args) => render(...args), renderPanelFrame, shellState,
-      splitChildMinimumCss, splitResizePairs,
+      splitChildMinimumCss, splitResizePairs, syncSeparatorAria,
     });
 
     const {
@@ -1085,7 +1098,7 @@ export default (function (global) {
 
     const { announceBeforeLayout, announceChange, render } = PortalWorkbenchRender.createRender({
       canvas, clone, customizeButton, customizeLabel, descriptors, executeCommand, findNode, findPanel, id,
-      lastOpenTargetByType, mobileSwitcher, commitPanelFrames, options, panelFramesIn, persist, placements,
+      lastOpenTargetByType, mobileSwitcher, commitPanelFrames, observeControls, options, panelFramesIn, persist, placements,
       reconcilePanelMounts, reconcilePanelVisibility, refreshNode, renderHiddenRail, renderMenu, renderNode,
       restorePanelMounts, root, shellState, stage, syncLayoutLock, toolbar, topologyOf, updateStackTab,
     });
@@ -1098,7 +1111,7 @@ export default (function (global) {
       findNode, findPanel, firstStack, hiddenPanelsForLayout, id, isLayoutLocked, lastOpenTargetByType,
       minimumForNode, normalizeCurrent, normalizeNode, options, panelIds, panelNode, panelPlacement, persist, placements,
       refreshTabTitle, registerPanelCommands, removePanelFromNode, render, renderMenu, replaceNode, root, runtimeContext, shellState, splitNode,
-      stackNode, unregisterPanelCommands,
+      stackNode, syncLayoutLock, unregisterPanelCommands,
     });
 
     const { openResource, startEditorOpening } = PortalWorkbenchEditorOpening.createEditorOpening({
@@ -1193,6 +1206,7 @@ export default (function (global) {
         persist();
         shellState.destroyed = true;
         destroyTabDrag();
+        observeControls(null);
         destroyPanelMounts();
         destroyLayoutLock();
         window.removeEventListener("pagehide", persist);

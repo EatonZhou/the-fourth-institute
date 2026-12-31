@@ -156,7 +156,7 @@
             ${current.project_lineage_id ? `<a class="portalButton is-compact" href="${esc(common().lineageHref(current.project_lineage_id))}">${esc(t("打开 HATG"))}</a>` : ""}
           </article>`
         : `<p class="projectEmpty">${esc(t("Project Resident 尚未就绪：项目主体还没有初始化完成。"))}</p>`;
-      const cards = (current.lineages || []).map(lineage => `<a class="projectTeamCard" href="${esc(common().lineageHref(lineage.lineage_id))}" data-team-resident="${esc(lineage.leader_resident_id)}">
+      const cards = (current.lineages || []).map(lineage => `<a class="projectTeamCard" href="${esc(common().lineageHref(lineage.lineage_id, lineage.leader_resident_id))}" data-team-resident="${esc(lineage.leader_resident_id)}">
           <header>
             <span class="projectAvatarSlot" data-avatar-kind="lineage" data-avatar-id="${esc(lineage.lineage_id)}" data-avatar-label="${esc(lineage.title)}" data-avatar-size="40">${common().avatarHtml(lineage.title, null, 40)}</span>
             <div class="projectTeamTitle"><strong>${esc(lineage.title || lineage.lineage_id)}</strong>

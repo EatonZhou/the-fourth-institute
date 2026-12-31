@@ -7,7 +7,7 @@ export default (function (global) {
 
   const DEPENDENCIES = Object.freeze([
     "canvas", "clone", "customizeButton", "customizeLabel", "descriptors", "executeCommand", "findNode", "findPanel",
-    "id", "lastOpenTargetByType", "mobileSwitcher", "commitPanelFrames", "options", "panelFramesIn", "persist",
+    "id", "lastOpenTargetByType", "mobileSwitcher", "commitPanelFrames", "observeControls", "options", "panelFramesIn", "persist",
     "placements", "reconcilePanelMounts", "reconcilePanelVisibility", "refreshNode", "renderHiddenRail", "renderMenu",
     "renderNode", "restorePanelMounts", "root", "shellState", "stage", "syncLayoutLock", "toolbar", "topologyOf", "updateStackTab",
   ]);
@@ -17,7 +17,7 @@ export default (function (global) {
     if (missing.length) throw new Error(`PortalWorkbenchRender is missing: ${missing.join(", ")}`);
     const {
       canvas, clone, customizeButton, customizeLabel, descriptors, executeCommand, findNode, findPanel, id,
-      lastOpenTargetByType, mobileSwitcher, commitPanelFrames, options, panelFramesIn, persist, placements,
+      lastOpenTargetByType, mobileSwitcher, commitPanelFrames, observeControls, options, panelFramesIn, persist, placements,
       reconcilePanelMounts, reconcilePanelVisibility, refreshNode, renderHiddenRail, renderMenu, renderNode,
       restorePanelMounts, root, shellState, stage, syncLayoutLock, toolbar, topologyOf, updateStackTab,
     } = dependencies;
@@ -161,6 +161,7 @@ export default (function (global) {
         descriptor.element.hidden = !frame || frame.hidden;
       });
       commitPanelFrames(frames, layoutRoot);
+      if (!refreshed) observeControls(layoutRoot);
       renderedModelReference = shellState.model;
       renderedTopology = topology;
       renderedMobileMode = mobileMode;
@@ -207,10 +208,13 @@ export default (function (global) {
 
     function renderMobileSwitcher(mobileMode, mobilePanels) {
       mobileSwitcher.hidden = !mobileMode || !mobilePanels.length;
-      if (mobileSwitcher.childElementCount) mobileSwitcher.replaceChildren();
+      // Keep the focused button and scroll position across mobile panel switches.
+      const rebuild = !mobileMode || mobileSwitcher.childElementCount !== mobilePanels.length
+        || mobilePanels.some(({ id }, index) => mobileSwitcher.children[index].dataset.portalWorkbenchMobilePanel !== id);
+      if (rebuild) mobileSwitcher.replaceChildren();
       if (!mobileMode) return;
-      mobilePanels.forEach(descriptor => {
-        const button = document.createElement("button");
+      mobilePanels.forEach((descriptor, index) => {
+        const button = mobileSwitcher.children[index] || document.createElement("button");
         button.type = "button";
         button.className = `portalWorkbenchMobilePanel${descriptor.id === shellState.mobileActivePanelId ? " is-active" : ""}`;
         button.dataset.portalIcon = descriptor.icon;
@@ -218,11 +222,13 @@ export default (function (global) {
         button.setAttribute("aria-label", descriptor.title);
         button.setAttribute("aria-pressed", String(descriptor.id === shellState.mobileActivePanelId));
         button.title = descriptor.title;
-        const label = document.createElement("span");
-        label.textContent = descriptor.title;
-        button.append(label);
-        button.addEventListener("click", event => executeCommand(`panel.${descriptor.id}.focus`, event, "mobile-switcher"));
-        mobileSwitcher.append(button);
+        if (rebuild) {
+          button.append(document.createElement("span"));
+          button.addEventListener("click", event => executeCommand(`panel.${descriptor.id}.focus`, event, "mobile-switcher"));
+          mobileSwitcher.append(button);
+        }
+        const label = button.querySelector("span");
+        if (label.textContent !== descriptor.title) label.textContent = descriptor.title;
         if (descriptor.id === shellState.mobileActivePanelId) {
           requestAnimationFrame(() => {
             if (button.parentElement !== mobileSwitcher || mobileSwitcher.hidden) return;

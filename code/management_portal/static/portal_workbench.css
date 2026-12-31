@@ -554,9 +554,10 @@ html:not([data-portal-viewport="mobile"]) .portalWorkbenchStack:not(.is-collapse
 
 .portalWorkbenchTabSlot {
   min-width: 0;
-  max-width: 230px;
+  max-width: min(230px, 100%);
   display: inline-flex;
-  flex: 0 1 auto;
+  /* Scroll the strip instead of squeezing titles to zero under close buttons. */
+  flex: 0 0 auto;
   align-items: stretch;
   border-right: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
 }
@@ -603,6 +604,11 @@ html:not([data-portal-viewport="mobile"]) .portalWorkbenchStack:not(.is-collapse
   color: var(--accent);
   background: var(--panel);
   box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.portalWorkbenchTabs :is(.portalWorkbenchTab, .portalWorkbenchTabClose):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .portalWorkbenchTab.is-dragging { opacity: .42; cursor: grabbing; }
@@ -1449,6 +1455,9 @@ body.resizingWorkspacePreview {
   width: min(340px, calc(100vw - 24px));
   max-height: min(620px, calc(100vh - 112px));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  overflow-wrap: anywhere;
   gap: 10px;
   overflow: auto;
   padding: 14px;
@@ -1457,6 +1466,12 @@ body.resizingWorkspacePreview {
   background: color-mix(in srgb, var(--panel) 98%, transparent);
   box-shadow: var(--portal-shadow-popover, 0 14px 34px rgba(15, 23, 42, .18));
   backdrop-filter: blur(12px);
+}
+
+.portalWorkbenchStage > .portalWorkbenchMenu {
+  /* A nested workbench may be much smaller than the viewport. */
+  max-width: calc(100% - 4px);
+  max-height: min(620px, calc(100vh - 48px), calc(100% - 46px));
 }
 
 .portalWorkbenchMenu[hidden] { display: none; }
@@ -1553,7 +1568,7 @@ body.resizingWorkspacePreview {
 }
 
 .portalWorkbenchSaveForm label { min-width: 0; display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.portalWorkbenchSaveForm .portalControl { min-height: 32px; font-size: 13px; }
+.portalWorkbenchSaveForm .portalControl { min-width: 0; min-height: 32px; font-size: 13px; }
 .portalWorkbenchMenu button.portalButton.is-compact { font-size: 13px; }
 .portalWorkbenchReset { justify-self: stretch; }
 
@@ -1650,6 +1665,7 @@ html[data-portal-viewport="mobile"] .portalWorkbenchMobileSwitcher::-webkit-scro
 
 html[data-portal-viewport="mobile"] .portalWorkbenchMobilePanel {
   min-width: 58px;
+  max-width: min(220px, 100%);
   min-height: 38px;
   display: inline-flex;
   flex: 1 0 auto;
@@ -1664,7 +1680,15 @@ html[data-portal-viewport="mobile"] .portalWorkbenchMobilePanel {
   font: 700 10px/1.1 var(--portal-font);
 }
 
+html[data-portal-viewport="mobile"] .portalWorkbenchMobilePanel > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 html[data-portal-viewport="mobile"] .portalWorkbenchMobilePanel .portalIcon {
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
 }

@@ -10,7 +10,7 @@ export default (function (global) {
     "announceChange", "bindSplitter", "bindTabStripReveal", "bindStackDrop",
     "bindTabDrag", "registerStack", "compactExtentForNode", "descriptors", "executeCommand",
     "expandPanel", "isLayoutLocked", "lastOpenTargetByType", "minimumForNode", "parkPanelFrame", "persist", "refreshPanelFrame",
-    "render", "renderPanelFrame", "shellState", "splitChildMinimumCss", "splitResizePairs",
+    "render", "renderPanelFrame", "shellState", "splitChildMinimumCss", "splitResizePairs", "syncSeparatorAria",
   ]);
 
   function createLayoutView(dependencies) {
@@ -20,8 +20,36 @@ export default (function (global) {
       announceChange, bindSplitter, bindTabStripReveal, bindStackDrop, bindTabDrag,
       registerStack, compactExtentForNode, descriptors, executeCommand, expandPanel, isLayoutLocked,
       lastOpenTargetByType, minimumForNode, parkPanelFrame, persist, refreshPanelFrame, render, renderPanelFrame, shellState,
-      splitChildMinimumCss, splitResizePairs,
+      splitChildMinimumCss, splitResizePairs, syncSeparatorAria,
     } = dependencies;
+
+    // A resize can move the selected tab out of view and change both
+    // neighboring separator values without a Workbench render.
+    const measureHandle = new WeakMap();
+    const controls = global.ResizeObserver && new ResizeObserver(entries => {
+      const splits = new Set();
+      for (const { target } of entries) {
+        if (!target.isConnected) continue;
+        if (target.classList.contains("portalWorkbenchTabs")) {
+          const tab = target.querySelector(".portalWorkbenchTab.is-active");
+          if (tab) scrollTabIntoView(tab);
+        } else {
+          splits.add(target.parentElement);
+        }
+      }
+      for (const split of splits) {
+        for (const handle of split.children) measureHandle.get(handle)?.();
+      }
+    });
+
+    function observeControls(layoutRoot) {
+      if (!controls) return;
+      controls.disconnect();
+      if (!layoutRoot) return;
+      for (const node of layoutRoot.querySelectorAll(".portalWorkbenchTabs, .portalWorkbenchSplitChild")) {
+        if (node.closest(".portalWorkbenchCanvas") === layoutRoot.parentElement) controls.observe(node);
+      }
+    }
 
     function activatePanel(stack, panelId) {
       if (isLayoutLocked()) return;
@@ -60,6 +88,11 @@ export default (function (global) {
     }
 
     function refreshTabTitle(tab, descriptor) {
+      // Collapsed vertical strips hide the text, but keep an accessible name.
+      if (tab.title !== descriptor.title || !tab.hasAttribute("aria-label")) {
+        tab.title = descriptor.title;
+        tab.setAttribute("aria-label", descriptor.title);
+      }
       const label = tab.querySelector(":scope > span");
       if (label && label.textContent !== descriptor.title) label.textContent = descriptor.title;
       const close = tab.parentElement?.querySelector(":scope > .portalWorkbenchTabClose");
@@ -68,6 +101,55 @@ export default (function (global) {
         if (close.title !== title) close.title = title;
         if (close.getAttribute("aria-label") !== title) close.setAttribute("aria-label", title);
       }
+    }
+
+    function revealSelectedTab(tab) {
+      requestAnimationFrame(() => {
+        if (tab.isConnected && tab.classList.contains("is-active")) scrollTabIntoView(tab);
+      });
+    }
+
+    function scrollTabIntoView(tab) {
+      const slot = tab.parentElement;
+      const tabs = slot.parentElement;
+      // Scroll only this strip, never its containing page or outer Workbench.
+      if (tabs.scrollWidth <= tabs.clientWidth && tabs.scrollHeight <= tabs.clientHeight) return;
+      const bounds = tabs.getBoundingClientRect();
+      const rect = slot.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const dx = Math.min(0, rect.left - bounds.left) || Math.max(0, rect.right - bounds.right);
+      const dy = Math.min(0, rect.top - bounds.top) || Math.max(0, rect.bottom - bounds.bottom);
+      if (dx) tabs.scrollLeft += dx * tabs.offsetWidth / bounds.width;
+      if (dy) tabs.scrollTop += dy * tabs.offsetHeight / bounds.height;
+    }
+
+    function bindTabNavigation(tabs) {
+      tabs.addEventListener("keydown", event => {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isLayoutLocked()) return;
+        const current = event.target.closest('[role="tab"]');
+        if (!current) return;
+        const vertical = tabs.getAttribute("aria-orientation") === "vertical";
+        const items = [...tabs.querySelectorAll('[role="tab"]')];
+        let index = items.indexOf(current);
+        if (event.key === "Home") index = 0;
+        else if (event.key === "End") index = items.length - 1;
+        else if (event.key === (vertical ? "ArrowDown" : "ArrowRight")) index++;
+        else if (event.key === (vertical ? "ArrowUp" : "ArrowLeft")) index--;
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = items[(index + items.length) % items.length];
+        if (next === current) return;
+        next.focus({ preventScroll: true });
+        next.click();
+      });
+      tabs.addEventListener("wheel", event => {
+        if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY || tabs.scrollWidth <= tabs.clientWidth) return;
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? tabs.clientWidth : 1;
+        const before = tabs.scrollLeft;
+        tabs.scrollLeft += event.deltaY * unit;
+        if (tabs.scrollLeft !== before) event.preventDefault();
+      }, { passive: false });
     }
 
     function renderTabSlot(stack, descriptor, active) {
@@ -79,6 +161,8 @@ export default (function (global) {
       tab.dataset.portalWorkbenchTab = descriptor.id;
       tab.dataset.portalIcon = descriptor.icon;
       tab.setAttribute("role", "tab");
+      tab.tabIndex = active ? 0 : -1;
+      if (active && stack.children.length > 1) revealSelectedTab(tab);
       tab.setAttribute("aria-selected", String(active));
       const tabLabel = document.createElement("span");
       tab.append(tabLabel);
@@ -92,7 +176,16 @@ export default (function (global) {
         close.dataset.portalIcon = "close";
         close.addEventListener("click", event => {
           event.stopPropagation();
-          executeCommand(`panel.${descriptor.id}.${descriptor.closable ? "close" : "toggle-visibility"}`, event, "panel-tab");
+          const tabs = tabSlot.parentElement;
+          const canvas = tabs.closest(".portalWorkbenchCanvas");
+          const restore = document.activeElement === close;
+          executeCommand(`panel.${descriptor.id}.${descriptor.closable ? "close" : "toggle-visibility"}`, event, "panel-tab").then(() => {
+            if (!restore || close.isConnected || !canvas?.isConnected || document.activeElement !== document.body) return;
+            const group = tabs.isConnected ? tabs : canvas;
+            const next = [...group.querySelectorAll('.portalWorkbenchTab.is-active')]
+              .find(item => item.closest(".portalWorkbenchCanvas") === canvas);
+            (next || canvas.querySelector(".portalWorkbenchEmptyActions button"))?.focus({ preventScroll: true });
+          });
         });
         tabSlot.append(close);
       }
@@ -121,6 +214,8 @@ export default (function (global) {
       tabs.className = "portalWorkbenchTabs";
       tabs.dataset.portalOverlayLayer = "sticky";
       tabs.setAttribute("role", "tablist");
+      tabs.setAttribute("aria-orientation", element.dataset.collapseAxis === "horizontal" ? "vertical" : "horizontal");
+      bindTabNavigation(tabs);
       const body = document.createElement("div");
       body.className = "portalWorkbenchStackBody";
       stack.children.forEach(child => {
@@ -128,7 +223,10 @@ export default (function (global) {
         if (!descriptor) return;
         const active = child.panelId === displayedPanelId;
         tabs.append(renderTabSlot(stack, descriptor, active));
-        body.append(renderPanelFrame(descriptor, active, active && activeCollapsed));
+        // A retained frame can live outside this stack, so hiding the stack
+        // alone does not remove its document from the mobile focus order.
+        const displayed = active && (!mobileMode || mobileOwnsStack);
+        body.append(renderPanelFrame(descriptor, displayed, active && activeCollapsed));
       });
       element.append(tabs, body);
       renderTabMarks(element, stack, displayedPanelId);
@@ -191,13 +289,17 @@ export default (function (global) {
       const tabs = element.querySelector(":scope > .portalWorkbenchTabs");
       const body = element.querySelector(":scope > .portalWorkbenchStackBody");
       if (!tabs || !body) return false;
+      tabs.setAttribute("aria-orientation", element.dataset.collapseAxis === "horizontal" ? "vertical" : "horizontal");
       for (const child of stack.children) {
         const descriptor = descriptors.get(child.panelId);
         if (!descriptor) return false;
         const active = child.panelId === displayedPanelId;
         const tab = tabs.querySelector(`[data-portal-workbench-tab="${CSS.escape(descriptor.id)}"]`);
         const frame = body.querySelector(`:scope > [data-portal-workbench-panel-slot="${CSS.escape(descriptor.id)}"]`);
-        if (!tab || !refreshPanelFrame(frame, descriptor, active, active && activeCollapsed)) return false;
+        const displayed = active && (!mobileMode || mobileOwnsStack);
+        if (!tab || !refreshPanelFrame(frame, descriptor, displayed, active && activeCollapsed)) return false;
+        if (active && !tab.classList.contains("is-active")) revealSelectedTab(tab);
+        tab.tabIndex = active ? 0 : -1;
         tab.classList.toggle("is-active", active);
         tab.dataset.portalIcon = descriptor.icon;
         tab.setAttribute("aria-selected", String(active));
@@ -270,6 +372,13 @@ export default (function (global) {
           start.children[childIndex].style.flexGrow = String(growFactors[childIndex]);
         });
       };
+      const valueText = value => `${Math.round(value || 0)} 像素`;
+      measureHandle.set(handle, () => {
+        if (handle.hidden || !handle.getClientRects().length) return;
+        const sizes = readSizes();
+        const range = bounds(sizes.before + sizes.after, sizes);
+        syncSeparatorAria(handle, { min: range.minimum, max: range.maximum, readValue: sizes.before, valueText });
+      });
       bindSplitter({
         handle, axis, disabled,
         bodyClass: axis === "x" ? "resizingWorkbenchPane" : "resizingWorkbenchRow",
@@ -282,7 +391,7 @@ export default (function (global) {
           if (event.type !== "keydown") announceChange("resize-live");
         },
         onDone: () => { persist(); announceChange("resize"); },
-        valueText: value => `${Math.round(value || 0)} 像素`,
+        valueText,
       });
     }
 
@@ -392,7 +501,7 @@ export default (function (global) {
     }
 
     return {
-      refreshNode, refreshTabTitle, renderNode, topologyOf, updateStackTab,
+      observeControls, refreshNode, refreshTabTitle, renderNode, topologyOf, updateStackTab,
     };
   }
 

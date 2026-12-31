@@ -115,7 +115,7 @@ export default (() => {
           window.PortalConversationStore?.discardResident?.(chatTarget?.id);
           window.PortalUI.toast(
             status === 404
-              ? window.PortalI18n.t("该 Resident 已删除或不存在。")
+              ? window.PortalI18n.t("Resident 暂不可用")
               : window.PortalI18n.t("没有查看这个 Resident 的权限。"),
             "warning",
           );
