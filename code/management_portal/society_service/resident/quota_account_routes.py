@@ -48,11 +48,14 @@ def _resident_quota_account_resolver(
         # never a native Provider's empty route.
         if resident_backend.execution_backend(record) == "provider_api":
             return account_routes.get((provider, ""), provider if provider in account_ids else "")
-        if not has_session_binding(binding) and route_id and default_backend.selection_mode(record) == "auto":
+        # A rejected turn belongs to its real route until the switch commits.
+        # A preview of a different account cannot release the rejection.
+        rejected = str(record.get("intake_transition_id") or "").startswith("quota:rejected:")
+        if not rejected and not has_session_binding(binding) and route_id and default_backend.selection_mode(record) == "auto":
             # The saved route anchors billing. The new session may use another
             # permitted account with a compatible model and effort.
             try:
-                selected = default_backend.configuration(record, binding, accounts=accounts)
+                selected = default_backend.configuration(record, binding, accounts=accounts, observe_only=True)
             except default_backend.DefaultAccountUnavailable:
                 # Keep the existing quota guard while there is no selectable account.
                 return account_routes.get((provider, route_id), "")

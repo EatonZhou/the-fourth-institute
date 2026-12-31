@@ -190,6 +190,9 @@ def owners(tmp_path, monkeypatch, registered_portal_tools, request):
     )
     monkeypatch.setattr(domain_ports.execution_port, "_implementation", execution_client)
     monkeypatch.setattr(agent_data_store, "get_agent_data_store", lambda: data)
+    # The isolated account fixtures predate AI backend identities. Mirror startup registration.
+    from management_portal.execution.accounts import backends
+    backends.reconcile()
     assert domain_ports.resource_port._implementation is resource_client
     assert domain_ports.execution_port._implementation is execution_client
     assert domain_ports.execution_port.service() is execution

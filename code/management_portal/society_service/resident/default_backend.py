@@ -17,17 +17,11 @@ def require_backend_use(record, provider, route_id):
 
     resident_id = str(record.get("resident_id") or "")
     if not resident_id or not provider:
-        return
-    try:
-        # An empty route names the Provider's own service account where it has one.
-        allowed, backend = may_use(resident_id, provider, str(route_id or ""))
-    except Exception:  # noqa: BLE001 - this runs before every piece of Resident work
-        # Only a decision withholds an account.  A store that cannot be read right now must not
-        # stop every Resident on the site; the next piece of work is judged again.
-        import logging
-        logging.getLogger(__name__).exception("AI backend use could not be judged for %s", resident_id)
-        return
+        raise ValueError("缺少执行权限判断所需的 Resident 或后端")
+    allowed, backend = may_use(resident_id, provider, str(route_id or ""))
     if not allowed:
+        if not backend:
+            raise BackendUseDenied("这个 Resident 没有目标账号的使用权")
         raise BackendUseDenied(
             f"这个 Resident 对执行账号所属的 AI 接入 {backend['resource_id']}（{backend.get('title') or backend['key']}）没有使用权；"
             "请该接入的管理者把它加入使用范围，或为这个 Resident 改选其他账号")
@@ -57,8 +51,8 @@ def require_account_route(backend, route_id):
 
 
 def selection_options(settings):
-    """Only the requested model and effort constrain a new native account choice."""
-    return {key: str(settings[key]).strip() for key in ("model", "reasoning_effort") if settings.get(key)}
+    """Use every requested model capability when choosing a new native account."""
+    return {key: str(settings[key]).strip() for key in ("model", "reasoning_effort", "service_tier") if settings.get(key)}
 
 
 def has_session_binding(binding):
@@ -79,7 +73,7 @@ def uses_default_subscription(record):
                 and awaits_account_choice(record))
 
 
-def configuration(record, binding, *, accounts=None):
+def configuration(record, binding, *, accounts=None, observe_only=False):
     if has_session_binding(binding):
         return None
     initial = uses_default_subscription(record)
@@ -119,7 +113,8 @@ def configuration(record, binding, *, accounts=None):
         sample = next((a for a in samples if a["account_id"] == anchor), {})
         model = runtime.get("model") or selection_default(sample)
         selected = select(backend, anchor=anchor, model=model,
-                          effort=runtime.get("reasoning_effort", ""), accounts=samples, registered_accounts=rows)
+                          effort=runtime.get("reasoning_effort", ""), tier=runtime.get("service_tier", ""),
+                          accounts=samples, registered_accounts=rows, observe_only=observe_only)
         route_id = selected["route_id"]
         runtime["model"] = model
     return {"backend": backend, "backend_route_id": route_id, "runtime_settings": runtime}

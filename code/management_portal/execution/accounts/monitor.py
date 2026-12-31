@@ -395,6 +395,7 @@ class AccountMonitor:
                        "models": [m if isinstance(m, str) else m["id"] for m in native.get("models", []) if isinstance(m, str) or m.get("enabled", True)],
                        "efforts_by_model": native.get("efforts_by_model", {}), "default_model": native.get("default_model", ""),
                        "default_efforts_by_model": native.get("default_efforts_by_model", {}),
+                       "service_tiers_by_model": native.get("service_tiers_by_model", {}),
                        "default_reasoning_effort": native.get("default_reasoning_effort", "")}
             if "expires_at" in native:
                 catalog.update(fresh=now < native["expires_at"], expires_at=native["expires_at"],

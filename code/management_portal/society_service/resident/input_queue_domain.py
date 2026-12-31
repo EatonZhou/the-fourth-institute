@@ -82,6 +82,7 @@ def promote_queue_after_failed_execution(
             resident_id,
             failed_message_id,
             "failed",
+            accepted_members=job.get("mailbox_members"),
             error=runtime_error,
             updated_at=now,
         )
@@ -724,7 +725,7 @@ def reconcile_queued_turn_inputs(
                     resolved = False
                     continue
                 resident_conversation_stream.get_repository().set_input_state(
-                    resident_id, message_id, "completed", updated_at=now,
+                    resident_id, message_id, "completed", updated_at=now, accepted_members=item.get("mailbox_members"),
                 )
             else:
                 next_turn = dict(item)
@@ -752,7 +753,7 @@ def withdraw_waiting_inputs(record, job, queue, now, *, message_id=None):
                 keep.append(item)
                 continue
             repository.set_input_state(
-                record["resident_id"], mid, "cancelled", updated_at=now,
+                record["resident_id"], mid, "cancelled", updated_at=now, accepted_members=item.get("mailbox_members"),
                 error={"code": "queue_withdrawn", "message": "等待中的输入已撤回，未送达执行"},
             )
         job["queue"] = keep

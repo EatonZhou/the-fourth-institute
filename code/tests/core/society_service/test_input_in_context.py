@@ -62,3 +62,15 @@ def test_a_mailbox_group_member_went_into_the_context_as_its_group(team, monkeyp
     member = _state(team, resident_id, a, include_context=True)
     assert member["grouped_into_message_id"] == group_id and member["in_context"] is True
     assert asked == [group_id]
+
+
+def test_detached_receipt_does_not_promise_future_context(team):
+    import uuid
+    resident_id = team.target["resident_id"]
+    mid = "msg_" + uuid.uuid4().hex
+    repository = resident_conversation_stream.get_repository()
+    repository.set_input_state(resident_id, mid, "queued")
+    state = _state(team, resident_id, mid, include_context=True, include_progress=True)
+    assert state["progress"] == {"state": "unconfirmed", "reason": "missing_input_owner"}
+    assert state["in_context"] is False
+    assert repository.input_status(resident_id, mid)["state"] == "queued"

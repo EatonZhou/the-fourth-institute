@@ -1120,6 +1120,17 @@ def _stored_resident_input_state(
         return family_facade.project_input_state(
             record, message_id, projected, include_progress=include_progress, include_context=include_context,
         )
+    if ((include_progress or include_context) and projected.get("state") == "queued"
+            and (projected.get("work") or {}).get("state") == "unknown"
+            and not projected.get("grouped_into_message_id")
+            and resident_execution_work.input_location(
+                resident_id, message_id, resident_execution_work.read(record)) is None):
+        # Keep the receipt. Neither execution nor queue ownership can be inferred from it.
+        if include_progress:
+            projected["progress"] = {"state": "unconfirmed", "reason": "missing_input_owner"}
+        if include_context:
+            projected["in_context"] = False
+        return projected
     if include_progress:
         # The same progress a Family facade shows under a relayed request: queue place or live work.
         progress = input_progress(

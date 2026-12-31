@@ -549,3 +549,45 @@ def test_auto_merge_hatg_delivery_includes_existing_mixed_queue(team):
     assert group["actor"] == rid
     assert [m["user_message_id"] for m in group["mailbox_members"]] == [a, b, c, delivered.result["message_id"]]
     assert "HATG 请求" in group["message"]
+
+
+@pytest.mark.parametrize("terminal", ["completed", "failed", "cancelled"])
+def test_frozen_group_settles_detached_member(team, terminal):
+    rid, (_head, a, b, c) = _queue(team)
+    group = instruction(team, "MergeMailboxItems", {"resident_id": rid, "message_ids": [a, b]}).result
+    repo = resident_conversation_stream.get_repository()
+    with repo.state_store.database.transaction() as conn:
+        conn.execute("UPDATE conversation_input_states SET group_id=NULL,group_position=NULL "
+                     "WHERE resident_id=%s AND message_id=%s", (rid, b))
+    repo.set_input_state(rid, group["group_message_id"], terminal,
+                         accepted_members=[{"user_message_id": x} for x in (a, b, c)])
+    assert repo.input_state(rid, b)["state"] == terminal
+    assert repo.input_state(rid, c)["state"] == "queued"
+
+
+def test_completed_member_repair_requires_proof_and_does_not_repeat_settlement(team, monkeypatch):
+    from management_portal import permission_system
+    from management_portal.execution import transaction_facts
+
+    rid, (_, a, b, c) = _queue(team)
+    primary = instruction(team, "MergeMailboxItems", {"resident_id": rid, "message_ids": [a, b]}).result["group_message_id"]
+    repo = resident_conversation_stream.get_repository()
+    repo.set_input_state(rid, primary, "completed")
+    with repo.state_store.database.transaction() as conn:
+        conn.execute("DELETE FROM resident_mailbox WHERE resident_id=%s AND message_id=%s", (rid, b))
+        conn.execute("UPDATE conversation_input_states SET group_id=NULL,group_position=NULL,state='queued' "
+                     "WHERE resident_id=%s AND message_id=%s", (rid, b))
+    fact = {"kind": "primary", "primary_message_id": primary, "state": "completed",
+            "execution_id": "exact", "delivery": "delivered"}
+    monkeypatch.setattr(transaction_facts, "execution_input_work_states", lambda *_: {k: fact for k in (primary, b, c)})
+    repair = repo.inputs.reconcile_completed_member
+    monkeypatch.setattr(permission_system, "allows_roles", lambda *_: False)
+    with pytest.raises(PermissionError):
+        repair(rid, "exact", b, actor=ACTOR)
+    monkeypatch.setattr(permission_system, "allows_roles", lambda *_: True)
+    assert not repair(rid, "other", b, actor=ACTOR)
+    assert not repair(rid, "exact", c, actor=ACTOR)
+    assert repair(rid, "exact", b, actor=ACTOR)
+    assert not repair(rid, "exact", b, actor=ACTOR)
+    assert repo.input_state(rid, b)["state"] == "completed"
+    assert repo.input_state(rid, c)["state"] == "queued"

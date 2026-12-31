@@ -131,7 +131,7 @@ class ExecutionAccounts:
             if provider in AGENT_PROVIDERS:
                 from .selection import select
                 route_id = select(provider, model=options.get("model", ""),
-                                  effort=options.get("reasoning_effort", ""))["route_id"]
+                                  effort=options.get("reasoning_effort", ""), tier=options.get("service_tier", ""))["route_id"]
         return adapter.resolve(route_id, options, bound=bound) if adapter else registered.get(provider)
 
     def canonical_route(self, provider: str, route_id: object) -> str:
@@ -162,11 +162,14 @@ class ExecutionAccounts:
         account = adapter.resolve(requested or source_route, {}, bound=False)
         if account is None:
             raise ValueError(f"{definition.label} Fork requires an execution account")
+        from ..resident.configuration import require_selected_options
         route = account.route_id
+        resolved = definition.runtime_adapter().reconcile(definition, route, inherited_settings)
+        require_selected_options(inherited_settings, resolved)
         return {
             "backend_route_id": route,
             "provider_profile": route,
-            "runtime_settings": definition.runtime_adapter().reconcile(definition, route, inherited_settings),
+            "runtime_settings": resolved,
         }
 
     def configuration(self, provider: str, route_id: str = "", options: dict[str, Any] | None = None,

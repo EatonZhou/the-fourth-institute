@@ -157,11 +157,22 @@ def route_backend(provider: str, route_id: str) -> dict[str, Any] | None:
     else:
         row = next((row for row in registration_store.registrations(provider) if row["route_id"] == route_id), None)
         key = aibackend_store.registration_key(row) if row else ""
-    if not key or key.endswith(":"):
+    if not key:
         return None
-    # Read only: this runs before every piece of Resident work.  An account reconciliation
-    # has not reached yet is judged once its backend exists.
-    return aibackend_store.by_key(key)
+    if key.endswith(":"):
+        raise RuntimeError("已登记的执行账号缺少 AI 接入标识")
+    backend = aibackend_store.by_key(key)
+    if backend is None:
+        raise RuntimeError("已登记的执行账号缺少 AI 接入权限记录，请先修复账号登记")
+    return backend
+
+
+def _use_decisions(principal, records):
+    from management_portal import permission_system
+
+    ids = list(dict.fromkeys(r["resource_id"] for r in records))
+    decisions = permission_system.element_decisions(principal, [(ACCOUNT_ELEMENTS[0], key) for key in ids])
+    return dict(zip(ids, decisions, strict=True))
 
 
 def may_use(principal: str, provider: str, route_id: str) -> tuple[bool, dict[str, Any] | None]:
@@ -169,27 +180,24 @@ def may_use(principal: str, provider: str, route_id: str) -> tuple[bool, dict[st
 
     A route that names no registered account (a Provider's built-in identity) has no backend and is not judged here.
     """
-    from management_portal import permission_system
-
     backend = route_backend(provider, route_id)
     if backend is None:
         return True, None
-    return permission_system.allows_elements(principal, [(ACCOUNT_ELEMENTS[0], backend["resource_id"])]), backend
+    return _use_decisions(principal, [backend])[backend["resource_id"]], backend
 
 
 def usable(principal: str, accounts: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The observed accounts ``principal`` may run model calls on; accounts without a backend stay."""
-    from management_portal import permission_system
-
+    """Only built-in identities can lack a registered backend."""
     rows = list(accounts)
     if not rows:
         return []
-    bindings = account_backends(str(row.get("account_id") or "") for row in rows)
-    backend_ids = list(dict.fromkeys(value["aibackend"] for value in bindings.values()))
-    decisions = permission_system.element_decisions(principal, [(ACCOUNT_ELEMENTS[0], key) for key in backend_ids])
-    allowed = dict(zip(backend_ids, decisions, strict=True))
+    registrations = registration_store.backend_registrations(str(r.get("account_id") or "") for r in rows)
+    keys = {r["account_id"]: aibackend_store.registration_key(r) for r in registrations}
+    records = aibackend_store.by_keys(keys.values())
+    allowed = _use_decisions(principal, records.values())
     return [dict(row) for row in rows
-            if (binding := bindings.get(str(row.get("account_id") or ""))) is None or allowed[binding["aibackend"]]]
+            if (key := keys.get(row.get("account_id"))) is None
+            or key in records and allowed[records[key]["resource_id"]]]
 
 
 def offered(principal: str, catalog: Mapping[str, Any]) -> dict[str, Any]:

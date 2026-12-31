@@ -232,7 +232,9 @@ def declarations(native_providers: tuple[str, ...]) -> tuple[D, ...]:
             R("source_versions", "object", "GetFacadeSummaryStatus 返回的来源版本"),
         ), WORK_SUMMARY_RESULT, mutates=True, target="resident_id"),
         _d("GetResidentSettings", ON_RESIDENT, "读取目标 Resident 的汇报策略、运行设置、Prompt 注入配置、能力和生效状态及各自版本。Family 门面的运行设置仅在可读取 Router 时返回。",
-           (R("resident_id", description="要读取设置的 Resident"),), (
+           (R("resident_id", description="要读取设置的 Resident"),
+            P("include_model_history", "boolean", "列出最近 50 次模型参数变更前的配置和游标")), (
+            P("model_history", "array", "该 Resident 可恢复的原生模型配置记录"),
             R("reporting", "object", "该 Resident 的汇报策略", properties=REPORTING_PROPERTIES),
             R("reporting_effective", "object", "汇报策略、来源及下一次输入生效信息"),
             R("reporting_revision", description="当前汇报版本，供 UpdateResidentReporting 比对"),
@@ -251,7 +253,8 @@ def declarations(native_providers: tuple[str, ...]) -> tuple[D, ...]:
            (
             R("resident_id", description="要修改运行设置的实际 Resident"),
             P("expected_revision", description="读取时的 runtime_settings_revision，过期时拒绝保存"),
-            R("changes", "object", "非空运行参数对象；参数仅放在 changes 内，不接受顶层平铺。汇报策略使用 UpdateResidentReporting 修改", properties=SETTINGS_FIELDS),
+            R("changes", "object", "非空运行参数对象；参数仅放在 changes 内，不接受顶层平铺。汇报策略使用 UpdateResidentReporting 修改", properties={**SETTINGS_FIELDS,
+                "restore_model_from_cursor": {"type": "integer", "description": "单独使用并提供 expected_revision，恢复指定变更之前的模型、强度和服务等级，不换账号。"}}),
         ), (
             R("runtime_settings_access", description="运行参数是否可读"),
             R("runtime_settings_resident_id", description="实际修改运行设置的 Resident"),

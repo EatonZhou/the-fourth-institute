@@ -43,10 +43,10 @@ def _migration_model(source, configured):
 
 
 def fallback_account(accounts: list[dict], provider: str, route: str, tried: list[str], *,
-                     priority=None, account_order=(), threshold=15, model="", effort="",
+                     priority=None, account_order=(), threshold=15, model="", effort="", tier="",
                      include_discovered=False, principal="", catalog_reader=None) -> dict:
     from management_portal.execution.accounts.migration_types import default_model_order, migration_type
-    from management_portal.execution.accounts.selection import candidates, same_model_candidates, account_load
+    from management_portal.execution.accounts.selection import candidates, same_model_candidates, account_load, catalog_fresh
 
     source = next((a for a in accounts if a.get("provider") == provider
                    and str(a.get("backend_route_id") or "") == route), None)
@@ -79,6 +79,9 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
         eligible = usable(principal, eligible)
 
     def first(group, anchor, selected_model):
+        # Mapping effort across different models requires the explicit migration list below.
+        same = selected_model == _migration_model(source, model) and anchor["provider"] == provider
+        required = {"effort": effort, "tier": tier} if same else {}
         if catalog_reader and selected_model and anchor.get("kind") == "subscription_login":
             # A newly started monitor can have quota but no catalogs during the
             # query cooldown. Check only authorized, compatible peers, in order.
@@ -86,12 +89,13 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
             for peer in sorted(ordered_peers, key=lambda a: positions.get(a["account_id"], len(positions))):
                 if account_load(peer) >= 1 or peer.get("login_state") != "logged_in":
                     continue
-                if (peer.get("selection_catalog") or {}).get("fresh") is not True:
+                observed = peer.get("selection_catalog") or {}
+                if not catalog_fresh(observed) or (same and tier and "service_tiers_by_model" not in observed):
                     peer = {**peer, "selection_catalog": catalog_reader(peer)}
-                if same_model_candidates([peer], anchor, model=selected_model, effort=effort):
+                if same_model_candidates([peer], anchor, model=selected_model, **required):
                     return peer
             return {}
-        peers = same_model_candidates(group, anchor, model=selected_model, effort=effort)
+        peers = same_model_candidates(group, anchor, model=selected_model, **required)
         # Preserve quota ordering among peers without an explicit preference.
         return min(peers, key=lambda a: positions.get(a["account_id"], len(positions)), default={})
 
@@ -145,5 +149,8 @@ def migration_target_options(account: Mapping[str, Any], source_provider: str,
                                   target_provider=provider, target_model=account.get("migration_model", ""),
                                   model=_migration_model(source_account or {}, settings.get("model")),
                                   effort=str(settings.get("reasoning_effort") or ""))
+    if provider == source_provider and selected["model"] == settings.get("model"):
+        from management_portal.execution.resident.configuration import require_selected_options
+        require_selected_options(settings, {**settings, **selected})
     return {"target_provider": provider, "target_account": route,
             "context_strategy": "preserve", **selected}

@@ -224,6 +224,10 @@ def _project_messages(facade, messages, input_states, page):
                and m["message_id"] not in recoveries and not any(m.get(mark) for mark in INFO_MARKS)]
     review_views = _pending_review_views(facade, [m["message_id"] for m in waiting])
     targets = projected_targets(facade, [m for m in waiting if m["message_id"] not in review_views])
+    from .task_receipts import routing_finished_without_relay
+    unconfirmed = routing_finished_without_relay(
+        resident_lineage.lineage_id(facade), facade_id, [mid for mid, target in targets.items() if target == ""],
+    ) if targets else set()
     page.batch.load_records(rid for rid in targets.values() if rid)
     projected = _relay_views(selected, repository, page, live=input_states is not None)
     by_worker = {}
@@ -258,6 +262,8 @@ def _project_messages(facade, messages, input_states, page):
             if (input_states or {}).get(message_id) == "queued" and not any(message.get(mark) for mark in INFO_MARKS):
                 if message_id in review_views:
                     message["relay"] = review_views[message_id]
+                elif message_id in unconfirmed:
+                    message["relay"] = {"state": "unconfirmed", "reason": "missing_relay"}
                 elif targets[message_id] is None:
                     message["relay"] = {"state": "failed", "error": {"message": "原卡片的发出成员已不可用，未重新路由"}}
                 elif direct := targets[message_id]:
@@ -411,6 +417,9 @@ def _project_runtime(
         return {}
     relays = {str(message.get("message_id") or ""): message.get("relay") or {}
               for message in snapshot.get("messages") or [] if isinstance(message, Mapping)}
+    unrelayed = [mid for mid in unrelayed if (relays.get(mid) or {}).get("state") != "unconfirmed"]
+    if not unrelayed:
+        return {}
     delivering = [relays[message_id] for message_id in unrelayed if (relays.get(message_id) or {}).get("state") == "delivering"]
     if len(delivering) < len(unrelayed):
         return {"state": {**base, "work_state": "queued", "work_phase": ROUTING_PHASE, "active_message_id": ""},

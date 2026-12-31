@@ -177,6 +177,7 @@ class ConversationInputs:
         state: str,
         *,
         error: Mapping[str, Any] | None = None,
+        accepted_members: Sequence[Mapping[str, Any]] | None = None,
         updated_at: str = "",
     ) -> dict[str, Any]:
         """Record where an input stands.  Its replies are not given: they are
@@ -238,6 +239,20 @@ class ConversationInputs:
                 raise KeyError(stream_id)
             current = row if row["message_id"] is not None else None
             value, changed = prepare_update(current)
+            # Frozen inputs are authoritative once taken out of the Mailbox. Never
+            # reattach a split, reassigned, independently queued or settled input.
+            if (accepted_members and changed and clean_state in {"running", "completed", "failed", "cancelled"}
+                    and value.get("error", {}).get("code") != "mailbox_split"):
+                ids = [m["user_message_id"] for m in accepted_members]
+                connection.execute("""
+                    UPDATE conversation_input_states i SET group_id=%s,group_position=m.pos-1
+                    FROM unnest(%s::text[]) WITH ORDINALITY m(id,pos)
+                    WHERE i.resident_id=%s AND i.message_id=m.id AND i.message_id<>%s
+                      AND i.group_id IS NULL AND i.state IN ('queued','running')
+                      AND NOT EXISTS (SELECT FROM resident_mailbox b
+                          WHERE b.resident_id=i.resident_id AND b.message_id=i.message_id
+                            AND b.group_id IS DISTINCT FROM %s)
+                """, (target, ids, stream_id, target, target))
             if not changed:
                 return value
             if current is None:
@@ -295,12 +310,7 @@ class ConversationInputs:
                     )
                     return value
             if members:
-                for member in members:
-                    self._record_input_change(connection, stream_id, input_state_value(member), settling=settling)
-                if terminal:
-                    self.state_store.mailbox_forget(stream_id, member_ids, places=("pending",), connection=connection)
-                    for member_id in member_ids:
-                        permission_system.end_task_credentials(connection, stream_id, member_id)
+                self._publish_members(connection, stream_id, members, settling)
             return value
 
         with self.events.protocol_scope(stream_id):
@@ -309,6 +319,55 @@ class ConversationInputs:
             self._fill_work_many({stream_id: [value]})
             return value
         return self.with_replies(stream_id, [value])[0]
+
+    def _publish_members(self, connection, resident_id, members, settling):
+        for member in members:
+            self._record_input_change(connection, resident_id, input_state_value(member), settling=settling)
+        if settling is not None:
+            from management_portal import permission_system
+
+            ids = [m["message_id"] for m in members]
+            self.state_store.mailbox_forget(resident_id, ids, places=("pending",), connection=connection)
+            for mid in ids:
+                permission_system.end_task_credentials(connection, resident_id, mid)
+
+    def reconcile_completed_member(self, resident_id, execution_id, message_id, *, actor):
+        """Repair only a detached member whose delivery and exact group execution are both final."""
+        from management_portal import permission_system
+
+        def write(connection):
+            if not permission_system.allows_roles(actor, [("@manage", resident_id)]):
+                raise PermissionError(resident_id)
+            facts = transaction_facts.execution_input_work_states(connection, resident_id, execution_id)
+            work = facts.get(message_id) or {}
+            primary = work.get("primary_message_id")
+            if (not primary or primary == message_id or work.get("kind") != "primary"
+                    or work.get("state") != "completed" or work.get("delivery") != "delivered"
+                    or work.get("execution_id") != execution_id or facts.get(primary) != work):
+                return False
+            # The original group order cannot be reconstructed from execution membership.
+            # Keep the position unknown. Do not replay the primary's terminal event.
+            member = connection.execute("""
+                UPDATE conversation_input_states i SET state='completed',group_id=p.message_id,
+                    updated_at=p.updated_at,error_json='{}'
+                FROM conversation_input_states p
+                WHERE p.resident_id=%s AND p.message_id=%s AND p.state='completed'
+                  AND i.resident_id=p.resident_id AND i.message_id=%s AND i.state='queued'
+                  AND i.group_id IS NULL AND i.updated_at <= p.updated_at
+                  AND NOT EXISTS (SELECT FROM resident_mailbox b
+                      WHERE b.resident_id=i.resident_id AND b.message_id=i.message_id)
+                  AND NOT EXISTS (SELECT FROM resident_execution_work w
+                      WHERE w.resident_id=i.resident_id AND w.input_message_id=i.message_id)
+                RETURNING i.*
+            """, (resident_id, primary, message_id)).fetchone()
+            if not member:
+                return False
+            settling = unread.settlement(self.messages, connection, resident_id, [message_id], "completed")
+            self._publish_members(connection, resident_id, [member], settling)
+            return True
+
+        with self.events.protocol_scope(resident_id):
+            return self.state_store.database.write(write)
 
     def resolve_verified_delivery(self, resident_id: str, message_id: str, failed_at: str,
                                   reviewer: str, review_id: str) -> bool:

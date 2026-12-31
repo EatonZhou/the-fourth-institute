@@ -60,7 +60,7 @@ def test_settings_update_has_one_current_writer_and_only_a_change_receipt(monkey
     )
     monkeypatch.setattr(resident_runtime_domain.resident_catalog, "get_catalog", lambda: SimpleNamespace(state_store=store))
     monkeypatch.setattr(resident_runtime_domain.resident_conversation_stream, "get_repository", lambda: SimpleNamespace(
-        execution_settings_changed=lambda rid, value: events.append((rid, deepcopy(value))),
+        execution_settings_changed=lambda rid, value, **kw: events.append((rid, deepcopy(value))),
     ))
     record = {"resident_id": "resident_aaaaaaaaaaaa", "backend": "codex", "model": "before", "runtime_settings": current}
     changed = resident_runtime_domain.write_resident_runtime_settings(record, settings("after"))

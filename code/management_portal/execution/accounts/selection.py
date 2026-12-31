@@ -6,6 +6,7 @@ never refreshes credentials, spends credits, or changes a session binding.
 from __future__ import annotations
 
 import math
+import time
 from typing import Any, Mapping
 
 
@@ -64,6 +65,22 @@ def _quota_rank(account: Mapping[str, Any]) -> tuple[int, float] | None:
     return (0, -left)
 
 
+def catalog_supports(catalog, model, effort="", tier=""):
+    """A known catalog must support the complete selection, including a requested speed."""
+    key = model or catalog.get("default_model")
+    if not key or key not in catalog.get("models", ()):
+        return False
+    if effort and effort not in (catalog.get("efforts_by_model") or {}).get(key, ()):
+        return False
+    tiers = (catalog.get("service_tiers_by_model") or {}).get(key, ())
+    return not tier or any((v.get("id") if isinstance(v, dict) else v) == tier for v in tiers)
+
+
+def catalog_fresh(catalog):
+    expires = catalog.get("expires_at")
+    return catalog.get("fresh") is True and (expires is None or expires > time.time())
+
+
 def candidates(accounts: list[dict], source: Mapping[str, Any], *, model: str = "",
                effort: str = "", current: str = "", excluded=()) -> list[dict]:
     eligible = []
@@ -73,11 +90,8 @@ def candidates(accounts: list[dict], source: Mapping[str, Any], *, model: str = 
         if not available(account):
             continue
         catalog = account.get("selection_catalog") or {}
-        if catalog.get("fresh") is True:
-            if model and model not in catalog.get("models", []):
-                continue
-            if effort and effort not in (catalog.get("efforts_by_model") or {}).get(model, []):
-                continue
+        if (model or effort) and catalog_fresh(catalog) and not catalog_supports(catalog, model, effort):
+            continue
         quota = _quota_rank(account)
         if quota is None:
             continue
@@ -112,20 +126,18 @@ def recommend_backend_routes(backends: list[dict], accounts: list[dict]) -> None
 
 
 def same_model_candidates(accounts: list[dict], source: Mapping[str, Any], *, model: str,
-                          effort: str = "", excluded=()) -> list[dict]:
+                          effort: str = "", tier: str = "", excluded=()) -> list[dict]:
     """Choose a compatible peer with spare capacity."""
     ranked = []
     for account in accounts:
         catalog = account.get("selection_catalog") or {}
         if (not compatible(account, source) or account["account_id"] in excluded
-                or catalog.get("fresh") is not True
-                or not model or model not in catalog.get("models", [])):
+                or not catalog_fresh(catalog) or not model or not catalog_supports(catalog, model, effort, tier)):
             continue
         rank = _available_rank(account)
         if rank is None:
             continue
-        other_effort = bool(effort and effort not in (catalog.get("efforts_by_model") or {}).get(model, []))
-        ranked.append(((rank, other_effort, account["account_id"]), account))
+        ranked.append(((rank, account["account_id"]), account))
     return [account for _, account in sorted(ranked, key=lambda item: item[0])]
 
 
@@ -158,11 +170,36 @@ def registered_candidates(provider: str, *, anchor: str = "", model: str = "", e
             for sample in candidates(samples, source, model=model, effort=effort)]
 
 
-def select(provider: str, *, anchor: str = "", model: str = "", effort: str = "", accounts=None, registered_accounts=None) -> dict:
+def verified_choice(provider, ranked, *, model="", effort="", tier="", read_catalog=None, observe_only=False):
+    """Check the requested tuple before binding a ranked account. A stale observation is not proof."""
     from .types import DefaultAccountUnavailable
+    for sample, row in ranked:
+        catalog = sample.get("selection_catalog") or {}
+        if not (model or effort or tier):
+            return row
+        if not catalog_fresh(catalog) or (tier and "service_tiers_by_model" not in catalog):
+            if observe_only:
+                continue
+            try:
+                if read_catalog is None:
+                    from ..service_client import get_execution_service
+                    catalog = get_execution_service().runtime_catalog(backend=provider, account_id=row["account_id"])
+                else:
+                    catalog = read_catalog(provider, row)
+            except ValueError:
+                continue
+            if not catalog or not catalog_fresh({"fresh": True, **catalog}):
+                continue
+        if (catalog.get("account_id", row.get("account_id")) != row.get("account_id")
+                or catalog.get("backend_route_id", row["route_id"]) != row["route_id"]
+                or not catalog_supports(catalog, model, effort, tier)):
+            continue
+        return row
+    raise DefaultAccountUnavailable("没有符合权限、模型、运行参数和额度要求的账号，请重新选择")
 
+
+def select(provider: str, *, anchor: str = "", model: str = "", effort: str = "", tier: str = "",
+           accounts=None, registered_accounts=None, observe_only=False) -> dict:
     selected = registered_candidates(provider, anchor=anchor, model=model, effort=effort,
                                      accounts=accounts, registered_accounts=registered_accounts)
-    if not selected:
-        raise DefaultAccountUnavailable("No compatible account is available")
-    return selected[0][1]
+    return verified_choice(provider, selected, model=model, effort=effort, tier=tier, observe_only=observe_only)

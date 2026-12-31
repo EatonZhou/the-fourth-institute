@@ -504,7 +504,8 @@ def publish_conversation_state(
         previous = existing.get((resident_id, message_id)) or {}
         if previous.get("state") == input_state and (previous.get("error") or {}) == error:
             continue
-        repository.set_input_state(resident_id, message_id, input_state, error=error)
+        repository.set_input_state(resident_id, message_id, input_state, error=error,
+                                   accepted_members=candidate.get("mailbox_members"))
 
 
 def prepare_conversation_input(record, job):
@@ -563,7 +564,7 @@ def materialize_conversation_input(
         resident_id,
         message_id,
         "running",
-        updated_at=activation_time,
+        updated_at=activation_time, accepted_members=job.get("mailbox_members"),
     )
     return persisted
 

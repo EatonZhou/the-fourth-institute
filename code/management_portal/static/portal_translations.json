@@ -3364,6 +3364,46 @@
     "en": "This Family no longer exists. Reopen Menu.",
     "zh-CN": "Family 已不存在，请重新打开 Menu。"
   },
+  "成员自动扩展": {
+    "en": "Automatic member expansion",
+    "zh-CN": "成员自动扩展"
+  },
+  "建议模式": {
+    "en": "Suggest",
+    "zh-CN": "建议模式"
+  },
+  "自动模式": {
+    "en": "Automatic",
+    "zh-CN": "自动模式"
+  },
+  "未选择模式，沿用原有规则。": {
+    "en": "No mode selected. Existing rules apply.",
+    "zh-CN": "未选择模式，沿用原有规则。"
+  },
+  "仅允许手动创建。": {
+    "en": "Only allow manual creation.",
+    "zh-CN": "仅允许手动创建。"
+  },
+  "Steward 主动提出创建建议，用户确认后执行。": {
+    "en": "The Steward suggests members and creates them after your confirmation.",
+    "zh-CN": "Steward 主动提出创建建议，用户确认后执行。"
+  },
+  "Steward 判断有长期需求后自动创建并通知用户。": {
+    "en": "The Steward automatically creates members for long-term needs and notifies you.",
+    "zh-CN": "Steward 判断有长期需求后自动创建并通知用户。"
+  },
+  "拒绝建议": {
+    "en": "Decline suggestion",
+    "zh-CN": "拒绝建议"
+  },
+  "确认创建": {
+    "en": "Confirm creation",
+    "zh-CN": "确认创建"
+  },
+  "成员自动扩展已更新。": {
+    "en": "Member expansion settings updated.",
+    "zh-CN": "成员自动扩展已更新。"
+  },
   "选择同一 Lineage 中已有的 Resident 加入当前 Family。": {
     "en": "Select existing Residents in this Lineage to join this Family.",
     "zh-CN": "选择同一 Lineage 中已有的 Resident 加入当前 Family。"

@@ -727,8 +727,10 @@ def test_new_resident_session_account_is_independent_of_project(resident_record)
 
 
 @pytest.mark.parametrize("automatic", [False, True])
+@pytest.mark.parametrize("missing", ["model", "effort", "tier"])
 def test_execution_rejects_a_stale_model_without_rewriting_settings(
     automatic: bool,
+    missing: str,
     resident_record: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -748,12 +750,13 @@ def test_execution_rejects_a_stale_model_without_rewriting_settings(
 
     def catalog(*, account_id: str) -> dict[str, object]:
         catalog_accounts.append(account_id)
+        model = "replacement-model" if missing == "model" else "deleted-model"
         return {
-            "models": ["replacement-model"],
-            "default_model": "replacement-model",
-            "efforts_by_model": {"replacement-model": ["medium"]},
-            "default_efforts_by_model": {"replacement-model": "medium"},
-            "service_tiers_by_model": {"replacement-model": []},
+            "models": [model],
+            "default_model": model,
+            "efforts_by_model": {model: ["xhigh", "medium"] if missing == "tier" else ["medium"]},
+            "default_efforts_by_model": {model: "medium"},
+            "service_tiers_by_model": {model: []},
         }
 
     monkeypatch.setattr(
@@ -762,7 +765,8 @@ def test_execution_rejects_a_stale_model_without_rewriting_settings(
         catalog,
     )
 
-    with pytest.raises(ValueError, match="deleted-model"):
+    expected = {"model": "deleted-model", "effort": "xhigh", "tier": "priority"}
+    with pytest.raises(ValueError, match=expected[missing]):
         resident_execution_domain._build_resident_execution_request(
             resident_record,
             {

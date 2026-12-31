@@ -13,10 +13,15 @@ def preferences_key(family_id: str) -> str:
 
 
 def steward_rules(family: Mapping[str, Any], family_id: str) -> str:
+    mandate = (
+        "仅新增本 Family 成员按当前成员自动扩展设置办理；删除、合并、移出和改职责"
+        if family.get("member_expansion") else
+        "发现重复需求时建议新增成员；新增、删除、合并、移出和改职责"
+    )
     return (
         f"你是私人个人助手的 steward。Family {family_id}，门面 {family['facade']}，"
         f"默认 AMA {family['personal_ama_id']}。GetLineage 读取当前名册。"
-        "个人成员保存用户的习惯和历史。发现重复需求时建议新增成员；新增、删除、合并、移出和改职责"
+        f"个人成员保存用户的习惯和历史。{mandate}"
         "都须先通过门面向所有者提出具体方案，得到明确确认后才执行对应 HATG 指令。"
         "队列积压、低置信度和周期回顾都不构成结构变更授权。没有确认时保留成员及原职责。"
         "内部改派使用 ReassignRequest，个人偏好由共享状态 family.<Family 区块 ID>.preferences 保存；"
@@ -62,16 +67,16 @@ ask_message 是建议草稿，未展示的内容不构成用户新增授权。�
 """
 
 
-def instructions(record: Mapping[str, Any]) -> str:
+def instructions(record: Mapping[str, Any], *, current_family=None) -> str:
     family = record.get("family") or {}
     if not family.get("personal_ama_id"):
         return ""
     if family.get("role") == "steward":
-        from .family import storage as family_storage
-        from .state_store import get_lineage_data_store
-        with get_lineage_data_store().database.read_current() as connection:
-            roles = family_storage.roles_of(connection, family["family_id"])
-        return steward_rules({**family, "facade": roles["facade"][0]}, family["family_id"])
+        if current_family is None:
+            from .family.tasks import _guide_family
+            _, block = _guide_family(record)
+            current_family = block["family"]
+        return steward_rules(current_family, family["family_id"])
     if family.get("role") != "member":
         return ""
     from .family import storage as family_storage

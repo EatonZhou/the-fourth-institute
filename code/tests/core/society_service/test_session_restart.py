@@ -234,11 +234,11 @@ def test_account_switch_before_first_input(monkeypatch, isolated_portal_case):
         assert operations == []
 
 
-def test_account_selection_reconciles_runtime_tuple_for_target_catalog(
+def test_account_selection_requires_explicit_change_for_incompatible_target(
     monkeypatch: pytest.MonkeyPatch,
     isolated_portal_case,
 ) -> None:
-    """选择账号时按目标目录协调模型、推理强度与服务层级"""
+    """选择账号时禁止用目标目录默认值替换已选配置"""
     with isolated_portal_case():
         record, operations, saved = _restart_domain(monkeypatch)
         record["backend_route_id"] = "zero"
@@ -259,12 +259,21 @@ def test_account_selection_reconciles_runtime_tuple_for_target_catalog(
             },
         )
 
+        from management_portal.execution.accounts.adapters import CodexAccounts
+        monkeypatch.setattr(CodexAccounts, "catalog", lambda self, account:
+                            codex_runtime_settings.codex_runtime_catalog(account_id="one"))
+        payload = {"target_provider": "codex", "target_account": "one"}
+        with pytest.raises(ValueError, match="已选模型"):
+            resident_domain.restart_resident_session(record["resident_id"], "alice", payload)
+        assert not saved and not operations
+        receipts = []
+        monkeypatch.setattr(resident_conversation_stream.get_repository(), "execution_settings_changed",
+                            lambda rid, settings, **kw: receipts.append((settings["model"], kw["previous"]["model"])))
         result = resident_domain.restart_resident_session(
-            record["resident_id"],
-            "alice",
-            {"target_provider": "codex", "target_account": "one"},
+            record["resident_id"], "alice", {**payload, "model": "account-one-model",
+                                             "reasoning_effort": "medium", "service_tier": ""},
         )
-
+        assert receipts == [("account-one-model", "gpt-6-astra")]
         assert result["configuration_only"] is True
         assert operations == []
         assert saved[-1]["backend_route_id"] == "one"

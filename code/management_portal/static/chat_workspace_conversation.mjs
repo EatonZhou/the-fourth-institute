@@ -106,7 +106,7 @@ export default (() => {
     // the member's queue, the member's live work — not one block below all
     // messages.  The block belongs to the request's last shown message, so a new
     // output moves it and re-renders both.
-    const FAMILY_VISIBLE_REQUEST_STATES = new Set(["waiting_members", "delivering", "routing", "scope_review", "quota_review", "queued", "running", "recovery", "failed"]);
+    const FAMILY_VISIBLE_REQUEST_STATES = new Set(["unconfirmed", "waiting_members", "delivering", "routing", "scope_review", "quota_review", "queued", "running", "recovery", "failed"]);
 
     // A withdrawn message never reaches the Resident. A Family facade, which
     // already displayed the request, keeps only a withdrawal annotation.

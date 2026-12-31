@@ -55,6 +55,9 @@ def delete_family(inv):
 
 def update_family(inv):
     try:
+        from ..family import expansion
+        if expansion.ACTIONS.intersection(inv.arguments):
+            return _family_result(expansion.apply(inv.arguments, inv.caller))
         return _family_result(family.update_family(inv.argument("lineage_id"), inv.argument("family_id"), inv.caller,
             **{name: inv.argument(name) for name in ("title", "goal", "route_threshold", "review_interval_seconds")},
             add_member_ids=inv.argument("add_member_ids") or [], remove_member_ids=inv.argument("remove_member_ids") or [],

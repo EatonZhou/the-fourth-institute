@@ -12,7 +12,7 @@ import os
 import tempfile
 from string import Template
 
-from . import definition as family_definition
+from . import definition as family_definition, expansion
 from .definition import family_elements as task_elements
 
 
@@ -325,7 +325,8 @@ def guide(record: dict, body: dict | None = None, block: dict | None = None) -> 
     if role == "steward":
         sections.append("Steward 不维护自身工作摘要，不登记自身轮次覆盖；只归纳业务成员与更新 Family 门面摘要。重要组织决定保存到 Family 或项目记录，不逐轮写自身摘要。")
     if family.get("personal_ama_id"):
-        sections.append("这是个人助手 Family；组织结构变更须先得到所有者确认。个人偏好按需从 "
+        approval = "除按成员自动扩展设置新增成员外，其他组织结构变更须先得到所有者确认。" if family.get("member_expansion") else "组织结构变更须先得到所有者确认。"
+        sections.append(f"这是个人助手 Family；{approval}个人偏好按需从 "
                         f"GetSharedState 的 family.{block['id']}.preferences 读取。")
         if role == "router":
             sections.append(f"同话题优先保持上一轮成员。无更合适成员时交给默认 AMA {family['personal_ama_id']}，"
@@ -333,6 +334,8 @@ def guide(record: dict, body: dict | None = None, block: dict | None = None) -> 
     for trigger, entry in configured(body, block).items():
         if entry["role"] == role:
             sections.append(f"## {entry['title']} ({trigger})\n{entry['guide']}")
+    if role == "steward" and family.get("member_expansion"):
+        sections.append(expansion.instruction(family))
     content = "\n\n".join(sections) + "\n"
     version = hashlib.sha256(content.encode()).hexdigest()[:12]
     path = resident_record_domain.resident_owned_workspace_path(record) / "family-work-guide.md"
@@ -378,6 +381,8 @@ def render(record: dict, trigger: str, facts: dict, *, guide_version: str | None
     else:
         role = entries[trigger]["role"]
         prompt = entries[trigger]["prompt"]
+    if role == "steward" and trigger in {"review", "queue", "recruit"} and block["family"].get("member_expansion"):
+        prompt += "\n" + expansion.instruction(block["family"])
     if trigger == "route":
         # Durable protocol belongs to the first-turn guide, never the task body.
         # Keep the full admission snapshot in its owner for replay/continuation.

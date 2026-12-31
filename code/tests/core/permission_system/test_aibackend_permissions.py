@@ -362,3 +362,39 @@ def test_account_and_api_bindings_read_the_requested_registrations(placed, monke
     keys = [f"binding-{i}" for i in range(1, 51)]
     assert backends.account_backends([*keys, "unregistered"]) == {i: {"aibackend": shared} for i in keys}
     assert backends.api_backends(["shared", "shared", "unknown"]) == {"shared": {"aibackend": shared}}
+
+
+def test_backend_permission_failure_stops_admission(monkeypatch):
+    from management_portal.execution.accounts import backends
+    from management_portal.society_service.resident import default_backend
+    def failed(*args):
+        raise TimeoutError("permission store failed")
+    monkeypatch.setattr(backends, "may_use", failed)
+    with pytest.raises(TimeoutError):
+        default_backend.require_backend_use({"resident_id": "resident_test"}, "codex", "one")
+
+
+def test_registered_identity_cannot_bypass_backend_judgment(placed, monkeypatch):
+    from management_portal.execution.accounts import backends, registration_store
+    from management_portal.society_service.resident import default_backend
+
+    row = {"account_id": "missing", "provider": "codex", "kind": "subscription_login", "route_id": "orphan"}
+    monkeypatch.setattr(registration_store, "registrations", lambda provider: [row])
+    monkeypatch.setattr(registration_store, "backend_registrations", lambda ids: [row])
+    assert backends.usable(RESIDENT, [row]) == []
+    with pytest.raises(RuntimeError, match="缺少 AI 接入"):
+        default_backend.require_backend_use({"resident_id": RESIDENT}, "codex", "orphan")
+    with monkeypatch.context() as broken:
+        broken.setitem(row, "kind", "api_profile")
+        with pytest.raises(RuntimeError, match="缺少 AI 接入标识"):
+            default_backend.require_backend_use({"resident_id": RESIDENT}, "codex", "orphan")
+    aibackend_store.ensure("account:missing", grantees=(EVERYONE,))
+
+    def failed(*args):
+        raise TimeoutError("permission store failed")
+
+    monkeypatch.setattr("management_portal.permission_system.element_decisions", failed)
+    with pytest.raises(TimeoutError):
+        default_backend.require_backend_use({"resident_id": RESIDENT}, "codex", "orphan")
+    with pytest.raises(TimeoutError):
+        backends.usable(RESIDENT, [row])

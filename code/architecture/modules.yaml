@@ -6057,6 +6057,7 @@ modules:
   - tests/core/society_service/test_family_elements.py
   - tests/core/society_service/test_family_exact_reply_lookup.py
   - tests/core/society_service/test_family_facade.py
+  - tests/core/society_service/test_family_expansion.py
   - tests/core/society_service/test_family_familize.py
   - tests/core/society_service/test_family_interrupted_dispatch.py
   - tests/core/society_service/test_family_interrupted_relay.py
@@ -7560,6 +7561,7 @@ modules:
   - management_portal/society_service/family/continuation.py
   - management_portal/society_service/family/definition.py
   - management_portal/society_service/family/direct_delivery.py
+  - management_portal/society_service/family/expansion.py
   - management_portal/society_service/family/facade.py
   - management_portal/society_service/family/familize.py
   - management_portal/society_service/family/maintenance_store.py

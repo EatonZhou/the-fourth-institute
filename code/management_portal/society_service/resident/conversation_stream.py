@@ -47,9 +47,9 @@ class ResidentConversationRepository:
     def execution_settings_changed(
         self,
         resident_id: object,
-        settings: Mapping[str, Any],
+        settings: Mapping[str, Any], *, previous=None, backend=None,
     ) -> dict[str, Any] | None:
-        return self.events.execution_settings_changed(resident_id, settings)
+        return self.events.execution_settings_changed(resident_id, settings, previous=previous, backend=backend)
 
     def context_reset_boundary(self, resident_id: object) -> list[str]:
         return self.events.context_reset_boundary(resident_id)
@@ -202,9 +202,11 @@ class ResidentConversationRepository:
         state: str,
         *,
         error: Mapping[str, Any] | None = None,
+        accepted_members: Sequence[Mapping[str, Any]] | None = None,
         updated_at: str = "",
     ) -> dict[str, Any]:
-        return self.inputs.set_input_state(resident_id, message_id, state, error=error, updated_at=updated_at)
+        return self.inputs.set_input_state(resident_id, message_id, state, error=error, updated_at=updated_at,
+                                           accepted_members=accepted_members)
 
     def publish_archived_input_state(self, resident_id: str, message_id: str) -> None:
         return self.inputs.publish_archived_input_state(resident_id, message_id)

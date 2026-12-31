@@ -47,7 +47,7 @@ def test_same_kind_fallback_keeps_strict_pinned_model_scope():
     fallback=account('fallback',catalog([SOL],SOL))
     exact=account('exact',catalog([LUNA],LUNA,{LUNA:['max']}))
     lower = account('lower', catalog([LUNA], LUNA, {LUNA: ['high']}))
-    assert same_model_candidates([lower, fallback, exact], source, model=LUNA, effort='max') == [exact, lower]
+    assert same_model_candidates([lower, fallback, exact], source, model=LUNA, effort='max') == [exact]
     assert same_model_candidates([fallback],source,model=LUNA,effort='max')==[]
 
 

@@ -538,6 +538,9 @@ def update_family(lineage_id: str, family_id: str, actor: str, *, add_member_ids
             block["family"] = family
         actually_added = set(members) - set(family["members"])
         actually_removed = set(family["members"]) - set(members)
+        if actually_added or actually_removed:
+            from ..family import expansion
+            expansion.roster_change(block, actor, actually_added)
         family.update(values, members=members, title=block["title"])
         family_workflows.update(body, block, actor, add=add_element_ids, remove=remove_element_ids,
                                 collect=bool(actually_added))

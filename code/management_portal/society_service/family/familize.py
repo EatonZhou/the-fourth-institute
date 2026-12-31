@@ -114,17 +114,22 @@ def family_for_new_resident(lineage: Mapping[str, Any], creator: str, requested:
     Membership follows the declared scope, never a guess from graph changes.
     """
 
+    from .expansion import check_manual_join
     families = family_blocks(lineage)
+    def checked(block):
+        if block:
+            check_manual_join(block, creator)
+        return block
     if requested:
         for block in families:
             if requested in {str(block.get("id") or ""), block["family"].get("resource_id")}:
-                return block
+                return checked(block)
         raise ValueError(f"{requested} 不是这个 Lineage 中的 Family")
     creator_id = canonical_actor_id(creator)
     for block in families:
         if creator_id in member_ids(block) or role_of(block, "steward") == creator_id:
-            return block
-    return lineage_family(lineage)
+            return checked(block)
+    return checked(lineage_family(lineage))
 
 
 def read_family(lineage_id: str, family_id: str, actor: str) -> tuple[dict, dict]:

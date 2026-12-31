@@ -115,6 +115,17 @@ def normalize_backend_options(value: object, backend: str) -> dict[str, Any]:
             "max_retries": _number(options.get("max_retries", 0), 0, 10, "max_retries", integer=True)}
 
 
+def require_selected_options(selected: Mapping[str, Any], resolved: Mapping[str, Any]) -> None:
+    """Defaults fill absent choices only. Validate before committing an inherited configuration."""
+    for key, label in (("model", "模型"), ("reasoning_effort", "推理强度"), ("service_tier", "服务等级")):
+        value = selected.get(key)
+        if value and resolved.get(key) != value:
+            raise ValueError(
+                f"该账号无法使用已选{label} {value}，已保留原设置。"
+                "请手动切换到支持该配置的账号或调整运行参数后重试。"
+            )
+
+
 def normalize_configuration_settings(settings: Mapping[str, Any], backend: str) -> dict[str, Any]:
     result = {}
     if "prompt_context" in settings:

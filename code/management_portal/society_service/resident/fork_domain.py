@@ -348,7 +348,7 @@ def _create_resident_by_full_context_fork(
         record,
         child,
         record,
-        requested_account_id=backend_route_id,
+        requested_account_id=backend_route_id, settings=settings,
     )
     _prepare_fork_configuration(child, record, actor_id, now, settings, reporting)
     complete_derived_resident_identity(
@@ -600,7 +600,7 @@ def create_resident_fork_from_message(
             target_record,
             child,
             record,
-            requested_account_id=backend_route_id,
+            requested_account_id=backend_route_id, settings=settings,
         )
         _prepare_fork_configuration(child, record, actor_id, now, settings, reporting)
         complete_derived_resident_identity(
@@ -683,7 +683,7 @@ def create_resident_context_fork(
             record,
             child,
             record,
-            requested_account_id=backend_route_id,
+            requested_account_id=backend_route_id, settings=settings,
         )
         _prepare_fork_configuration(child, record, actor_id, now, settings, reporting)
         complete_derived_resident_identity(

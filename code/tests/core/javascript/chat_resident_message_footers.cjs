@@ -187,6 +187,9 @@ function requestProgress() {
   const progress = (status, options) => html(chat.requestProgressHtml({ request_message_id: 'r1', title: 'Member', ...status }, { key: 'k', anchorKey: 'a' }, options))
     .querySelector('[data-family-request]');
   const actions = node => [...node.querySelectorAll('[data-portal-message-action]')].map(button => `${button.dataset.portalMessageAction}${button.disabled ? ':disabled' : ''}`);
+  const unresolved = progress({ state: 'unconfirmed', reason: 'missing_relay' });
+  assert.equal(words(unresolved.querySelector('.familyRequestLabel')), '待核实');
+  assert.deepEqual(actions(unresolved), []);
   const queued = progress({ state: 'queued', ahead: 2, resident_id: 'resident_m', message_id: 'mm' });
   assert.equal(words(queued.querySelector('.familyRequestLabel')), '已交给 Member · 排队中（前面还有 2 条）');
   assert.deepEqual(actions(queued), ['family-request-inject', 'family-request-correct', 'family-request-withdraw']);

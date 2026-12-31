@@ -311,6 +311,7 @@ class LineageDataStore:
             create_lineage_data_schema(connection)
         if has_any_table:
             relay_storage.install(connection)
+        family_storage.install_member_expansion(connection)
         family_storage.install_membership_versions(connection)
         from .graph import template_instances
         template_instances.install(connection)

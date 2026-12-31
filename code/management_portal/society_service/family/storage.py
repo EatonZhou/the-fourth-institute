@@ -9,7 +9,7 @@ from . import chat_storage as family_chat_storage
 ROLES = ("member", "facade", "router", "steward")
 COLUMNS = {
     **family_chat_storage.COLUMNS,
-    "families": ("family_id", "lineage_id", "title", "goal", "previous_leader_id", "human_familizer_id", "route_threshold", "review_interval_seconds", "lineage_scope", "resource_id", "created_at", "updated_at", "personal_ama_id", "history_before", "history_before_ordinal", "independent_duties", "role_bindings", "duty_bindings","policy_enabled","policy_queue_threshold","policy_review_seconds"),
+    "families": ("family_id", "lineage_id", "title", "goal", "previous_leader_id", "human_familizer_id", "route_threshold", "review_interval_seconds", "lineage_scope", "resource_id", "created_at", "updated_at", "personal_ama_id", "history_before", "history_before_ordinal", "independent_duties", "role_bindings", "duty_bindings","policy_enabled","policy_queue_threshold","policy_review_seconds","member_expansion"),
     "family_residents": ("family_id", "resident_id", "role"),
 }
 RECOVERY_INDEXES = {"family_steward_recovery_idx": "ON family_residents(resident_id,family_id) WHERE role='steward'"}
@@ -30,7 +30,8 @@ def create_schema(connection: Any) -> None:
         history_before TEXT NOT NULL DEFAULT '',
         history_before_ordinal BIGINT NOT NULL DEFAULT 0,
         independent_duties TEXT[] NOT NULL DEFAULT '{}', role_bindings JSONB NOT NULL DEFAULT '{}'::jsonb,
-        duty_bindings JSONB, policy_enabled TEXT[], policy_queue_threshold INTEGER, policy_review_seconds INTEGER)
+        duty_bindings JSONB, policy_enabled TEXT[], policy_queue_threshold INTEGER, policy_review_seconds INTEGER,
+        member_expansion JSONB)
     """)
     connection.execute("CREATE INDEX families_lineage_idx ON families(lineage_id)")
     connection.execute("CREATE UNIQUE INDEX family_lineage_scope ON families(lineage_id) WHERE lineage_scope")
@@ -45,6 +46,13 @@ def create_schema(connection: Any) -> None:
     connection.execute("CREATE UNIQUE INDEX family_single_roles ON family_residents(family_id,role) WHERE role<>'member'")
     for name, definition in RECOVERY_INDEXES.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
+
+
+def install_member_expansion(connection):
+    if not connection.execute(
+        "SELECT 1 FROM pg_attribute WHERE attrelid='families'::regclass AND attname='member_expansion' AND NOT attisdropped"
+    ).fetchone():
+        connection.execute("ALTER TABLE families ADD COLUMN member_expansion JSONB")
 
 
 def install_membership_versions(connection):
@@ -118,6 +126,7 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str, 
             family.get("history_before", ""), family.get("history_before_ordinal", 0),
             family.get("independent_duties", []), json_text(family.get("role_bindings", {})),
             json_text(family["duty_bindings"]) if "duty_bindings" in family else None,
+            json_text(family["member_expansion"]) if family.get("member_expansion") else None,
         ))
         roster = [(rid, "member") for rid in family.get("members", [])]
         roster.extend((family[role], role) for role in ROLES[1:] if family.get(role))
@@ -130,8 +139,8 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str, 
         connection.executemany("""
             INSERT INTO families(family_id,lineage_id,title,goal,previous_leader_id,human_familizer_id,
                 route_threshold,review_interval_seconds,lineage_scope,resource_id,created_at,updated_at,
-                personal_ama_id,history_before,history_before_ordinal,independent_duties,role_bindings,duty_bindings)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                personal_ama_id,history_before,history_before_ordinal,independent_duties,role_bindings,duty_bindings,member_expansion)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(family_id) DO UPDATE SET lineage_id=excluded.lineage_id,title=excluded.title,
                 goal=excluded.goal,previous_leader_id=excluded.previous_leader_id,
                 human_familizer_id=excluded.human_familizer_id,route_threshold=excluded.route_threshold,
@@ -139,7 +148,7 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str, 
                 updated_at=excluded.updated_at,personal_ama_id=excluded.personal_ama_id,
                 history_before=excluded.history_before,history_before_ordinal=excluded.history_before_ordinal,
                 independent_duties=excluded.independent_duties,role_bindings=excluded.role_bindings,
-                duty_bindings=excluded.duty_bindings
+                duty_bindings=excluded.duty_bindings,member_expansion=excluded.member_expansion
             """, family_rows)
     from .maintenance_store import save_policies
     save_policies(connection, definition, blocks)
@@ -187,6 +196,10 @@ def hydrate_programs(connection: Any, definitions: dict[str, dict]) -> None:
     families = {row["family_id"]: {key: value for key, value in dict(row).items()
                                  if key not in {"family_id", "lineage_id", "created_at", "updated_at"}} for row in rows}
     for family in families.values():
+        if family["member_expansion"] is None:
+            family.pop("member_expansion")
+        else:
+            family["member_expansion"] = located_record(family["member_expansion"])
         family['role_bindings'] = located_record(family['role_bindings'])
         if family['duty_bindings'] is None:
             family.pop('duty_bindings')

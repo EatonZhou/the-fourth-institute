@@ -596,12 +596,12 @@ def test_fork_account_selection_defaults_to_source_session_account(
     assert "codex_context_copy_required" not in derived_resident
 
 
-def test_fork_account_selection_reconciles_the_inherited_provider_tuple(
+def test_fork_account_selection_rejects_unavailable_inherited_provider_tuple(
     resident_record: dict[str, object],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """分叉切换账号时按目标能力修正继承的运行设置"""
+    """分叉不能用目标账号默认值覆盖继承的运行设置"""
     registry, _zero_home, _one_home = _resident_test_codex_registry(tmp_path, monkeypatch)
     register_session(
         resident_record,
@@ -635,22 +635,17 @@ def test_fork_account_selection_reconciles_the_inherited_provider_tuple(
         "harness_config": {},
     }
 
+    with pytest.raises(ValueError, match="source-only-model"):
+        resident_runtime_domain.assign_derived_resident_account_route(
+            resident_record, derived_resident, resident_record, requested_account_id="one",
+        )
+    assert derived_resident["execution_settings"]["model"] == "source-only-model"
     selected = resident_runtime_domain.assign_derived_resident_account_route(
-        resident_record,
-        derived_resident,
-        resident_record,
-        requested_account_id="one",
+        resident_record, derived_resident, resident_record, requested_account_id="one",
+        settings={"model": "target-model", "reasoning_effort": "low", "service_tier": ""},
     )
-
     assert selected == "one"
-    assert {
-        field: derived_resident["execution_settings"][field]
-        for field in ("model", "reasoning_effort", "service_tier")
-    } == {
-        "model": "target-model",
-        "reasoning_effort": "low",
-        "service_tier": "",
-    }
+    assert derived_resident["execution_settings"]["model"] == "target-model"
 
 
 def test_full_context_fork_stays_on_source_account(

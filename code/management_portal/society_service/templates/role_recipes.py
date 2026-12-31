@@ -35,7 +35,9 @@ def resolve(refs, orders=None, lookup=None, *, versions=None):
     resolved = {}
     for key, identity in refs.items():
         try:
-            if versions is not None and key in versions:
+            if versions is not None:
+                if not versions.get(key):
+                    raise TemplateError(f'角色模板缺少固定版本：{key}，请检查模板依赖')
                 from .persistence import get_dependency
                 item = get_dependency(identity, versions[key])
             else:

@@ -35,7 +35,8 @@ def preferred_account(settings, account, accounts, *, principal="", catalog_read
         priority=settings.get("quota_model_order", []) if settings.get("emergency_switch_on_quota") else [],
         account_order=settings.get("quota_account_order", []),
         threshold=settings.get("quota_candidate_percent", 15),
-        model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""), principal=principal, catalog_reader=catalog_reader,
+        model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""),
+        tier=settings.get("service_tier", ""), principal=principal, catalog_reader=catalog_reader,
     )
 
 

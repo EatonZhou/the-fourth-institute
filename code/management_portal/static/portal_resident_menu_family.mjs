@@ -4,8 +4,7 @@ export default (() => {
 
 
 
-  // A Family facade's settings: automatic migration and its account
-  // priority, the members' status, adding members, and Unfamilize or
+  // A Family facade's settings: member expansion, the members' status, adding members, and Unfamilize or
   // deleting the Family.
 
   const DEPENDENCIES = Object.freeze([
@@ -33,11 +32,17 @@ export default (() => {
     }
 
     function renderFamilySettings(context) {
-      if (mountedResidentId === context.residentId) return;
+      if (mountedResidentId === context.residentId) {
+        // The inert preview mounts the roster with only a resident ID.
+        // Bind the authorized Family without restarting its subscriptions.
+        if (context.family) bindExpansion($id("nodeMenuFamilySettings"), context);
+        return;
+      }
       disposeFamilySettings();
       mountedResidentId = context.residentId;
       const root = $id("nodeMenuFamilySettings");
       PortalResidentMenuFrame.fillFamily(root);
+      if (context.family) bindExpansion(root, context);
       const members = root.querySelector("[data-family-members]");
       const mountMembers = surface => {
         if (root.contains(members)) familySettingsView = surface.mountFamilyStatus(context.residentId, members);
@@ -57,6 +62,70 @@ export default (() => {
       });
       root.querySelector("[data-family-add]").addEventListener("click", () => openFamilyMemberPicker(menuState.nodeMenuContext));
       root.querySelectorAll("[data-family-action]").forEach(button => button.addEventListener("click", () => changeFamily(button.dataset.familyAction)));
+    }
+
+    function bindExpansion(root, context) {
+      const controls = root.querySelector("[data-family-expansion]");
+      const error = controls.querySelector("[role=alert]");
+      const refresh = () => {
+        const policy = context.family?.family?.member_expansion;
+        for (const radio of controls.querySelectorAll("input")) radio.checked = radio.value === policy?.mode;
+        controls.querySelector("[data-inherited]").hidden = !!policy?.mode;
+        const pending = controls.querySelector("[data-proposal]");
+        const proposal = policy?.proposal;
+        pending.hidden = !proposal;
+        if (proposal) {
+          pending.querySelector("strong").textContent = proposal.title;
+          pending.querySelector("p").textContent = proposal.responsibility;
+          pending.querySelector("small").textContent = proposal.reason;
+        }
+      };
+      async function submit(update) {
+        if (context.busy || context.saving) { refresh(); return; }
+        const current = () => menuState.nodeMenuContext === context && root.contains(controls);
+        const block = context.family;
+        const actions = [...root.querySelectorAll("[data-family-add], [data-family-action]")];
+        context.busy = controls.disabled = true;
+        actions.forEach(button => { button.disabled = true; });
+        error.hidden = true;
+        try {
+          const result = await window.PortalInstructionClient.execute("UpdateFamily", {
+            lineage_id: context.lineageId, family_id: block.family.resource_id || block.id, ...update,
+          });
+          window.PortalResidentProjection.invalidate(context.residentId);
+          if (!current()) return;
+          context.family = result.function_block;
+          menuState.lineage = {...menuState.lineage, function_blocks: (menuState.lineage.function_blocks || [])
+            .map(item => item.id === block.id ? result.function_block : item)};
+          refresh();
+          toast(window.PortalI18n.t("成员自动扩展已更新。"));
+          if (update.member_decision?.action === "accept") {
+            disposeFamilySettings();
+            renderFamilySettings(context);
+          }
+          try {
+            await changed({type: "family-members", residentId: context.residentId, lineageId: context.lineageId, result});
+          } catch (err) {
+            if (menuState.nodeMenuContext === context) nodeMenuNotice(err.message);
+          }
+        } catch (err) {
+          if (current()) {
+            refresh();
+            error.textContent = err.message;
+            error.hidden = false;
+          }
+        } finally {
+          context.busy = controls.disabled = false;
+          actions.forEach(button => { button.disabled = false; });
+        }
+      }
+      controls.onchange = event => void submit({member_expansion_mode: event.target.value});
+      for (const button of controls.querySelectorAll("[data-decision]")) {
+        button.onclick = () => void submit({member_decision: {
+          id: context.family.family.member_expansion.proposal.id, action: button.dataset.decision,
+        }});
+      }
+      refresh();
     }
 
     async function openFamilyMemberPicker(context) {

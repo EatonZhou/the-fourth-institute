@@ -81,7 +81,7 @@ class CodexRoutes:
     def default_for_new_session(self, options=None):
         from .selection import select
         options = options or {}
-        row = select("codex", model=options.get("model", ""), effort=options.get("reasoning_effort", ""))
+        row = select("codex", model=options.get("model", ""), effort=options.get("reasoning_effort", ""), tier=options.get("service_tier", ""))
         return self.get(row["route_id"])
 
     def find_thread_rollout(self, account_id, backend_session_id, *, include_archived=True):
@@ -205,6 +205,8 @@ class CodexAccounts:
         resolved = codex_runtime_settings.resolve_codex_runtime_configuration(
             inherited_settings, account_id=target,
         )
+        from ..resident.configuration import require_selected_options
+        require_selected_options(inherited_settings, resolved)
         settings = resident_runtime_settings.mark_portal_manual_authority(
             resolved,
             actor=str(inherited_settings.get("runtime_settings_authority_by") or ""),

@@ -112,3 +112,55 @@ test('batch scope resolves nested Family roles once and reports partial updates'
     assert.deepEqual(writes, [{id:'resident_outside', changes:{emergency_switch_on_quota:true}}]);
   } finally { w.close(); }
 });
+
+test('facade mode is per Family, opt-in and persisted; a pending suggestion needs a separate decision', async () => {
+  const dom = new JSDOM('<section id="nodeMenuFamilySettings"></section>', {runScripts:'outside-only'});
+  const w = dom.window;
+  try {
+    const root = w.document.querySelector('section');
+    w.PortalI18n = {html:(parts, ...values) => String.raw({raw:parts}, ...values), t:s => s};
+    w.eval(nativeScript(staticPath('portal_resident_menu_family.mjs'), 'PortalResidentMenuFamily'));
+    w.PortalChatWorkspace = {mountFamilyStatus: () => ({destroy(){}})};
+    w.PortalResidentProjection = {invalidate(){}};
+    const context = {residentId:'facade', lineageId:'lineage', family:{id:'team', family:{resource_id:'family_one'}}};
+    const menuState = {nodeMenuContext:context, lineage:{function_blocks:[context.family]}};
+    const calls = [];
+    w.PortalInstructionClient = {async execute(name, args) {
+      calls.push([name,args]);
+      if (args.member_expansion_mode === 'auto') throw new Error('permission denied');
+      return {function_block:{id:'team', family:{resource_id:'family_one', member_expansion:{mode:args.member_expansion_mode || 'suggest'}}}};
+    }};
+    const module = w.PortalResidentMenuFamily;
+    const deps = Object.fromEntries(module.dependencies.map(name => [name, assert.fail]));
+    const settings = module.createFamily({...deps, $id:id => w.document.getElementById(id), menuState, toast(){}, changed(){}});
+    settings.renderFamilySettings({residentId:context.residentId});
+    const preview = root.querySelector('[data-family-members]');
+    settings.renderFamilySettings(context);
+    assert.equal(root.querySelector('[data-family-members]'), preview);
+    const radio = v => root.querySelector('[data-family-expansion] input[value="' + v + '"]');
+    assert.equal(root.querySelectorAll('[data-family-expansion] input').length, 3);
+    assert.equal(root.querySelector(':checked'), null);
+    assert.equal(calls.length, 0);
+    radio('suggest').click();
+    await new Promise(setImmediate);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['UpdateFamily', {
+      lineage_id:'lineage',family_id:'family_one',member_expansion_mode:'suggest',
+    }]);
+    assert.equal(radio('suggest').checked, true);
+    radio('auto').click();
+    await new Promise(setImmediate);
+    assert.equal(radio('suggest').checked, true);
+    assert.match(root.querySelector('[role=alert]').textContent, /permission denied/);
+    settings.disposeFamilySettings();
+    settings.renderFamilySettings({residentId:context.residentId});
+    context.family.family.personal_ama_id = 'ama';
+    context.family.family.member_expansion.proposal = {id:'p1',title:'<b>Reports</b>',responsibility:'月报',reason:'多次需求'};
+    settings.renderFamilySettings(context);
+    assert.equal(root.querySelector('[data-proposal] strong').textContent, '<b>Reports</b>');
+    root.querySelector('[data-decision=accept]').click();
+    await new Promise(setImmediate);
+    assert.equal(calls[2][1].member_decision.id, 'p1');
+    assert.equal(calls[2][1].member_decision.action, 'accept');
+    assert.equal(root.querySelector('[data-proposal]').hidden, true);
+  } finally { w.close(); }
+});

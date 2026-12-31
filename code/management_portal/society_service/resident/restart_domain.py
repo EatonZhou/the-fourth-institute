@@ -405,11 +405,12 @@ def restart_resident_session(
     if active_execution_policy not in SESSION_RESTART_ACTIVE_EXECUTION_POLICIES:
         raise ValueError("active_execution_policy 必须是 wait 或 cancel")
     restart_target = _restart_target(body, source, source_provider, target_provider, resident_id=resident_id)
-    if operation == "switch_account" and not restart_target.same_route and not portal_reason:
-        from management_portal.execution.accounts.backends import may_use
-        allowed, _ = may_use(resident_id, restart_target.provider, restart_target.route)
-        if not allowed:
-            raise PermissionError("此 Resident 没有目标账号的使用权，请手动选择")
+    if operation == "switch_account" and not restart_target.same_route:
+        from .default_backend import BackendUseDenied, require_backend_use
+        try:
+            require_backend_use(record, restart_target.provider, restart_target.route)
+        except BackendUseDenied as error:
+            raise PermissionError("此 Resident 没有目标账号的使用权，请手动选择") from error
     if body.get("credits_consent"):
         raise ValueError("切换仅保存配置；请在首次真实输入的额度提示中授权 credits")
     if operation == "switch_account" and restart_target.same_route and not admitted_strategy:
@@ -605,9 +606,8 @@ def _target_runtime_settings(
         checked = definition.runtime_adapter().validate_updates(definition, target_route, target_runtime_settings, native_updates)
         target_runtime_settings = definition.runtime_adapter().reconcile(definition, target_route, {**target_runtime_settings, **checked})
     if definition:
-        resident_runtime_domain.require_selected_model(
-            body.get("model") or current_settings.get("model"), target_runtime_settings,
-        )
+        from management_portal.execution.resident.configuration import require_selected_options
+        require_selected_options({**current_settings, **body}, target_runtime_settings)
     if definition and "account_selection" in body:
         from management_portal.execution.accounts.selection_contract import mode
         target_runtime_settings["account_selection"] = mode(body["account_selection"])
@@ -802,6 +802,7 @@ def _configure_session_target(restart: _SessionRestart) -> dict[str, Any]:
         if pending:
             return pending
         _check_unchanged_since_admission(current, restart, reassigned_execution_id=restart.work.reassigned_execution_id)
+        previous_settings = resident_runtime_domain.read_resident_runtime_settings(current)
         _apply_resident_session_target(
             current,
             target.provider,
@@ -820,7 +821,7 @@ def _configure_session_target(restart: _SessionRestart) -> dict[str, Any]:
             if restart.source_binding:
                 replacement = _detach_previous_session(current, restart.source_binding)
             resident_catalog.get_catalog().state_store.transaction(
-                lambda: _commit_session_configuration(current, restart)
+                lambda: _commit_session_configuration(current, restart, previous_settings)
             )
         except Exception:
             if replacement is not None:
@@ -883,11 +884,17 @@ def _detach_previous_session(current: dict[str, Any], source_binding: dict[str, 
     return replacement
 
 
-def _commit_session_configuration(current: dict[str, Any], restart: _SessionRestart) -> None:
+def _commit_session_configuration(current: dict[str, Any], restart: _SessionRestart, previous_settings) -> None:
     if restart.failed_input:
         from .work_recovery import set_recovery_entry
         set_recovery_entry(current, str(restart.failed_input["message_id"]), disabled=True)
     resident_record_domain.save_resident_record(current, commit_configuration=True)
+    from .model_history import options
+    if options(previous_settings) != options(restart.target_runtime_settings):
+        resident_conversation_stream.get_repository().execution_settings_changed(
+            current["resident_id"], restart.target_runtime_settings, previous=previous_settings,
+            backend=restart.source["provider"],
+        )
     if restart.intake_transition_id and current.get("intake_transition_id") == restart.intake_transition_id:
         resident_input_queue_domain.commit_resident_intake_state(current, resident_state.INTAKE_OPEN)
 

@@ -438,7 +438,11 @@ def _runtime_settings_result(result: dict[str, Any], actor: str) -> dict[str, An
 
 def get_resident_settings(inv: Invocation) -> dict[str, Any]:
     result = protocol().get_resident_runtime_settings(inv.argument("resident_id"), inv.caller)
-    return {**_runtime_settings_result(result, inv.caller), "reporting": result["reporting"],
+    extra = {}
+    if inv.argument("include_model_history") and result.get("runtime_settings_resident_id") and result.get("runtime_settings_access", "available") == "available":
+        from ..resident.model_history import history
+        extra["model_history"] = history(result["runtime_settings_resident_id"])
+    return {**_runtime_settings_result(result, inv.caller), **extra, "reporting": result["reporting"],
             "reporting_effective": result["reporting_effective"],
             "reporting_revision": result["reporting_revision"]}
 
@@ -477,7 +481,7 @@ def _prompt_injection_change(resident_id: str, caller: str, change: Any) -> dict
 def update_resident_settings(inv: Invocation) -> dict[str, Any]:
     resident_id = inv.argument("resident_id")
     changes = dict(inv.argument("changes") or {})
-    unknown = sorted(set(changes) - SETTINGS_FIELDS.keys())
+    unknown = sorted(set(changes) - SETTINGS_FIELDS.keys() - {"restore_model_from_cursor"})
     if unknown:
         raise invalid("changes 不接受字段：" + "、".join(unknown), unknown_fields=unknown)
     if not changes:

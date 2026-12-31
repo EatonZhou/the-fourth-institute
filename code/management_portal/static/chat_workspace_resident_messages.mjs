@@ -337,6 +337,8 @@ export default (() => {
         label = window.PortalI18n.t("失败");
         const error = typeof status.error === "string" ? status.error : status.error?.message;
         if (error) body = `<div class="paneNote" role="status">${escapeHtml(error)}</div>`;
+      } else if (state === "unconfirmed") {
+        label = window.PortalI18n.t("待核实");
       } else if (state === "routing") {
         label = RUNTIME_PHASE_STATUS.family_routing.label;
         // Stopped while being routed, the request is withdrawn before any member gets it.

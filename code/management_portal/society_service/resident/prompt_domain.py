@@ -284,13 +284,19 @@ def resident_system_instructions(
     if business_prompt:
         parts.append(InjectionPart("business_instructions", business_prompt, "every_turn", "system"))
     if not isolated:
+        current_family = None
         if (record.get("family") or {}).get("role") in {"router", "steward"}:
-            from ..family.tasks import guide
-            path, version, content = guide(record)
+            from ..family.tasks import _guide_family, guide
+            from ..family.expansion import instruction
+            body, block = _guide_family(record)
+            current_family = block["family"]
+            path, version, content = guide(record, body, block)
+            if record["family"]["role"] == "steward" and block["family"].get("member_expansion"):
+                parts.append(InjectionPart("family_member_expansion", instruction(block["family"]), "every_turn", "system"))
             parts.append(InjectionPart("family_work_guide", f"{content}\n阅读路径：{path}（{version}）",
                                        "session_start", "prompt_prefix"))
         from ..personal_assistant import instructions
-        personal = instructions(record)
+        personal = instructions(record, current_family=current_family)
         if personal:
             family_role = (record.get("family") or {}).get("role") in {"router", "steward"}
             parts.append(InjectionPart("personal_assistant", personal,

@@ -76,17 +76,6 @@ def route(resident_id, provider, settings):
     model = settings.get("model", "")
     effort = settings.get("reasoning_effort", "")
     tier = settings.get("service_tier", "")
-    for sample, row in _choices(resident_id, provider, model=model, effort=effort):
-        observed = sample.get("selection_catalog") or {}
-        if model and (tier or not observed.get("fresh")):
-            try:
-                native = _read(provider, row)
-            except ValueError:
-                continue
-            if model not in native["models"] or effort and effort not in native.get("efforts_by_model", {}).get(model, []):
-                continue
-            tiers = native.get("service_tiers_by_model", {}).get(model, [])
-            if tier and tier not in [v.get("id") if isinstance(v, dict) else v for v in tiers]:
-                continue
-        return row["route_id"]
-    raise DefaultAccountUnavailable("没有符合权限、模型和额度要求的订阅账号，请重新选择")
+    choices = _choices(resident_id, provider, model=model, effort=effort)
+    return selection.verified_choice(provider, choices, model=model, effort=effort, tier=tier,
+                                     read_catalog=_read)["route_id"]

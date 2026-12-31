@@ -71,3 +71,25 @@ def task_targets(lineage_id: str, facade_id: str, message_ids: list[str]) -> lis
         ).fetchall()
     return [{"message_id": row["message_id"], "target": row["target_id"],
              "facts": {"message_id": row["source_message_id"]}} for row in rows]
+
+
+def routing_finished_without_relay(lineage_id, facade_id, message_ids):
+    """A completed routing task alone proves neither delivery nor a pending handoff."""
+    if not message_ids:
+        return set()
+    with get_lineage_data_store().database.read() as connection:
+        rows = connection.execute(
+            f"""SELECT task.source_message_id
+                FROM ({_tasks_sql(_NAMED)}) task
+                JOIN conversation_input_states parent ON parent.resident_id=task.facade_id
+                    AND parent.message_id=task.source_message_id AND parent.state='queued'
+                LEFT JOIN conversation_input_states child ON child.resident_id=task.target_id
+                     AND child.message_id=task.message_id
+                WHERE task.created_at >= date_trunc('second', parent.updated_at)
+                  AND (child.updated_at IS NULL OR child.updated_at >= parent.updated_at)
+                GROUP BY task.source_message_id
+                HAVING bool_and(child.state='completed' AND child.message_id IS NOT NULL)
+                   AND bool_or(task.trigger='route')""",
+            ([lineage_id] * len(message_ids), [facade_id] * len(message_ids), message_ids),
+        ).fetchall()
+    return {row["source_message_id"] for row in rows}

@@ -37,7 +37,7 @@ def test_first_admission_uses_the_default_api_without_a_balance_endpoint(monkeyp
     monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: [registration])
     monkeypatch.setattr(account_selection, "observations", lambda: [row])
     record = {"backend": "codex", "backend_route_id": row["backend_route_id"],
-              "execution_settings": {"account_selection": "auto", "model": "model", "reasoning_effort": "high"}}
+              "execution_settings": {"account_selection": "auto", "auto_switch_on_quota": True, "model": "model", "reasoning_effort": "high"}}
     result = defaults.configuration(record, {})
     assert result["backend_route_id"] == row["backend_route_id"]
     assert result["runtime_settings"]["account_selection"] == "auto"
@@ -81,7 +81,7 @@ def test_first_admission_without_catalog_uses_provider_default(monkeypatch):
     monkeypatch.setattr(account_selection, "observations", lambda: [row])
     monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: [registration])
     record = {"backend": "codex", "backend_route_id": "one",
-              "execution_settings": {"account_selection": "auto"}}
+              "execution_settings": {"account_selection": "auto", "auto_switch_on_quota": True}}
     chosen = defaults.configuration(record, {})
     assert chosen["backend_route_id"] == "one"
     assert chosen["runtime_settings"]["model"] == ""
@@ -184,7 +184,7 @@ def test_auto_selection_preserves_missing_configured_scope(monkeypatch):
     monkeypatch.setattr(registrations, "registrations", lambda _: [{**other, "route_id": "another"}])
     monkeypatch.setattr(selection, "observations", lambda: [other])
     record = {"backend": "codex", "backend_route_id": "retired",
-              "execution_settings": {"account_selection": "auto"}}
+              "execution_settings": {"account_selection": "auto", "auto_switch_on_quota": True}}
     with pytest.raises(DefaultAccountUnavailable, match="scope"):
         defaults.configuration(record, {})
 
@@ -205,7 +205,7 @@ def test_auto_selection_uses_one_registration_snapshot_and_exact_account_id(monk
     monkeypatch.setattr(registrations, "registrations", registered)
     monkeypatch.setattr(selection, "observations", lambda: [other, source])
     record = {"backend": "codex", "backend_route_id": "paid",
-              "execution_settings": {"account_selection": "auto", "model": "model"}}
+              "execution_settings": {"account_selection": "auto", "auto_switch_on_quota": True, "model": "model"}}
     assert defaults.configuration(record, {})["backend_route_id"] == "paid"
     assert reads == ["codex"]
 
@@ -243,7 +243,7 @@ def test_explicit_backend_auto_does_not_inherit_site_backend_order(monkeypatch):
         {**row, "route_id": row["backend_route_id"]} for row in [source, codex]
         if provider is None or provider == row["provider"]])
     record = {"backend": "antigravity", "backend_route_id": "gemini",
-              "execution_settings": {"model": "gemini-flash", "account_selection": "auto"}}
+              "execution_settings": {"model": "gemini-flash", "account_selection": "auto", "auto_switch_on_quota": True}}
     result = defaults.configuration(record, {})
     assert result["backend"] == "antigravity"
     assert result["backend_route_id"] == "gemini"
@@ -259,7 +259,7 @@ def test_first_admission_preserves_configured_model(monkeypatch):
     rows = [{"account_id": n, "provider": "codex", "kind": "subscription_login", "route_id": n} for n in ("one", "two")]
     monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: rows)
     monkeypatch.setattr(account_selection, "observations", lambda: [account("one", 0), account("two")])
-    record = {"backend": "codex", "backend_route_id": "one", "execution_settings": {"model": "model", "account_selection": "auto"}}
+    record = {"backend": "codex", "backend_route_id": "one", "execution_settings": {"model": "model", "account_selection": "auto", "auto_switch_on_quota": True}}
     before = deepcopy(record)
     result = defaults.configuration(record, {})
     assert result["backend_route_id"] == "two"
@@ -360,7 +360,7 @@ def test_subscription_recommendation_switch_and_first_turn_share_quota_ranking(m
     monkeypatch.setattr(selection, "observations", lambda: samples)
     monkeypatch.setattr(registrations, "registrations", lambda provider: rows)
     monkeypatch.setattr(automatic_models.backends, "usable", lambda principal, items: items)
-    settings = dict(model="model", reasoning_effort="high", account_selection="auto")
+    settings = dict(model="model", reasoning_effort="high", account_selection="auto", auto_switch_on_quota=True)
     chosen = fallback_account(samples, "codex", "a", [], model="model")
     assert chosen == high
     assert automatic_models.route("resident_test", "codex", settings) == "z"
@@ -382,3 +382,38 @@ def test_no_depleted_fallback_and_no_invented_headroom():
     low["quota_reserve"]["close_threshold"] = {"value": 5}
     assert candidates([exhausted, low], exhausted) == []
     assert candidates([stale, incomplete, paid, good], exhausted) == [good, incomplete, stale, paid]
+
+
+@pytest.mark.parametrize("tier", ["", "fast"])
+def test_admission_and_explicit_auto_check_same_catalog(monkeypatch, tier):
+    from management_portal.execution.accounts import selection, registrations
+    from management_portal.execution.accounts.types import DefaultAccountUnavailable
+    from management_portal.execution import service_client
+    from management_portal.society_service.resident import automatic_models
+    from types import SimpleNamespace
+
+    rows = [{"provider": "codex", "account_id": n, "route_id": n, "kind": "subscription_login"}
+            for n in ("one", "two")]
+    samples = [account("one", 90), account("two", 50)]
+    calls = []
+    for sample in samples:
+        sample["selection_catalog"]["fresh"] = bool(tier)
+
+    def read(backend, account_id):
+        calls.append(account_id)
+        return {"models": ["model"] if tier or account_id == "two" else ["other"],
+                "service_tiers_by_model": {"model": ["fast"] if account_id == "two" else []}}
+
+    monkeypatch.setattr(registrations, "registrations", lambda provider: rows)
+    monkeypatch.setattr(selection, "observations", lambda: samples)
+    monkeypatch.setattr(service_client, "get_execution_service", lambda: SimpleNamespace(runtime_catalog=read))
+    monkeypatch.setattr(automatic_models, "_read", lambda provider, row: read(provider, row["account_id"]))
+    monkeypatch.setattr(automatic_models, "_choices", lambda *a, **kw: list(zip(samples, rows)))
+    settings = {"model": "model", "account_selection": "auto", "auto_switch_on_quota": True, "service_tier": tier}
+    record = {"backend": "codex", "backend_route_id": "one", "execution_settings": settings}
+    with pytest.raises(DefaultAccountUnavailable):
+        defaults.configuration(record, {}, accounts=samples, observe_only=True)
+    assert not calls
+    assert defaults.configuration(record, {})["backend_route_id"] == "two"
+    assert automatic_models.route("resident", "codex", settings) == "two"
+    assert calls == ["one", "two"] * 2

@@ -48,6 +48,9 @@ DECLARATIONS = (
     _d("UpdateFamily", ON_LINEAGE, "更新 Family 成员名册、名称、共同目标与路由参数；移出的成员保留，自动维护名册结构，并可收纳或移出普通工作流组件与内部连线。仅增删成员时，expected_version 只检查该 Family 的创建和所选成员的最近变更。", (
         R("lineage_id", description="Family 所在的 Lineage"),
         R("family_id", description="Family 资源 ID family_… 或现有 Function Block 键 fbi_…"),
+        P("member_expansion_mode", description="人类单独设置成员自动扩展。关闭、先建议后确认或自动增员。未选择沿用原规则", enum=("off", "suggest", "auto")),
+        P("member_proposal", "object", "仅本 Family Steward 单独提交长期需求。title、responsibility、reason、request_message_ids（至少两条门面用户输入）、member_gaps（每个直属成员 ID 到不能承接的原因）。建议模式待人确认，自动模式直接入册"),
+        P("member_decision", "object", "人类单独处理本 Family 待确认建议，传 id 和 action（accept 或 decline）"),
         P("add_member_ids", "array", "要加入 Family 的 Resident", items={"type": "string"}),
         P("remove_member_ids", "array", "要移出 Family 的成员；移出后 Resident 保留", items={"type": "string"}),
         P("add_element_ids", "array", "收纳普通组件或内部连线；可从祖先 Family 移入，不接管其他 Block 或自动生成结构", items={"type": "string"}),

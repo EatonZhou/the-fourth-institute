@@ -228,3 +228,12 @@ def test_installed_router_upgrades_only_unmodified_builtin_scripts():
         _upgrade_installed_router(body, block)
         assert config == {"script": custom if script == custom else FAMILY_ROUTER_SCRIPT,
                           "description": "my description"}
+
+
+def test_incomplete_pins_cannot_read_latest_role():
+    import pytest
+    from management_portal.society_service.templates import role_recipes
+    def unexpected(*args):
+        pytest.fail("a historical snapshot cannot read the active template")
+    with pytest.raises(role_recipes.TemplateError, match="固定版本"):
+        role_recipes.resolve({"router": "missing"}, versions={}, lookup=unexpected)

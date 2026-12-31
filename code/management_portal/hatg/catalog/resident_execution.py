@@ -32,7 +32,7 @@ DECLARATIONS = (
     ), (R("states", "array", "每个可见 Resident 的状态与可用操作：work_state、work_phase、当前消息、等待数量、intake_state 与 controls"),)),
     _d("GetInputState", ON_RESIDENT, "读取一条用户消息的处理状态；Family 门面沿转交关系返回实际成员的状态和回复，转交本身不算任务完成。", (
         *QUEUE_ITEM,
-        P("include_progress", "boolean", "同时返回未完成消息的进度：排队时前面还有几条（ahead），运行时的 work_state、work_phase 与这条消息的实时活动（activities）"),
+        P("include_progress", "boolean", "返回队列位置 ahead 或运行活动。进度 state=unconfirmed 表示缺少排队或转交凭据，不能据此重发。"),
         P("include_context", "boolean", "同时返回 in_context：这条消息是否会进入或仍在 Resident 当前的上下文中。等待和执行中的消息会进入；"
           "已处理的消息在清空上下文、换新会话或压缩之后不再在其中，Provider 没有接收的消息也不在其中"),
         P("include_execution_diagnostics", "boolean", "按当前调用者的输入读取权限，返回该输入关联执行的脱敏生命周期、租约和恢复标记；不含正文或凭据，不触发恢复。缺少运行事实不代表执行未开始"),

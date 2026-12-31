@@ -126,11 +126,14 @@ def prepare_resident_runtime_settings_change(resident_id: str, actor: str = "", 
     requested_route = raw_changes.pop("backend_route_id", None)
     if requested_route is not None and (not isinstance(requested_route, str) or not requested_route.strip()):
         raise ValueError("backend_route_id must name an enabled Model API account")
-    requested_updates = _runtime_settings_updates_from_payload(
+    restore = "restore_model_from_cursor" in raw_changes
+    if restore and (len(raw_changes) != 1 or requested_route is not None or not expected_revision):
+        raise ValueError("恢复历史模型须提供 expected_revision，且不能同时修改其他设置")
+    requested_updates = {} if restore else _runtime_settings_updates_from_payload(
         raw_changes,
         include_blank=True,
     )
-    if not requested_updates and requested_route is None:
+    if not restore and not requested_updates and requested_route is None:
         raise ValueError("runtime_settings required")
 
     with resident_record_domain.state_lock(resident_id):
@@ -146,7 +149,7 @@ def prepare_resident_runtime_settings_change(resident_id: str, actor: str = "", 
         if expected_revision is not None and expected_revision != resident_runtime_domain.resident_settings_revision(record, validation_current):
             raise LineageConflictError("Resident settings revision changed; read current settings before saving",
                                        resource="resident_runtime_settings")
-        needs_route = requested_route is not None or not requested_updates.keys() <= resident_runtime_domain.PORTAL_SETTINGS
+        needs_route = restore or requested_route is not None or not requested_updates.keys() <= resident_runtime_domain.PORTAL_SETTINGS
         validation_key = runtime_settings_validation_key(record, needs_route)
 
     # Provider catalogs come from ExecutionService and can perform I/O.
@@ -158,11 +161,14 @@ def prepare_resident_runtime_settings_change(resident_id: str, actor: str = "", 
             raise ValueError("backend_route_id settings are only supported by Model API")
         validation_record["backend_route_id"] = requested_route.strip()
         validation_updates.setdefault("model", validation_current.get("model", ""))
-    validated_updates = resident_runtime_domain.validate_backend_runtime_updates(
-        validation_record,
-        validation_current,
-        validation_updates,
-    )
+    if restore:
+        # Restore only proven prior intent. Admission still validates against the live catalog.
+        from . import model_history
+        validated_updates = model_history.restore(validation_record, raw_changes["restore_model_from_cursor"])
+    else:
+        validated_updates = resident_runtime_domain.validate_backend_runtime_updates(
+            validation_record, validation_current, validation_updates,
+        )
 
     def commit() -> dict:
         with resident_record_domain.state_lock(resident_id):
@@ -292,7 +298,7 @@ def _finalize_applied_execution(
             waiting = repository.state_store.mailbox_entry(resident_id, mid)
             if waiting and waiting["place"] == "pending":
                 resident_execution_work.materialize_conversation_input(record, job)
-            repository.set_input_state(resident_id, mid, "completed")
+            repository.set_input_state(resident_id, mid, "completed", accepted_members=job.get("mailbox_members"))
         now = resident_domain_common.now_iso()
         queue = resident_execution_work.normalized_queue(job)
         if queue:
@@ -376,7 +382,8 @@ def apply_cancelled_continuation(
         if not same_execution_input(current):
             return False
     if user_message_id:
-        repository.set_input_state(resident_id, user_message_id, "cancelled", updated_at=now)
+        repository.set_input_state(resident_id, user_message_id, "cancelled", updated_at=now,
+                                   accepted_members=job.get("mailbox_members"))
     # Bindings may have changed during projection. Resolve before taking the
     # short merge scope, then re-read the Job to preserve new queue arrivals.
     record = resident_record_domain.find_resident(resident_id) or {}
@@ -1018,7 +1025,7 @@ def _report_failed_compaction(
         resident_domain_common.record_resident_id(record),
         str(current_job.get("user_message_id") or ""),
         "failed",
-        error=runtime_error,
+        error=runtime_error, accepted_members=current_job.get("mailbox_members"),
     )
 
 
@@ -1604,7 +1611,7 @@ def _send_resident_execution(
         conversation_repository.set_input_state(
             exact_resident_id,
             user_message_id,
-            "completed",
+            "completed", accepted_members=job.get("mailbox_members"),
         )
     return assistant_item, updated
 
@@ -2159,7 +2166,9 @@ def bind_before_execution(record, actor):
             job['execution_id'] = replacement
             resident_execution_work.write(candidate, job)
         if configured:
-            resident_conversation_stream.get_repository().execution_settings_changed(candidate['resident_id'], settings)
+            resident_conversation_stream.get_repository().execution_settings_changed(
+                candidate['resident_id'], settings, previous=current, backend=record.get("backend"),
+            )
 
     # This also repairs the unsubmitted placeholder left by earlier versions
     # that saved the first API binding before updating the pending preparation.

@@ -182,6 +182,21 @@ export default (() => {
   }
   function fillFamily(root) {
       root.innerHTML = window.PortalI18n.html`<p class="paneNote">在这里查看和调整 Family 内部成员的工作状态、Backend、账号与接单设置。</p>
+        <fieldset class="residentMenuExpansion" data-family-expansion>
+          <legend>成员自动扩展</legend>
+          <p class="paneNote" data-inherited>未选择模式，沿用原有规则。</p>
+          <label><input type="radio" name="family-expansion" value="off"><strong>关闭</strong><span>仅允许手动创建。</span></label>
+          <label><input type="radio" name="family-expansion" value="suggest"><strong>建议模式</strong><span>Steward 主动提出创建建议，用户确认后执行。</span></label>
+          <label><input type="radio" name="family-expansion" value="auto"><strong>自动模式</strong><span>Steward 判断有长期需求后自动创建并通知用户。</span></label>
+          <div data-proposal hidden>
+            <strong></strong><p></p><small></small>
+            <div class="residentMenuMemberActions">
+              <button class="portalButton is-compact" type="button" data-decision="decline">拒绝建议</button>
+              <button class="portalButton is-primary is-compact" type="button" data-decision="accept">确认创建</button>
+            </div>
+          </div>
+          <p class="residentMenuMemberError" role="alert" hidden></p>
+        </fieldset>
         <div class="residentMenuMembersHeader"><strong>成员</strong><button class="portalButton is-compact" type="button" data-family-add aria-expanded="false" aria-controls="familyMemberPicker">＋ 添加成员</button></div>
         <div id="familyMemberPicker" class="residentMenuMemberPicker" hidden></div>
         <div data-family-members></div>

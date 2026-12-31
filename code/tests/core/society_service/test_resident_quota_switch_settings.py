@@ -118,3 +118,34 @@ def test_restart_cannot_replace_selected_model_with_catalog_default(monkeypatch)
     target = SimpleNamespace(definition=definition, provider="codex", route="one", source_provider="codex")
     with pytest.raises(ValueError, match="astra"):
         resident_restart_domain._target_runtime_settings({}, {}, target, "CASE-A")
+
+
+def test_restore_recorded_model_only_with_revision(resident_record):
+    from management_portal.society_service.resident import model_history
+    rid = resident_record["resident_id"]
+    store = resident_catalog.get_catalog().state_store
+    existing = store.read_resident_execution_settings(rid)
+    saved = {**existing, "model": "historic-astra", "reasoning_effort": "high", "service_tier": "priority"}
+    store.write_resident_execution_settings(rid, saved)
+    resident_runtime_domain.write_resident_runtime_settings(
+        resident_record, {**existing, "model": "new-default", "service_tier": "", "auto_switch_on_quota": False})
+    entry = model_history.history(rid)[0]
+    assert entry["model"] == "historic-astra"
+    rev = resident_execution_domain.read_resident_runtime_settings(rid, "CASE-A")["settings_revision"]
+    change = {"runtime_settings": {"restore_model_from_cursor": entry["cursor"]}}
+    write = resident_execution_domain.change_resident_runtime_settings
+    with pytest.raises(ValueError):
+        write(rid, "CASE-A", change)
+    result = write(rid, "CASE-A", {**change, "expected_revision": rev})
+    assert model_history.options(result["runtime_settings"]) == model_history.options(saved)
+    assert result["runtime_settings"]["auto_switch_on_quota"] is False
+    with pytest.raises(LineageConflictError):
+        write(rid, "CASE-A", {**change, "expected_revision": rev})
+
+
+@pytest.mark.parametrize("field,value", [("model","astra"), ("reasoning_effort","xhigh"), ("service_tier","priority")])
+def test_native_options_cannot_drift(field, value):
+    from management_portal.execution.resident.configuration import require_selected_options
+    with pytest.raises(ValueError, match=value):
+        require_selected_options({field: value}, {field: ""})
+    require_selected_options({}, {field: value})

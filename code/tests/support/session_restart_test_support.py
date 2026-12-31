@@ -240,6 +240,10 @@ def _restart_domain(
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda *_args: record)
     monkeypatch.setattr(resident_record_domain, "find_resident_canonical", lambda *_args: record)
 
+    # The in-memory Resident has no backing Conversation. Capture configuration receipts too.
+    from management_portal.society_service.resident.conversation_stream import ResidentConversationRepository
+    monkeypatch.setattr(ResidentConversationRepository, "execution_settings_changed", lambda *a, **kw: None)
+
     def save_record(value, *, commit_configuration=False, commit_intake=False):
         from management_portal.society_service.resident.storage import validate_record_fields
         validate_record_fields(value)

@@ -215,15 +215,21 @@ class ConversationEvents:
     def execution_settings_changed(
         self,
         resident_id: object,
-        settings: Mapping[str, Any],
+        settings: Mapping[str, Any], *, previous=None, backend=None,
     ) -> dict[str, Any] | None:
         """Publish a change receipt; current settings remain owned by Residents."""
         stream_id = required_resident_id(resident_id)
 
         def write(connection: Any) -> dict[str, Any]:
+            payload = {"runtime_settings": dict(settings)}
+            stored = dict(payload)
+            if previous and backend and backend != "provider_api":
+                from .model_history import options
+                old = options(previous)
+                if old["model"] and old != options(settings):
+                    stored["previous_model_options"] = {**old, "backend": backend}
             return self.record_event(
-                connection, stream_id, RUNTIME_SETTINGS_CHANGED,
-                {"runtime_settings": dict(settings)},
+                connection, stream_id, RUNTIME_SETTINGS_CHANGED, payload, stored_payload=stored,
             )
 
         with self.protocol_scope(stream_id, transactional=True):
@@ -359,6 +365,8 @@ class ConversationEvents:
         wanted: dict[str, tuple[set[str], set[str]]] = {}
         for event in events:
             payload = event.get("payload") or {}
+            if event["event_type"] == RUNTIME_SETTINGS_CHANGED:
+                payload.pop("previous_model_options", None)
             messages, inputs = wanted.setdefault(str(event["resident_id"]), (set(), set()))
             if event["event_type"] in {MESSAGE_APPENDED, MESSAGE_UPDATED} and isinstance(payload.get("message"), Mapping):
                 messages.add(str(payload["message"].get("message_id") or ""))

@@ -96,6 +96,7 @@ def assign_derived_resident_account_route(
     resident: dict[str, Any],
     source_record: dict[str, Any],
     requested_account_id: str = "",
+    *, settings: Mapping[str, Any] | None = None,
 ) -> str:
     backend = resident_backend.execution_backend(resident)
     same_provider = backend == resident_backend.execution_backend(source_record)
@@ -141,6 +142,8 @@ def assign_derived_resident_account_route(
         )
         selection = {"backend_route_id": route, "runtime_settings": settings}
     else:
+        if isinstance(settings, Mapping):
+            inherited = {**inherited, **{k: settings[k] for k in ("model", "reasoning_effort", "service_tier") if k in settings}}
         selection = default_execution_accounts().derive_resident_account(
             AGENT_PROVIDERS[backend], source_route,
             same_provider and bool(resident_backend.record_session_id(source_record)),
@@ -430,9 +433,12 @@ def write_resident_runtime_settings(record: dict, settings: dict[str, Any]) -> d
     persisted = stage_runtime_settings(record, settings)
     store = resident_catalog.get_catalog().state_store
     resident_id = resident_domain_common.record_resident_id(record)
-    if store.read_resident_execution_settings(resident_id) is not None:
+    previous = store.read_resident_execution_settings(resident_id)
+    if previous is not None:
         persisted = store.write_resident_execution_settings(resident_id, persisted)
-        resident_conversation_stream.get_repository().execution_settings_changed(resident_id, persisted)
+        resident_conversation_stream.get_repository().execution_settings_changed(
+            resident_id, persisted, previous=previous, backend=record.get("backend"),
+        )
     return persisted
 
 
@@ -443,15 +449,6 @@ def resident_settings_revision(record: dict[str, Any], settings: dict[str, Any])
         settings, backend=str(record.get("backend") or ""),
         backend_route_id=str(record.get("backend_route_id") or ""),
     )
-
-
-def require_selected_model(model: str | None, resolved: dict[str, Any]) -> None:
-    """Catalog defaults may fill an empty selection, never replace an existing one."""
-    if model and resolved.get("model") != model:
-        raise ValueError(
-            f"该账号无法使用已选模型 {model}，已保留原设置。"
-            "请手动切换到支持该模型的账号或选择其他模型后重试。"
-        )
 
 
 def reconcile_resident_codex_runtime_configuration(
@@ -476,7 +473,8 @@ def reconcile_resident_codex_runtime_configuration(
             if resident_backend.execution_account(current) != account or read_resident_runtime_settings(current) != before:
                 record = current
                 continue
-            require_selected_model(before.get("model"), resolved)
+            from management_portal.execution.resident.configuration import require_selected_options
+            require_selected_options(before, resolved)
             current["backend_route_id"] = route
             current["updated_at"] = resident_domain_common.now_iso()
 
