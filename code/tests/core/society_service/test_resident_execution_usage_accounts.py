@@ -73,6 +73,18 @@ def test_codex_timeout_stage_in_relay_and_resident_notice(raw, stage):
     assert resident_record_domain.runtime_failure_summary(raw) == error["message"]
 
 
+@pytest.mark.parametrize("started", [True, False])
+def test_antigravity_bad_request_preserves_partial_work_notice(started):
+    from management_portal.execution.providers.antigravity.cli_backend import AntigravityBadRequest
+    exc = AntigravityBadRequest(tools_started=started)
+    error = resident_record_domain.runtime_error_payload(str(exc), code=exc.error_code, details=exc.error_details)
+    assert error["code"] == "provider_bad_request"
+    assert "HTTP 400" in error["message"]
+    assert ("已调用工具" in error["message"]) == started
+    assert resident_record_domain.runtime_failure_summary(str(exc), error) == error["message"]
+    assert resident_record_domain.runtime_error_payload(str(exc))["code"] == "provider_bad_request"
+
+
 def test_session_token_usage_payload_reads_only_current_scope_projection(
     resident_record: dict[str, object],
 ) -> None:

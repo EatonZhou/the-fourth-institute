@@ -364,6 +364,16 @@ def _runtime_error_code(message: str) -> str:
     return "unknown"
 
 
+def _antigravity_request_notice(raw, details):
+    from management_portal.execution.providers.antigravity.history import BAD_REQUEST_MESSAGE
+
+    if raw != BAD_REQUEST_MESSAGE:
+        return ""
+    if isinstance(details, dict) and details.get("tools_started"):
+        return "Antigravity 拒绝了后续模型请求（HTTP 400）。本轮已调用工具，请核对已完成的操作，只继续未完成的部分。"
+    return "Antigravity 拒绝了模型请求（HTTP 400）。请检查输入，核对执行进度后再继续。"
+
+
 def _codex_read_timeout(message: str) -> str:
     if message == "Codex app-server model/list timed out":
         return "Codex 获取模型列表超时，请稍后重试"
@@ -394,8 +404,11 @@ def runtime_error_payload(
         supplied_code = "provider_outcome_unknown"
     if is_usage_limit_failure(raw, code=supplied_code):
         supplied_code = "provider_usage_limit"
+    notice = _antigravity_request_notice(raw, details)
+    if notice:
+        supplied_code = "provider_bad_request"
     payload = {
-        "message": _codex_read_timeout(raw) or resident_domain_common.truncate_text(raw, 1600),
+        "message": notice or _codex_read_timeout(raw) or resident_domain_common.truncate_text(raw, 1600),
         "code": supplied_code or _runtime_error_code(raw),
         "source": "execution_result",
         "raw_error": resident_domain_common.truncate_text(raw, 1600),
@@ -427,6 +440,8 @@ def runtime_failure_summary(
 
     if code == "provider_thread_closing" or closing_thread_id(message):
         return "Codex 会话关闭尚未完成，请稍后重试"
+    if summary := _antigravity_request_notice(str(details.get("raw_error") or message), details.get("details")):
+        return summary
     if summary := _codex_read_timeout(str(details.get("raw_error") or message)):
         return summary
     if "app-server" in folded and any(

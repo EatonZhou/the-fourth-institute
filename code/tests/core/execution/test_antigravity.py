@@ -1266,6 +1266,8 @@ def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_e
         with pytest.raises(RuntimeError, match=r"INVALID_ARGUMENT .*HTTP 400") as exc:
             backend.execute(invocation(agent, warning, sid=sid), context()[0])
         assert "sensitive provider data" not in str(exc.value)
+        assert exc.value.error_code == "provider_bad_request"
+        assert exc.value.error_details == {"retryable": False, "tools_started": True}
     else:
         result = backend.execute(invocation(agent, warning, sid=sid), context()[0])
         assert result.output["message"] == warning

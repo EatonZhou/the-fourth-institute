@@ -97,7 +97,7 @@ def _read_steps(env, sid, after_idx=-1):
 
 
 _INVALID_ARGUMENT = b"INVALID_ARGUMENT (code 400):"
-_BAD_REQUEST_MESSAGE = "Antigravity INVALID_ARGUMENT (HTTP 400): Google rejected the model request."
+BAD_REQUEST_MESSAGE = "Antigravity INVALID_ARGUMENT (HTTP 400): Google rejected the model request."
 
 
 _VERIFY = b"PERMISSION_DENIED (code 403): Verify your account to continue."
@@ -155,14 +155,14 @@ def _native_error_message(payload, *, generation=False):
         if code == 403 and _field(details, 2).strip() == _VERIFY:
             return VERIFICATION_REQUIRED
         if code == 400 and _INVALID_ARGUMENT in _field(details, 2):
-            return _BAD_REQUEST_MESSAGE
+            return BAD_REQUEST_MESSAGE
         return None
     # Cortex error report -> public diagnostic -> provider status text.
     diagnostic = _field(_field(_field(payload or b"", 24), 3), 2)
     if diagnostic.strip() == _VERIFY:
         return VERIFICATION_REQUIRED
     if diagnostic.startswith(_INVALID_ARGUMENT):
-        return _BAD_REQUEST_MESSAGE
+        return BAD_REQUEST_MESSAGE
     if diagnostic.startswith(b"RESOURCE_EXHAUSTED (code 429): Individual quota reached"):
         message = "Antigravity account quota exhausted (HTTP 429)"
         reset = re.search(rb"Resets in ([0-9hms]{1,20})\.", diagnostic)

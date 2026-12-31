@@ -21,7 +21,7 @@ from . import cli as antigravity_cli
 from ...backend_contracts import BackendResult
 from ...context.seed import context_seed, quote_context_seed, seed_reached_provider
 from ...native.harness_tools import prepare_tools
-from .history import VERIFICATION_REQUIRED, _read_steps, _committed_checkpoints, _native_tail
+from .history import BAD_REQUEST_MESSAGE, VERIFICATION_REQUIRED, _read_steps, _committed_checkpoints, _native_tail
 from ..turn_usage import TOKEN_USAGE_KEYS, _CAMEL_KEYS, usage_payload
 from ...resident.capability_assembly import require_offered_tools
 from ...native.socket_backend import _report_tool_events, _observe_tool_edit_artifacts, record_native_compaction
@@ -36,6 +36,14 @@ class AntigravityVerificationRequired(RuntimeError):
     def __init__(self, sid):
         super().__init__(VERIFICATION_REQUIRED)
         self.error_details = {"retryable": False, "verification_session": sid}
+
+
+class AntigravityBadRequest(RuntimeError):
+    error_code = "provider_bad_request"
+
+    def __init__(self, *, tools_started):
+        super().__init__(BAD_REQUEST_MESSAGE)
+        self.error_details = {"retryable": False, "tools_started": tools_started}
 
 
 class AntigravityModelUnavailable(ValueError):
@@ -581,6 +589,8 @@ class AntigravityCliBackend:
                 turn.accept()
                 if tail[1] == VERIFICATION_REQUIRED:
                     raise AntigravityVerificationRequired(turn.sid)
+                if tail[1] == BAD_REQUEST_MESSAGE:
+                    raise AntigravityBadRequest(tools_started=bool(turn.tools))
                 raise RuntimeError(tail[1])
             if turn.request.operation == "turn" and not "".join(turn.text_parts).strip():
                 turn.accept()
