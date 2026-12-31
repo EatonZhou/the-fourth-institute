@@ -69,6 +69,29 @@ def test_provider_card_handles_do_not_enter_search_quotes_or_forwards(monkeypatc
         assert message_quotes.quote_text({"role": role, "content_parts": [{"type": "text", "text": text}]}) == text
 
 
+def test_named_packets_stay_in_the_reply_but_out_of_search_quotes_and_forwards(monkeypatch):
+    """聊天只展示随附正文，命名输出仍能按原文路由。"""
+    from management_portal.execution.message_projection import chat_text_matches
+    from management_portal.society_service import message_forwarding
+    from management_portal.society_service.lineage.primitives import parse_reply_packets
+
+    art = '<packet>{"key":"art_brief","message":{"text":"workspace_ff5b173c6fb4/file/game-dev"}}</packet>'
+    code = '<packet>{"key":"code_brief","message":{"text":"private instructions"}}</packet>'
+    parts = [{"type": "text", "text": "已安排工作。\n" + art[:4]},
+             {"type": "text", "text": art[4:] + "\n" + code}]
+    source = {"role": "agent", "content_parts": parts}
+    monkeypatch.setattr(resident_protocol, "get_resident_message", lambda *args: source)
+    forwarded, = message_forwarding.read_sources("viewer", [{"resident_id": "resident_0123456789ab", "message_id": "a"}])
+    assert forwarded["content"] == message_quotes.quote_text(source) == "已安排工作。"
+    assert chat_text_matches(parts, "安排", role="agent")
+    for needle in ("packet", "art_brief", "game-dev", "code_brief", "private instructions"):
+        assert not chat_text_matches(parts, needle, role="agent")
+        assert chat_text_matches(parts, needle, role="user")
+    original = "".join(part["text"] for part in parts)
+    assert original == "已安排工作。\n" + art + "\n" + code
+    assert [p.key for p in parse_reply_packets(original)] == ["art_brief", "code_brief"]
+
+
 def test_a_user_message_quotes_a_message_of_its_conversation_and_the_platform_fills_it_in(delivery_resident):
     """用户消息引用同一对话中的一条消息，平台填写作者和摘录
 
@@ -531,6 +554,21 @@ def test_chat_text_projection_matches_legacy_browser_and_excerpts():
         ("agent", [example], example),
         ("user", [card], card),
     ]
+    packet = '<packet>{"key":"art_brief","message":{"text":"a </packet> \\"{}\\" b"}}</packet>'
+    other = '<PACKET>\n{\n  "message": {"data":{"n":1}}, "key":"code_brief"\n}\n</PACKET>'
+    cases.extend([
+        ("agent", [packet, "\n", other], "内部协作消息"),
+        ("agent", [packet.removesuffix("</packet>")], "内部协作消息"),
+        ("agent", ["🌐前\n" + packet[:3], packet[3:] + other + "\n后"], "🌐前\n后"),
+        ("agent", ["正文" + packet + preview], "正文"),
+        ("agent", ["前\n" + other + "\n" + card + "\n后"], "前\n后"),
+        ("user", [packet], packet),
+    ])
+    for literal in ("~~~xml\n" + other + "\n~~~", "`" + packet + "`", packet[8:-9],
+                    "<packet>example</packet>", '<packet>{"key":"unrelated"}</packet>',
+                    '<packet>{"key":"sample","message":{"text":false}}</packet>',
+                    packet[:24] + "\n后文", packet.replace("art_brief", "")):
+        cases.append(("agent", [literal], literal))
     for constant in ("NaN", "Infinity", "-Infinity", '"NaN"', "null", "1"):
         envelope = automation.replace('"two"', '"two","extra":' + constant)
         expected = envelope if constant in {"NaN", "Infinity", "-Infinity"} else "此处无法显示自动化卡片。"

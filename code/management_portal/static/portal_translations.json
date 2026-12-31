@@ -43176,6 +43176,10 @@
     "en": "This card cannot be displayed here.",
     "zh-CN": "此处无法显示这张卡片。"
   },
+  "内部协作消息": {
+    "en": "Internal collaboration message",
+    "zh-CN": "内部协作消息"
+  },
   "此处无法显示自动化卡片。": {
     "en": "This automation card cannot be displayed here.",
     "zh-CN": "此处无法显示自动化卡片。"

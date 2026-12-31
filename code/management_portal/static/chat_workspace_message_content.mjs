@@ -26,9 +26,10 @@ export default (() => {
     // A cut-off object can include JSON continuation lines, but not the next paragraph.
     /\uE202((?:[^}\n\uE200-\uE202]*\n(?=[ \t\r]*["{}:,\n]))*[^\n\uE200-\uE202]*)/.source,
     /[\uE000-\uF8FF]([^\uE000-\uF8FF]*)[\uE000-\uF8FF]/.source,
-  ].join("|") + ")";
+  ].join("|") + ")|(<[pP][aA][cC][kK][eE][tT]>)";
 
   function cardFallback(kind) {
+    if (kind === "packet") return window.PortalI18n.t("内部协作消息");
     if (kind === "visualize") return window.PortalI18n.t("预览");
     return kind === "automation" ? window.PortalI18n.t("此处无法显示自动化卡片。")
       : window.PortalI18n.t("此处无法显示这张卡片。");
@@ -64,9 +65,41 @@ export default (() => {
     }
   }
 
+  // Previews and old excerpts have no server projection. Find the JSON
+  // boundary before checking the tag, since a message may quote </packet>.
+  function packetEnd(text, start, partial) {
+    const offset = text.slice(start).search(/\S/);
+    if (offset < 0) return partial ? text.length : 0;
+    const begin = start + offset;
+    if (text[begin] !== "{") return 0;
+    let quoted = false, depth = 0;
+    for (let i = begin; i < text.length; i++) {
+      const ch = text[i];
+      if (quoted && ch === "\\") { i++; continue; }
+      if (ch === '"') quoted = !quoted;
+      if (quoted) continue;
+      if (ch === "{") depth++;
+      if (ch !== "}") continue;
+      depth--;
+      if (depth) continue;
+      let packet;
+      try { packet = JSON.parse(text.slice(begin, i + 1)); } catch { return 0; }
+      const msg = packet.message;
+      if (typeof packet.key !== "string" || !packet.key.trim() || !msg) return 0;
+      const hasData = msg.data && typeof msg.data === "object" && !Array.isArray(msg.data);
+      if (typeof msg.text !== "string" && !hasData && !Array.isArray(msg.content_parts)) return 0;
+      const closing = /\s*(?:<\/packet>|$)/iy;
+      closing.lastIndex = i + 1;
+      if (closing.test(text)) return closing.lastIndex;
+      if (partial && "</packet>".startsWith(text.slice(i + 1).trimStart().toLowerCase())) return text.length;
+      return 0;
+    }
+    return partial ? text.length : 0;
+  }
+
   function agentDisplayText(text, streaming = false, files = null, excerpt = false) {
     const partial = streaming || excerpt;
-    if (typeof text !== "string" || !(partial ? /[\uE000-\uF8FF]/ : /[\uE000-\uF8FF](?:genui|visualize)/).test(text)) return text;
+    if (typeof text !== "string" || !(partial ? /[<\uE000-\uF8FF]/ : /[\uE000-\uF8FF](?:genui|visualize)|<packet>/i).test(text)) return text;
     // Match whole payloads before breaking at LF, as in message_projection.
     // Only the legacy format terminates on an arbitrary private-use glyph.
     const token = new RegExp(CARD_TOKEN, "g");
@@ -88,9 +121,14 @@ export default (() => {
       token.lastIndex = base;
       let match;
       while ((match = token.exec(text)) && match[0] !== "\n") {
-        const [, code, kind, standard, cut, legacy] = match;
+        const [, code, kind, standard, cut, legacy, packet] = match;
         if (code) continue;
-        if (cut !== undefined) {
+        if (packet) {
+          const end = packetEnd(text, token.lastIndex, partial);
+          if (!end) continue;
+          token.lastIndex = end;
+          label = cardFallback("packet");
+        } else if (cut !== undefined) {
           // A saved excerpt or stream can be cut anywhere in multiline JSON.
           // For a completed message, never swallow a following paragraph.
           if (partial && !/[\uE200-\uE202]/.test(text.slice(token.lastIndex))) token.lastIndex = text.length;
@@ -111,7 +149,8 @@ export default (() => {
       cleaned += text.slice(cursor, end);
       // A stream or a previously saved excerpt can stop inside the name.
       if (partial && end === text.length) {
-        cleaned = cleaned.replace(/[\uE000-\uF8FF](?:genui|visualize)[\uE000-\uF8FF][^\uE000-\uF8FF]*$/, "")
+        cleaned = cleaned.replace(/<[a-z]{0,6}$/i, value => "<packet>".startsWith(value.toLowerCase()) ? "" : value)
+          .replace(/[\uE000-\uF8FF](?:genui|visualize)[\uE000-\uF8FF][^\uE000-\uF8FF]*$/, "")
           .replace(/\uE200([a-z]{0,9})$/, (value, prefix) =>
           "genui".startsWith(prefix) || "visualize".startsWith(prefix) ? "" : value);
       }
@@ -136,7 +175,7 @@ export default (() => {
     const content = agentDisplayText(item.content, false, targets(item.content));
     const text = agentDisplayText(item.text, false, targets(item.text));
     let updated = parts;
-    if (Array.isArray(parts) && parts.some(part => part?.type === "text" && /[\uE000-\uF8FF]/.test(part.text))) {
+    if (Array.isArray(parts) && parts.some(part => part?.type === "text" && /[<\uE000-\uF8FF]/.test(part.text))) {
       const result = [];
       const projection = item.chat_text_projection;
       let run = 0;

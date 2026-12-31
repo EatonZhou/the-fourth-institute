@@ -78,7 +78,8 @@ async function localSearch() {
   const long = `${'filler '.repeat(40)}the needle sits here ${'tail '.repeat(40)}`;
   const messages = [
     human('m1', 'Please fix the login bug in the form', 1),
-    agent('m2', 'The login handler drops the token\n\uE200genui\uE202{\n"display_report":{"report_id":"report_1234"}}\uE201\n\uE200visualize\uE202{\n"path":"/private/demo.html"\n}\uE201', 2),
+    agent('m2', 'The login handler drops the token\n\uE200genui\uE202{\n"display_report":{"report_id":"report_1234"}}\uE201\n\uE200visualize\uE202{\n"path":"/private/demo.html"\n}\uE201'
+      + '\n<packet>{"key":"code_brief","message":{"text":"private instructions"}}</packet>', 2),
     human('m3', '   ', 3),
     human('m4', 'Add tests for LOGIN later', 4),
     human('m5', 'A message from another Resident', 5),
@@ -114,7 +115,7 @@ async function localSearch() {
     assert.deepEqual(ui.keys(), ['m4', 'm2', 'm1'], 'a query matches every loaded message, ignoring case');
     assert.equal(text(ui.status), '匹配 · 3');
     assert.equal(text(ui.result('m2').querySelector('.conversationSearchExcerpt')), 'The login handler drops the token');
-    assert.doesNotMatch(ui.result('m2').outerHTML, /genui|report_1234|visualize|private/);
+    assert.doesNotMatch(ui.result('m2').outerHTML, /genui|report_1234|visualize|private|packet|code_brief/);
     assert.deepEqual([...ui.result('m4').querySelectorAll('mark')].map(text), ['LOGIN']);
     assert.equal(ui.result('m1').querySelector('.conversationSearchExcerpt').innerHTML,
       'Please fix the <mark>login</mark> bug in the form');

@@ -43,7 +43,7 @@ w.Element.prototype.getBoundingClientRect = function () {
 const layOut = (key, top, height = 40) => boxes.set(key, { top, bottom: top + height, left: 100, right: 500, width: 400, height, x: 100, y: top });
 w.eval(input.routeScript);
 for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
-  'portal_overlay.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
+  'portal_overlay.js', 'portal_preview_contract.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
   'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
   w.eval(fixtureScript(fixtureStaticPath(name)));
 }
@@ -219,7 +219,9 @@ const pressEscape = () => w.document.dispatchEvent(new w.KeyboardEvent('keydown'
       }
       const preview = '\uE200visualize\uE202{"path":"/share/Projects/示意.html","mode":"wide"}\uE201';
       const multiline = preview.replace('{', '{\r\n  ').replace('}', '\r\n}');
-      for (const marker of [preview, multiline, widget.replaceAll(':', ':\n  ')]) {
+      const packet = '<packet>{"key":"art_brief","message":{"text":"workspace_ff5b173c6fb4/file/game-dev"}}</packet>';
+      const pair = packet + '\n' + packet.replace('art_brief', 'code_brief');
+      for (const marker of [preview, multiline, widget.replaceAll(':', ':\n  '), pair]) {
         for (let i = 1; i <= marker.length; i++) {
           workspace.setRuntime([{kind: 'assistant_preview', content: 'Working\n' + marker.slice(0, i)}], true);
           assert.equal(body('__assistant_preview__').textContent.trim(), 'Working', 'preview split at ' + i);
@@ -228,6 +230,14 @@ const pressEscape = () => w.document.dispatchEvent(new w.KeyboardEvent('keydown'
       workspace.setRuntime([{kind: 'update', content: 'done\n' + widget}], true);
       assert.ok(!row('__runtime__').textContent.includes('Automation_1234'));
       workspace.setRuntime([], false);
+      workspace.setMessages([agent('brief', pair), agent('public', '正文\n' + pair), human('example', packet)]);
+      assert.equal(body('brief').textContent.trim(), '内部协作消息');
+      assert.equal(body('public').textContent.trim(), '正文');
+      assert.equal(body('example').textContent, packet);
+      rightClick(body('public'));
+      click(menuOf('public').querySelector('[data-portal-message-copy="markdown"]'));
+      await settle();
+      assert.deepEqual(copied.splice(0), ['正文']);
       workspace.setMessages([agent('v1', '正文\n' + multiline), human('h1', preview),
         agent('cut', '正文\n' + preview.slice(0, -1) + '\n后文'),
         agent('v2', '正文\n' + preview.replace('/share/Projects/示意.html', 'https://example.org/demo.html'))]);

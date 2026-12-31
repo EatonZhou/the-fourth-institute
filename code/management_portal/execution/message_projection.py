@@ -225,7 +225,7 @@ def content_text(content: Any) -> str:
 
 # Unicode White_Space, C0 information separators and BOM, for card display only.
 _CARD_CONTENT = re.compile(r"[^\s\ufeff]").search
-_CARD_START = re.compile(r"[\ue000-\uf8ff](?:genui|visualize)")
+_CARD_START = re.compile(r"[\ue000-\uf8ff]|(?i:<packet>)")
 # Newlines inside an envelope belong to its JSON. The standard terminator
 # also lets paths contain private-use glyphs outside the protocol alphabet.
 _CARD_TOKEN = re.compile(
@@ -235,11 +235,15 @@ _CARD_TOKEN = re.compile(
     # paragraph after the closing brace or a line of ordinary prose with it.
     r'|\ue202(?P<cut>(?:[^}\n\ue200-\ue202]*\n(?=[ \t\r]*["{}:,\n]))*[^\n\ue200-\ue202]*)'
     r"|[\ue000-\uf8ff](?P<legacy>[^\ue000-\uf8ff]*)[\ue000-\uf8ff])"
+    r"|(?P<packet>(?i:<packet>))"
 )
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)$")
 
 
-_CARD_FALLBACKS = {"automation": "此处无法显示自动化卡片。", "card": "此处无法显示这张卡片。", "visualize": "预览"}
+_CARD_FALLBACKS = {
+    "automation": "此处无法显示自动化卡片。", "card": "此处无法显示这张卡片。",
+    "visualize": "预览", "packet": "内部协作消息",
+}
 
 
 def _reject_nonfinite(token: str):
@@ -267,10 +271,35 @@ def _card_kind(payload: str) -> str:
     return ""
 
 
+_PACKET_JSON = json.JSONDecoder(parse_constant=_reject_nonfinite)
+_PACKET_BODY = re.compile(r"\s*(?=\{)")
+_PACKET_END = re.compile(r"\s*(?i:</packet>|\Z)")
+
+
+def _packet_end(text: str, start: int) -> int | None:
+    """Recognize named Resident output for display only. JSON strings may contain tags."""
+    body = _PACKET_BODY.match(text, start)
+    if not body:
+        return None
+    try:
+        packet, end = _PACKET_JSON.raw_decode(text, body.end())
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(packet.get("key"), str) or not packet["key"].strip():
+        return None
+    message = packet.get("message")
+    if not isinstance(message, dict) or not (
+        isinstance(message.get("text"), str) or isinstance(message.get("data"), dict)
+        or isinstance(message.get("content_parts"), list)
+    ):
+        return None
+    # The routing protocol permits the last closing tag to be omitted at EOF.
+    closing = _PACKET_END.match(text, end)
+    return closing.end() if closing else None
+
+
 def _project_agent_text(text: str) -> dict | None:
     """Keep Unicode code point ranges, never duplicate the reply in metadata."""
-    if not _CARD_START.search(text):
-        return None
     spans = []
     previews = []
     fallback = fence = ""
@@ -289,11 +318,20 @@ def _project_agent_text(text: str) -> dict | None:
             elif marker and marker[1].startswith(fence) and not _CARD_CONTENT(marker[2]):
                 fence = ""
         else:
-            for match in _CARD_TOKEN.finditer(text, base):
+            position = base
+            while match := _CARD_TOKEN.search(text, position):
+                position = match.end()
                 if match[0] == "\n":
                     end = match.start()
                     break
                 if match[1]:
+                    continue
+                if match["packet"]:
+                    packet_end = _packet_end(text, position)
+                    if packet_end is not None:
+                        kept.append((cursor, match.start()))
+                        position = cursor = packet_end
+                        fallback = "packet"
                     continue
                 payload = "payload" if match["payload"] is not None else "legacy"
                 if match[2] == "visualize":
@@ -333,12 +371,10 @@ def _project_agent_text(text: str) -> dict | None:
 
 def chat_text_projection(parts, role):
     """None skips projection. An empty list explicitly preserves literal markers."""
-    if role not in ("agent", "assistant") or not any(
-        isinstance(p, Mapping) and p.get("type") == "text" and re.search(r"[\ue000-\uf8ff]", str(p.get("text") or ""))
-        for p in parts
-    ):
+    if role not in ("agent", "assistant"):
         return None
     replacements = []
+    has_marker = False
     index = 0
     while index < len(parts):
         part = parts[index]
@@ -348,11 +384,15 @@ def chat_text_projection(parts, role):
         start = index
         while index < len(parts) and isinstance(parts[index], Mapping) and parts[index].get("type") == "text":
             index += 1
-        raw = "".join(str(p.get("text") or "") for p in parts[start:index])
+        raw = (str(part.get("text") or "") if index == start + 1
+               else "".join(str(p.get("text") or "") for p in parts[start:index]))
+        if not _CARD_START.search(raw):
+            continue
+        has_marker = True
         display = _project_agent_text(raw)
         if display:
             replacements.append({"start": start, "end": index, **display})
-    return replacements
+    return replacements if has_marker else None
 
 
 def readable_chat_parts(parts, role):
