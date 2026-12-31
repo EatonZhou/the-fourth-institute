@@ -4,7 +4,7 @@ import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
 import {migrateReleaseFixture,resolveFeatureFixture} from './packaging-feature-fixture.mjs';
 const require=createRequire(import.meta.url),{chromium}=require('../../../features/test_framework/tau_runtime/node_modules/playwright');
-const code=await build({stdin:{contents:"export {featureStateEditor} from './src/packaging/feature-states.js'",resolveDir:process.cwd()},bundle:true,format:'iife',globalName:'FeatureUI',write:false});
+const code=await build({stdin:{contents:"export {featureStateEditor} from './src/packaging/feature-states.js';export {systemFlowEditor,PORTAL_SYSTEM} from './src/packaging/system-flows.js'",resolveDir:process.cwd()},bundle:true,format:'iife',globalName:'FeatureUI',write:false});
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage();await page.exposeFunction('resolveFeatures',resolveFeatureFixture);
@@ -105,4 +105,28 @@ try{
  await page.evaluate(async()=>{Object.assign(nativeResponse.resolution.states.pulse,{default_enabled:null,resolved_default_enabled:null,readiness:'code_only',initialization_status:'not_requested'});await nativeEditor.validate();});
  assert.match(await page.locator('#native-status').innerText(),/初始化：未请求/);
  console.log(JSON.stringify({ok:true,checks:['shared canonical state','null source','included/off','disabled default retained','dependencies and conflict','instance action right aligned at desktop/mobile','server resource dependencies and revisions','automatic defaults versus explicit scope','dependency removal without manual expansion','gap and missing-contract states']}));
+ // Both the resolved feature catalogue and an old client-only checklist
+ // must tie the hint, checkbox and serialized selection to the same feature.
+ for(const resolved of [true,false]){
+  const result=await page.evaluate(async resolved=>{
+   const host=document.createElement('aside');document.body.append(host);
+   const id='fbi_new', feature='model_request_timing';
+   const lineage={lineage_id:FeatureUI.PORTAL_SYSTEM,project_id:'P',revision:10,
+     function_blocks:[{id,title:'New timer',elements:[{id:'timer'}]}],
+     program:{components:[{id:'timer',kind:'event_source',client_key:resolved?undefined:'system:request-timing:enabled'}]}};
+   let enabled=false;
+   const control=FeatureUI.systemFlowEditor(host,{signal:new AbortController().signal,
+     value:{selected:[{id,setting_key:null}]},getFeatures:()=>({[feature]:enabled}),
+     featureStates:resolved?{isReady:()=>true,flowFeature:()=>feature,bindFlow(){},flowIds:()=>enabled?[id]:[]}:null,
+     sdk:{hatg:async()=>({lineage,project:{resource_id:'P'}})},onDependency(){},onChange(){}});
+   await control.ready();
+   const off=control.read().selected;
+   enabled=true;control.refresh();
+   const on=control.read().selected;
+   return {off,on,checked:host.querySelector('input').checked,hint:host.querySelector('small').textContent};
+  },resolved);
+  assert.deepEqual(result.off,[]);
+  assert.deepEqual(result.on.map(v=>v.setting_key),['model_request_timing']);
+  assert.ok(result.checked);assert.match(result.hint,/共用选择/);
+ }
 }finally{await browser.close();}

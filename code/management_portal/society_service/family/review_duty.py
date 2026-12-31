@@ -46,8 +46,8 @@ def install(body, steward, actor, template, *, reconcile):
     parent = next(
         (b for b in body["function_blocks"] if b.get("family", {}).get("steward") == steward), None
     )
-    if not parent or parent["family"].get("personal_ama_id"):
-        raise ValueError("请选择普通 Family 的 Steward")
+    if not parent:
+        raise ValueError("请选择 Family 的 Steward")
     from . import roles as family_roles
 
     if "review" in family_roles.configured(body, parent):

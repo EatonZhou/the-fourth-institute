@@ -30,7 +30,7 @@ const file = name => fs.readFileSync(path.join(root, name), 'utf8');
       const card = {id: 'design', title: 'Existing point', kind: 'design', status: 'design', source_id: 'spec'};
       const job = {id: 'stopped', action: 'publish-all', status: 'cancelled', completed_at: 1790412042};
       const boards = {
-        portal: {blocks: [card], jobs: [job]},
+        portal: {capabilities: {write: true}, blocks: [card], jobs: [job]},
         other: {blocks: [card, {...card, id: 'goal', title: 'Other goal', kind: 'direction'}]},
         missing: {blocks: [], errors: [{error: 'Offline directory'}]},
         empty: {blocks: [], format_hint: 'Index hint'},
@@ -38,15 +38,21 @@ const file = name => fs.readFileSync(path.join(root, name), 'utf8');
       const prefs = {zoom: 'overview'};
       window.PortalIdentity = { username: () => 'reader', load: async () => {} };
       window.PortalPageState = { create: () => ({read: () => prefs, write: next => Object.assign(prefs, next)}) };
-      window.PortalUI = {
-        createDialogController: () => ({isOpen: () => false, close() {}}),
+      window.PortalUIPrimitives = {randomUUID: () => 'fixture-key'};
+      window.PortalUI = {toast() {},
+        createDialogController: () => ({isOpen: () => false, close() {}, open() {}}),
         formatDateTime: d => d.toISOString(),
       };
       window.MD = {render: text => text};
       window.PortalI18n = { t: x => x, markup: x => x, html: String.raw, text: String.raw };
       window.PortalResourceDetail = {createFrameHost: () => ({}), createLocalHost: () => ({destroy() {}})};
       window.PortalSemanticSearch = {create: () => ({load: async () => {}, destroy() {}, filterAndSort: x => x})};
-      window.PortalToolClient = {execute: async (_, name, {project}) => {
+      window.PortalToolClient = {execute: async (_, name, args) => {
+        const {project} = args;
+        if (name === 'UpdateWallAutomation') {
+          window.automationPatch = args;
+          return {automation: args, schedules: {}};
+        }
         if (name === 'ListWallProjects') return {projects};
         if (name === 'GetWallBoard') return {board: {project: projects.find(p => p.id === project), ...boards[project]}};
         throw new Error(name);
@@ -58,6 +64,15 @@ const file = name => fs.readFileSync(path.join(root, name), 'utf8');
       const view = (await import('/wall.js')).mountNativeView(host, {elements: new Map()});
       await view.activate();
     });
+    await page.evaluate(() => document.querySelector('#wallSettings').click());
+    const form = page.locator('#wallForm');
+    assert.equal(await form.locator('[name="auto_fix"]').isChecked(), false);
+    await form.evaluate(f => { f.elements.enabled.checked = true; f.requestSubmit(); });
+    const patch = await page.evaluate(() => window.automationPatch);
+    assert.equal(patch.enabled, true);
+    assert.equal(patch.auto_fix, false);
+    assert.equal(patch.interval_minutes, 60);
+    assert.equal('backend_route_id' in patch, false);
     const zoom = page.locator('#wallZoom');
     const empty = page.locator('#wallEmpty');
     assert.equal(await zoom.inputValue(), 'cards');

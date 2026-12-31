@@ -44,7 +44,7 @@ _CACHE_LOCK = threading.RLock()
 def _default_project() -> dict[str, Any]:
     return {"id": "portal", "title": "TFI Portal", "root": str(portal_root()),
             "project_id": next(iter(portal_project_ids()), ""),
-            "automation": {"enabled": False, "interval_minutes": 60, "auto_fix": True}}
+            "automation": schedule_tasks.initial_automation()}
 
 
 def _state_store() -> WallState:
@@ -125,7 +125,7 @@ def register(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     access_project = str(payload.get("project_id") or "").strip()
     item = {"id": "portal" if root == portal_root().resolve() else "project-" + digest(str(root)),
             "title": str(payload.get("title") or root.name).strip(), "root": str(root),
-            "project_id": access_project, "automation": {"enabled": False, "interval_minutes": 60, "auto_fix": True}}
+            "project_id": access_project, "automation": schedule_tasks.initial_automation()}
     def put(data):
         if not _parent_registered(access_project):
             raise ValueError("请选择已登记的 Portal Project")
@@ -1323,38 +1323,40 @@ def register_handlers():
     task_runtime.register(JOB_KIND, _run_job, _expire_job)
 
 
+def _interval(minutes):
+    if type(minutes) is not int or not 10 <= minutes <= 10080:
+        raise ValueError("计划间隔为 10 至 10080 分钟的整数")
+    return minutes
+
+
 def automation(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     key = str(payload.get("project") or "portal")
     _require_active(actor)
-    interval = int(payload.get("interval_minutes") or 60)
-    if not 10 <= interval <= 10080:
-        raise ValueError("自动分析间隔为 10 至 10080 分钟")
-    if not isinstance(payload.get("enabled"), bool) or not isinstance(payload.get("auto_fix", True), bool):
+    if not isinstance(payload.get("enabled"), bool) or not isinstance(payload.get("auto_fix", False), bool):
         raise ValueError("自动推进和自动修复使用开关值")
-    value = {"enabled": bool(payload.get("enabled")), "interval_minutes": interval,
-             "auto_fix": bool(payload.get("auto_fix", True)), "actor": actor}
-    value["backend_route_id"] = _codex_account(payload.get("backend_route_id", ""))
     schedules = payload.get("schedules", {})
     if not isinstance(schedules, dict) or set(schedules) - {"verify", "publish-all"}:
         raise ValueError("独立计划只支持全面回归和全量发布")
-    configured = {}
-    for name, config in schedules.items():
-        if not isinstance(config, dict) or not isinstance(config.get("enabled"), bool):
+    route = _codex_account(payload["backend_route_id"]) if "backend_route_id" in payload else None
+
+    def plan(previous, patch, minutes, account):
+        if not isinstance(patch, dict) or not isinstance(patch.get("enabled"), bool):
             raise ValueError("计划启用状态使用开关值")
-        minutes = int(config.get("interval_minutes", 1440))
-        if not 10 <= minutes <= 10080:
-            raise ValueError("计划间隔为 10 至 10080 分钟")
-        configured[name] = {"enabled": config["enabled"], "interval_minutes": minutes, "actor": actor,
-                            "backend_route_id": value["backend_route_id"]}
+        return {**previous, "enabled": patch["enabled"], "actor": actor,
+                "interval_minutes": _interval(patch.get("interval_minutes", previous.get("interval_minutes", minutes))),
+                "backend_route_id": route if route is not None else previous.get("backend_route_id", account),
+                "last_run": previous.get("last_run", 0)}
+
     def save(data):
         record = _require_project(data["projects"].get(key), write=True)
         before = schedule_tasks.plans(record)
-        record["automation"] = {**value, "last_run": record.get("automation", {}).get("last_run", 0)}
-        for name, config in configured.items():
-            previous = record.setdefault("schedules", {}).get(name, {})
-            record["schedules"][name] = {**config, "last_run": previous.get("last_run", 0)}
+        main = plan(before["analyse"], payload, 60, "")
+        main["auto_fix"] = payload.get("auto_fix", main.get("auto_fix", False))
+        record["automation"] = main
+        for name, patch in schedules.items():
+            record.setdefault("schedules", {})[name] = plan(before.get(name, {}), patch, 1440, main["backend_route_id"])
         after = schedule_tasks.plans(record)
-        for name in ("analyse", *configured):
+        for name in ("analyse", *schedules):
             if after[name] != before.get(name):
                 schedule_tasks.cancel(conn, key, name)
                 schedule_tasks.enqueue(conn, key, name, after[name])

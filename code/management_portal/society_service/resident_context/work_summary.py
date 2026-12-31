@@ -293,7 +293,7 @@ def get_facade_summary_inputs(actor: str, resident_id: str, *, overview_only: bo
     if notices:
         versions["notices"] = fingerprint([[notice["message_id"], notice.get("kept_at")] for notice in notices])
     previous = context.store.work_summary(resident_id)
-    changed = not family.get("personal_ama_id") and previous["source_versions"] != versions
+    changed = previous["source_versions"] != versions
     if overview_only:
         # The ID depends only on the material: a summary task that was
         # completed, failed or stopped is not sent again until it changes.

@@ -39,3 +39,13 @@ test('permission instance requires its own template; old vague script selection 
  const request=requestFor('w',value);assert.match(request.text,/删除指向未带出主体或资源的权限节点、表项及关联/);assert.match(request.text,/不将失效引用替换成更宽授权/);
  assert.match(request.text,/旧文字仅待核对/);assert.deepEqual(normalizeChecklist(value),value);
 });
+
+test('timing follows the source client key through regrouping and a fresh installation',()=>{
+ const source={id:'event_new',kind:'event_source',client_key:'system:request-timing:enabled'};
+ const lineage={lineage_id:PORTAL_SYSTEM,project_id:'P',program:{components:[source]},
+   function_blocks:[{id:'fbi_new',elements:[{id:source.id}]},{id:'fbi_5f1e3f7f62db',title:'模型请求时间记录',elements:[]}]};
+ const [linked,unrelated]=flowCatalogue(lineage);
+ assert.equal(linked.setting_key,'model_request_timing');
+ assert.equal(unrelated.setting_key,null);
+ assert.equal(flowCatalogue({...lineage,function_blocks:[]})[0].setting_key,'model_request_timing');
+});

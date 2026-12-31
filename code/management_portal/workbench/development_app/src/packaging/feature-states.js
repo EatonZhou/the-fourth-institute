@@ -105,6 +105,7 @@ export function featureStateEditor(root,{sdk,signal,value,getSnapshot,onChange,o
     projectionFeature:item=>features.find(f=>f.projection_builtin&&f.projection_builtin===item.builtin)?.id,
     projectionDependency:id=>resolution?.resource_dependencies?.projections?.find(p=>p.id===id),
     setIncluded(id,included){fields={feature_states:{...(fields.feature_states||{}),[id]:{...state(id),included}}};resolution=null;lastKey='';render();},ready:refresh,settle:()=>pending,included,effectiveFeatures:()=>resolution?.included_features||Object.keys(fields.feature_states||{}).filter(included),isReady:()=>loaded,
+    flowFeature:id=>aliases().get(id),
     bindFlow(id,input,title){const canonical=aliases().get(id);if(canonical)bind(canonical,input,title);else{input.disabled=true;input.title='该结构未映射为独立可选功能；随所需流程的结构依赖处理';}},
     flowIds:()=>features.filter(v=>included(v.id)).flatMap(v=>v.system_flow_ids||[]),
     async validate(){lastKey='';await refresh();if(error||!loaded)throw Error(error||'功能状态尚未核实');if(resolution.resource_dependencies?.valid===false||resolution.resource_dependencies?.gaps?.length)throw Error('资源依赖尚有缺口，请核实关联后再发布；当前配置仍可保存');if(resolution.conflicts?.length)throw Error(`功能状态存在冲突：${resolution.conflicts.map(v=>`${v.id}: ${v.reason}`).join('；')}`);},

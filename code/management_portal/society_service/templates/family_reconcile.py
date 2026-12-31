@@ -135,7 +135,6 @@ def reconcile_in_body(body: dict, block: dict, actor: str, *, installing=False) 
 def _reconcile_family_program(body: dict, block: dict, actor: str) -> None:
     """Reconcile generated components and wires by local key; preserve their IDs."""
     family = block["family"]
-    personal = bool(family.get("personal_ama_id"))
     elements = block.setdefault("elements", [])
     previous = {e.get("key"): e for e in elements if facts.is_generated(e)}
     generated = []
@@ -159,7 +158,7 @@ def _reconcile_family_program(body: dict, block: dict, actor: str) -> None:
         if kind == "event_source" and item.get("config"):
             # The event editor owns schedule/threshold choices. Roster sync owns watches.
             fields["config"] = {**fields.get("config", {}), **item["config"]}
-        tasks = family_tasks.defaults(key, personal=personal) if kind == "route" else {}
+        tasks = family_tasks.defaults(key) if kind == "route" else {}
         if tasks:
             old_profiles = item.get("config", {}).get("invoke_profiles", {})
             saved = next((p.get("arguments", {}).get("family_tasks", {}).get("value", {})

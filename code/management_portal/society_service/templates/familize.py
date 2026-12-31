@@ -383,8 +383,8 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
     from . import role_recipes
     from .family_duty_sources import family_choices, validate_composition
     entries = defaults.pop('duties', [])
-    organization = entries if not personal_ama_id else []
-    role_sources = role_recipes.resolve(defaults.pop('role_templates', {}), versions=template.get('dependency_versions')) if not personal_ama_id else {}
+    organization = entries
+    role_sources = role_recipes.resolve(defaults.pop('role_templates', {}), versions=template.get('dependency_versions'))
     if role_sources or organization:
         validate_composition(role_sources,organization)
     defaults.pop('role_templates', None)

@@ -142,7 +142,7 @@ def enqueue_review(c, fid, rid, mid, seconds):
 # Admission joins these facts to its newly allocated cursor. Other
 # transitions use the same policy projection against the current stream.
 INPUT_MEMBERSHIPS = """
-    SELECT r.resident_id, r.family_id, r.role, f.personal_ama_id,
+    SELECT r.resident_id, r.family_id, r.role,
            coalesce(f.policy_review_seconds, f.review_interval_seconds) AS review_interval_seconds,
            f.policy_enabled AS enabled
     FROM family_residents r JOIN families f USING (family_id)
@@ -186,20 +186,13 @@ def observe(c, rid, mid, state, cursor=None, *, memberships=None):
                 if state in {"completed", "cancelled", "failed"}:
                     wake(c, (fid, notice["resident_id"], notice["message_id"], "recovery"))
                 continue
-        if (
-            state == "queued"
-            and "review" in enabled
-            and member["personal_ama_id"]
-            and member["role"] in {"member", "facade"}
-        ):
-            enqueue_review(c, fid, rid, mid, max(86400, member["review_interval_seconds"]))
         if state in {"completed", "cancelled"}:
             task = tasks.current(c, tasks.DUTY, key, writing=True)
             if task:
                 tasks.close(c, task)
             release_slot(c, key)
             if state == "completed" and member["role"] == "member":
-                if "review" in enabled and not member["personal_ama_id"]:
+                if "review" in enabled:
                     enqueue_review(c, fid, rid, mid, member["review_interval_seconds"])
                 if "summary" in enabled:
                     enqueue(c, fid, rid, mid, "summary")

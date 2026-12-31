@@ -214,14 +214,16 @@ def apply(arguments, actor):
 
 def instruction(family):
     mode = family.get("member_expansion", {}).get("mode")
+    authority = "删除、移出、合并、改职责等仍须遵守已有授权，缺少授权时须先请所有者确认。"
     if not mode:
-        return ""
+        return "未设置成员自动扩展。不得自行开启或据此自动增员。按已有明确授权处理组织请求。" + authority
+
     rule = {
         "off": "关闭。仅允许用户手动创建。不得发起增员。",
         "suggest": "建议模式。主动提交建议，系统通知用户并等待用户确认后执行，不得代为确认。",
         "auto": "自动模式。仅新增本 Family 成员免逐次确认。系统自动创建、加入名册并通知用户。",
     }[mode]
-    prefix = "成员自动扩展以当前设置为准，覆盖旧指南中的招募方式。" + rule
+    prefix = "成员自动扩展以当前设置为准，覆盖旧指南中的招募方式。" + rule + authority
     if mode == "off":
         return prefix
     if family["member_expansion"].get("proposal"):
@@ -235,5 +237,4 @@ def instruction(family):
         "member_proposal 包含 title、responsibility（可供新成员直接执行的职责）、reason（长期依据）、"
         "request_message_ids（同类门面用户请求 ID 列表，2 到 10 条）、member_gaps（逐个直属成员 ID 映射到不能承接的理由）。"
         "只提供职责和依据，不复制私人对话。不要另用 CreateResident、ForkResident 或直接加人。"
-        "增员不改变删除、移出、合并、改职责等权限。"
     )

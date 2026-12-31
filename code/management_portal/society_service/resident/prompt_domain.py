@@ -284,23 +284,24 @@ def resident_system_instructions(
     if business_prompt:
         parts.append(InjectionPart("business_instructions", business_prompt, "every_turn", "system"))
     if not isolated:
-        current_family = None
         if (record.get("family") or {}).get("role") in {"router", "steward"}:
             from ..family.tasks import _guide_family, guide
             from ..family.expansion import instruction
             body, block = _guide_family(record)
-            current_family = block["family"]
             path, version, content = guide(record, body, block)
-            if record["family"]["role"] == "steward" and block["family"].get("member_expansion"):
+            # Refresh the current mandate even for sessions started with a previous guide.
+            if record["family"]["role"] == "router":
+                parts.append(InjectionPart("family_route_scope",
+                    "按当前名册与职责路由。无职责覆盖时按 scope=out 提报缺口，不因存在通用成员而强制 scope=in。"
+                    "原请求按现有转交规则处理，招募由 Steward 按当前授权判断。", "every_turn", "system"))
+            else:
                 parts.append(InjectionPart("family_member_expansion", instruction(block["family"]), "every_turn", "system"))
             parts.append(InjectionPart("family_work_guide", f"{content}\n阅读路径：{path}（{version}）",
                                        "session_start", "prompt_prefix"))
         from ..personal_assistant import instructions
-        personal = instructions(record, current_family=current_family)
+        personal = instructions(record)
         if personal:
-            family_role = (record.get("family") or {}).get("role") in {"router", "steward"}
-            parts.append(InjectionPart("personal_assistant", personal,
-                "session_start" if family_role else "every_turn", "prompt_prefix" if family_role else "system"))
+            parts.append(InjectionPart("personal_assistant", personal, "every_turn", "system"))
         # The duty list and duty prompts travel with resident.md's placement.
         from ..graph.memory import injection_parts
         parts.extend(injection_parts(record, session_placement="system" if transport == "system_instructions" else "prompt_prefix"))

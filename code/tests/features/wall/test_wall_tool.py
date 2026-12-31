@@ -303,3 +303,65 @@ def test_align_design_keeps_terminal_receipt_across_maintenance_and_executor_rel
     board = run("GetWallBoard", {"project": "portal"}).result["board"]
     visible = next(item for item in board["jobs"] if item["id"] == job["id"])
     assert visible["status"] == "completed" and visible["summary"] == done["summary"]
+
+
+def test_automation_patch_preserves_grants_and_plans(run, wall_project, monkeypatch):
+    """A switch alone grants no repair right and never resets a saved account or cadence."""
+    monkeypatch.setattr(backend, "_codex_account", lambda value: value)
+    def update(**args):
+        return run("UpdateWallAutomation", {"project": "portal", "enabled": True, **args}).raise_for_error()
+    update(enabled=False, interval_minutes=300, auto_fix=False, backend_route_id="three",
+           schedules={"verify": {"enabled": False, "interval_minutes": 480}})
+    saved = update(schedules={"verify": {"enabled": True}})
+    main = saved["automation"]
+    assert (main["auto_fix"], main["interval_minutes"], main["backend_route_id"]) == (False, 300, "three")
+    plan = saved["schedules"]["verify"]
+    assert (plan["interval_minutes"], plan["backend_route_id"]) == (480, "three")
+    update(auto_fix=True, interval_minutes=10)
+    assert update(enabled=False)["automation"]["auto_fix"] is True
+    assert update(interval_minutes=10080)["automation"]["interval_minutes"] == 10080
+    assert update(backend_route_id="")["automation"]["backend_route_id"] == ""
+
+
+def test_automation_first_enable_and_interval_limits(run, wall_project, tmp_path, monkeypatch):
+    """Every enabled schedule validates its explicit interval before storing any changes."""
+    from management_portal.features.wall import schedules
+    from management_common.tasks import store as tasks
+    root = tmp_path / "another"
+    root.mkdir()
+    (root / "SPEC.md").write_text("# Example")
+    project = backend.project("portal", "owner")
+    monkeypatch.setattr(backend, "_parent_registered", lambda pid: True)
+    monkeypatch.setattr(backend, "_require_project_change", lambda *args: None)
+    new = backend.register({"root":str(root), "project_id":project["project_id"]}, "owner")["project"]
+    for item in (new, backend._default_project()):
+        assert item["automation"]["auto_fix"] is False
+    args = {"project": new["id"], "enabled": True}
+    initial = run("UpdateWallAutomation", args).raise_for_error()["automation"]
+    assert (initial["auto_fix"], initial["interval_minutes"]) == (False, 60)
+    for interval in (10, 10080):
+        backend.automation({**args, "schedules":{"verify":{"enabled":True, "interval_minutes":interval}}}, "owner")
+        assert backend.project(new["id"], "owner")["schedules"]["verify"]["interval_minutes"] == interval
+    before = backend.project(new["id"], "owner")
+    def queued():
+        with tasks.database().read() as conn:
+            return {row["task_id"] for row in tasks.list_tasks(conn, kind=schedules.KIND, unfinished=True)}
+    ids = queued()
+    for value in (0, 9, 10081, 10.5, None):
+        for change in ({"interval_minutes": value}, {"schedules":{"verify":{"enabled":False,"interval_minutes":value}}}):
+            with pytest.raises(ValueError):
+                backend.automation({**args, "auto_fix":True, **change}, "owner")
+    assert run("UpdateWallAutomation", {**args, "interval_minutes":0}).error
+    assert backend.project(new["id"], "owner") == before
+    assert queued() == ids
+
+
+def test_old_wall_seed_is_not_consent_to_fix():
+    from management_portal.features.wall.store import _projects
+    seed = {"enabled": False, "auto_fix": True, "interval_minutes": 60}
+    saved = dict(seed, actor="owner", last_run=0, backend_route_id="three")
+    projects = _projects([{"id": "unconfigured", "automation": seed},
+                          {"id": "saved", "automation": saved}])
+    assert projects["unconfigured"]["automation"]["auto_fix"] is False
+    assert projects["saved"]["automation"] == saved
+    assert projects["saved"]["automation"]["auto_fix"] is True

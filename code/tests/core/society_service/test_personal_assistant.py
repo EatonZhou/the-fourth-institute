@@ -38,7 +38,7 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     ama = principal_hierarchy_domain.ensure_personal_ama("newcomer", "newcomer")
     assistant = principal_hierarchy_domain.ensure_personal_assistant("newcomer", ama["resident_id"], "newcomer")
     graph = lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")
-    family = graph["function_blocks"][0]["family"]
+    family = next(b for b in graph["function_blocks"] if b.get("family"))["family"]
     from management_portal.society_service.resident import execution_work as resident_execution_work
     steward = resident_catalog.get_catalog().get(family["steward"])
     job = resident_execution_work.read(steward)
@@ -77,12 +77,17 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     assert "配置" in availability["reason"] and "原任务已保留" in availability["reason"]
     assert "coordinator failed" not in capsys.readouterr().err
 
+    from management_portal.execution.accounts import backends
+
+    def register_backend(payload, actor):
+        row = account_registrations.create_registration(payload, actor)
+        backends.account_registered(row, actor, [actor])
+
     if first_default == "codex":
         from management_portal.society_service.resident.default_backend import configuration
-        from management_portal.execution.accounts import backends
 
         for key in ("blocked", "denied", "exhausted", "ready"):
-            account_registrations.create_registration({
+            register_backend({
                 "account_id": key, "provider": "codex", "kind": "subscription_login",
                 "route_id": key, "config": {"account_dir": str(tmp_path / key)},
             }, "newcomer")
@@ -119,7 +124,7 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
 
     # A separately configured Lineage still resumes. These are isolated test
     # registrations and account observations, with no credentials or model IO.
-    account_registrations.create_registration({"account_id": "claude_fixture", "provider": "claude",
+    register_backend({"account_id": "claude_fixture", "provider": "claude",
         "kind": "subscription_login", "route_id": "claude_fixture",
         "config": {"account_dir": str(tmp_path / "accounts" / "claude_fixture"), "models": [{"id": "sonnet"}], "default_model": "sonnet"}}, "newcomer")
     accounts.append({"account_id": "claude_fixture", "provider": "claude", "backend_route_id": "claude_fixture",
@@ -138,7 +143,7 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     # Explicitly choosing an execution account releases the original organization input.
     route = "claude_fixture"
     if first_default == "provider_api":
-        account_registrations.create_registration({"account_id": "deepseek_only", "provider": "provider_api",
+        register_backend({"account_id": "deepseek_only", "provider": "provider_api",
             "kind": "api_profile", "config": {"api_id": "deepseek_test"}}, "newcomer")
         accounts.append({"account_id": "deepseek_only", "provider": "deepseek_test", "backend_route_id": "",
                          "kind": "api_profile", "billing_account_id": "deepseek_test", "status": "ok",
@@ -162,12 +167,12 @@ def test_personal_initialization_is_private_and_resumable(personal):
     """个人助手初始化幂等，内部角色保持私有并退出发现候选"""
     ama, assistant = personal
     graph = lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")
-    family = graph["function_blocks"][0]["family"]
+    family = next(b for b in graph["function_blocks"] if b.get("family"))["family"]
     assert graph["title"] == personal_assistant.TITLE
     assert graph["leader_resident_id"] == assistant["resident_id"]
     assert family["members"] == [ama["resident_id"]]
     assert family["personal_ama_id"] == ama["resident_id"]
-    keys = {e["key"] for e in graph["function_blocks"][0]["elements"]}
+    keys = {e["key"] for e in next(b for b in graph["function_blocks"] if b.get("family"))["elements"]}
     assert not keys.intersection({"summary_timer", "summary_rollup", "request_summary", "notify_periodic_review"})
     assert "review_personal_activity" not in keys
     from management_portal.society_service.resident import access as resident_access
@@ -197,7 +202,7 @@ def test_custom_title_and_history_branch_remain_outside_family(future_creation_s
     assistant = principal_hierarchy_domain.ensure_personal_assistant("newcomer", ama["resident_id"], "newcomer")
     graph = lineage_reads.get_lineage(lineage_id, "newcomer")
     assert graph["title"] == "My own title"
-    assert branch not in graph["function_blocks"][0]["family"]["members"]
+    assert branch not in next(b for b in graph["function_blocks"] if b.get("family"))["family"]["members"]
     assert assistant["resident_id"] != ama["resident_id"]
 
 
@@ -217,7 +222,7 @@ def test_entry_is_named_after_its_owner_once_and_the_name_is_public(personal, mo
     monkeypatch.setattr(ama_permissions, "_OWNERS", {})
     ama, assistant = personal
     graph = lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")
-    family = graph["function_blocks"][0]["family"]
+    family = next(b for b in graph["function_blocks"] if b.get("family"))["family"]
     facade = family["facade"]
     assert resident_catalog.get_catalog().get(facade)["title"] == principal_hierarchy_domain.personal_ama_title("newcomer")
     store = get_portal_ui_state_store()
@@ -329,8 +334,8 @@ def test_personal_instructions_keep_user_customization_and_refresh_each_turn(per
 
 
 @pytest.mark.parametrize("active,reviewed,expected", [(False, False, "inactive"), (True, True, "unchanged"), (True, False, "requested")])
-def test_daily_review_only_calls_model_after_new_activity(personal, monkeypatch, active, reviewed, expected):
-    """每日回顾只在出现未回顾的新活动时唤醒 steward"""
+def test_family_review_only_calls_model_after_completed_work(personal, monkeypatch, active, reviewed, expected):
+    """周期回顾只在出现未回顾的已完成工作时唤醒 steward"""
     from management_portal.society_service.family import maintenance
     from management_portal.society_service.resident.conversation_stream import get_repository
     from management_portal.society_service.state_store import get_lineage_data_store
@@ -453,7 +458,8 @@ def test_preference_updates_survive_login_and_router_reads_them(personal):
     body = lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")
     block = next(b for b in body["function_blocks"] if b.get("family", {}).get("facade") == assistant["resident_id"])
     _, _, guide = family_tasks.guide(_find_resident(block["family"]["router"]))
-    assert key in guide and "同话题优先保持上一轮成员" in guide
+    assert key in guide and 'scope="out"' in guide
+    assert "默认 AMA" not in guide and "不因新话题要求招募" not in guide
     assert "resident_ffffffffffff" not in guide
 
 

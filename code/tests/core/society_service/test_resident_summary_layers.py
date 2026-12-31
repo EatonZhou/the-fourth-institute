@@ -200,11 +200,11 @@ def test_family_summary_effect_delivers_the_same_overview_notice(setup_work, mon
                                idempotency_key=first["notification"]["message_id"])]
 
 
-def test_personal_family_due_without_enabling_hourly_facade_summary(setup_work, monkeypatch):
+@pytest.mark.parametrize("identity", [{}, {"personal_ama_id": "ama"}])
+def test_facade_summary_follows_source_versions_for_all_families(setup_work, monkeypatch, identity):
     _, roles, *_ = setup_work
-    monkeypatch.setattr(work, "_family", lambda record: ({"title": "个人", "goal": "", "personal_ama_id": "ama"}, roles))
-    assert not work.get_facade_summary_inputs(C, C, overview_only=True)["needs_update"]
+    monkeypatch.setattr(work, "_family", lambda record: ({"title": "Family", "goal": "", **identity}, roles))
     configure_option('PORTAL_SUMMARY_PHASE_ROUNDS', '1')
     work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
     view = work.get_facade_summary_inputs(C, C, overview_only=True)
-    assert view["needs_update"] and not view["facade_needs_update"]
+    assert view["needs_update"] and view["facade_needs_update"]

@@ -219,10 +219,11 @@ def saved_fields(saved: dict) -> dict:
     return {field: saved[field] for field in ("guide", "prompt") if field in saved}
 
 
-def defaults(route_key: str, *, personal: bool = False) -> dict:
-    if personal and route_key == "request_memory":
+def defaults(route_key: str) -> dict:
+    # Legacy wire keys name the same duties, regardless of Family identity.
+    if route_key == "request_memory":
         route_key = "request_summary"
-    if personal and route_key == "invoke_review_personal_activity":
+    if route_key == "invoke_review_personal_activity":
         route_key = "notify_periodic_review"
     return {key: {"role": role, "title": title, "guide": guide,
                   "prompt": objective + "\n${facts}\n指南：${guide_path}（${guide_version}）"}
@@ -257,7 +258,7 @@ def _route_tasks(body: dict, block: dict) -> dict:
     for element in task_elements(body, block):
         if element["id"] not in wires:
             continue
-        seed = defaults(element.get("key", ""), personal=bool(block["family"].get("personal_ama_id")))
+        seed = defaults(element.get("key", ""))
         if not seed:
             continue
         profiles = wires.get(element["id"], {}).get("config", {}).get("invoke_profiles", {})
@@ -324,17 +325,12 @@ def guide(record: dict, body: dict | None = None, block: dict | None = None) -> 
         sections.append(ROUTER_FACTS_CONTRACT)
     if role == "steward":
         sections.append("Steward 不维护自身工作摘要，不登记自身轮次覆盖；只归纳业务成员与更新 Family 门面摘要。重要组织决定保存到 Family 或项目记录，不逐轮写自身摘要。")
-    if family.get("personal_ama_id"):
-        approval = "除按成员自动扩展设置新增成员外，其他组织结构变更须先得到所有者确认。" if family.get("member_expansion") else "组织结构变更须先得到所有者确认。"
-        sections.append(f"这是个人助手 Family；{approval}个人偏好按需从 "
-                        f"GetSharedState 的 family.{block['id']}.preferences 读取。")
-        if role == "router":
-            sections.append(f"同话题优先保持上一轮成员。无更合适成员时交给默认 AMA {family['personal_ama_id']}，"
-                "自由对话使用 scope=in，不因新话题要求招募。外部偏好对象不能直接作为内部 target。")
+    sections.append(f"按需通过 GetSharedState 读取 family.{block['id']}.preferences 和 family.{block['id']}.corrections。"
+                    "只把当前可选成员作为内部承接者，外部偏好对象不能直接作为内部 target。")
     for trigger, entry in configured(body, block).items():
         if entry["role"] == role:
             sections.append(f"## {entry['title']} ({trigger})\n{entry['guide']}")
-    if role == "steward" and family.get("member_expansion"):
+    if role == "steward":
         sections.append(expansion.instruction(family))
     content = "\n\n".join(sections) + "\n"
     version = hashlib.sha256(content.encode()).hexdigest()[:12]
@@ -381,7 +377,7 @@ def render(record: dict, trigger: str, facts: dict, *, guide_version: str | None
     else:
         role = entries[trigger]["role"]
         prompt = entries[trigger]["prompt"]
-    if role == "steward" and trigger in {"review", "queue", "recruit"} and block["family"].get("member_expansion"):
+    if role == "steward" and trigger in {"review", "queue", "recruit"}:
         prompt += "\n" + expansion.instruction(block["family"])
     if trigger == "route":
         # Durable protocol belongs to the first-turn guide, never the task body.

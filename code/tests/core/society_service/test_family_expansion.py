@@ -5,12 +5,14 @@
 """
 from __future__ import annotations
 
-from management_portal.society_service import personal_assistant
-from management_portal.society_service.family import facade, routing_context
+import pytest
+from management_portal.society_service.family import facade
 from management_portal.society_service.lineage import reads
 from management_portal.society_service.resident import catalog, conversation_stream
 from tests.support.family_familize_test_support import charters, future_creation_store, lineage, resident
 from tests.support.family_tasks_test_support import configured_family
+from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
+from management_portal.society_service.resident.intake_domain import deliver_resident_message_content
 from tests.support.isa_test_support import ACTOR, ok, run
 from tests.support.cross_owner_storage_test_support import owners
 from tests.support.permission_test_support import permissions
@@ -31,24 +33,38 @@ def requests(family, actor):
             "request_message_ids": ids, "member_gaps": {m: "缺少长期财报维护职责" for m in family["members"]}}
 
 
-def test_personal_automatic_expansion_without_backlog(owners, permissions, monkeypatch):
+@pytest.fixture(params=["ordinary", "personal"])
+def comparable_family(request):
+    if request.param == "ordinary":
+        body, block = request.getfixturevalue("configured_family")
+        return ACTOR, body["lineage_id"], block
     from management_portal.society_service import principal_hierarchy_domain
-    permissions.users("newcomer")
-    ama = principal_hierarchy_domain.ensure_personal_ama("newcomer", "newcomer")
-    assistant = principal_hierarchy_domain.ensure_personal_assistant("newcomer", ama["resident_id"], "newcomer")
-    lid = assistant["lineage_id"]
+    request.getfixturevalue("owners")
+    request.getfixturevalue("permissions").users("newcomer")
     owner = "newcomer"
+    ama = principal_hierarchy_domain.ensure_personal_ama(owner, owner)
+    assistant = principal_hierarchy_domain.ensure_personal_assistant(owner, ama["resident_id"], owner)
+    lid = assistant["lineage_id"]
     block = next(b for b in reads.get_lineage(lid, owner)["function_blocks"] if b.get("family"))
+    return owner, lid, block
+
+
+def test_automatic_expansion_without_backlog(comparable_family, monkeypatch):
+    from management_portal.society_service.family import tasks
+    owner, lid, block = comparable_family
     family = block["family"]
     target = {"lineage_id": lid, "family_id": family["resource_id"]}
     steward = family["steward"]
     assert "member_expansion" not in family
-    record = catalog.get_catalog().get(steward)
-    assert "新增、删除" in personal_assistant.instructions(record)
+    ok("UpdateFamily", {**target, "review_interval_seconds": 1800}, actor=owner)
     saved = ok("UpdateFamily", {**target, "member_expansion_mode": "auto"}, actor=owner)
     assert saved["function_block"]["family"]["member_expansion"]["mode"] == "auto"
-    assert "新增、删除" not in personal_assistant.instructions(record)
+    for role in ("steward", "router"):
+        _, _, guide = tasks.guide(catalog.get_catalog().get(family[role]))
+        assert "默认 AMA" not in guide and "组织结构变更须先" not in guide
+        assert ('scope="out"' if role == "router" else "自动模式") in guide
     proposal = requests(family, owner)
+    rid = family["members"][0]
     from management_portal.society_service import background_tasks as jobs
     from management_portal.society_service.family import maintenance, maintenance_store
     from management_portal.society_service.publication_tasks import run_inline
@@ -65,7 +81,23 @@ def test_personal_automatic_expansion_without_backlog(owners, permissions, monke
 
     monkeypatch.setattr(maintenance, "send", capture)
     for mid in proposal["request_message_ids"]:
-        key = (block["id"], family["facade"], mid, "review")
+        key = (block["id"], rid, mid, "review")
+        repo.commit_user_message(rid, repo.message(family["facade"], mid))
+        repo.set_input_state(rid, mid, "queued")
+        with db.read() as c:
+            assert not jobs.current(c, jobs.DUTY, key)
+            assert not jobs.current(c, jobs.DUTY, (block["id"], family["facade"], mid, "review"))
+        repo.set_input_state(rid, mid, "completed")
+        with db.read() as c:
+            item = jobs.current(c, jobs.DUTY, key)
+            assert jobs.current(c, jobs.DUTY, (*key[:3], "summary"))
+            # Family coalesces completions into the next configured time boundary.
+            seconds, aligned = c.execute("SELECT extract(epoch from (due - now())), "
+                                         "mod(extract(epoch from due), 1800) FROM (SELECT %s::timestamptz AS due) t",
+                                         (item["payload"]["review_until"],)).fetchone()
+            assert -2 < seconds <= 1800 and aligned == 0
+            assert c.execute("SELECT policy_review_seconds FROM families WHERE family_id=%s",
+                             (block["id"],)).fetchone()[0] == 1800
         db.write(lambda c: maintenance_store.wake(c, key))
         with db.read() as c:
             item = jobs.current(c, jobs.DUTY, key)
@@ -85,11 +117,23 @@ def test_personal_automatic_expansion_without_backlog(owners, permissions, monke
     assert "缺口" in run("UpdateFamily", {**target, "member_proposal": covered}, actor=steward).error["message"]
     result = ok("UpdateFamily", {**target, "member_proposal": proposal}, actor=steward)
     members = result["function_block"]["family"]["members"]
-    new, = set(members) - {ama["resident_id"]}
-    assert catalog.get_catalog().get(new)["personal_owner_id"] == owner
+    new, = set(members) - set(family["members"])
+    if family.get("personal_ama_id"):
+        assert catalog.get_catalog().get(new)["personal_owner_id"] == owner
     assert facade.is_relay_target(catalog.get_catalog().get(family["facade"]), new)
-    candidates = routing_context.read(family["facade"], proposal["request_message_ids"][1], family["router"])
-    assert new in {row["resident_id"] for row in candidates["members"]}
+    # The ordinary fixture intercepts organization memos while assembling roles.
+    # Restore the real intake for the subsequent end-to-end business request.
+    from management_portal.society_service.resident import protocol, intake_domain
+    monkeypatch.setattr(intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
+    monkeypatch.setattr(protocol, "deliver_resident_input", REAL_DELIVER_RESIDENT_INPUT)
+    next_id = ok("DeliverMessage", {"resident_id": family["facade"], "message": {
+        "content_parts": [{"type": "text", "text": "整理第三个月财报"}]}}, actor=owner)["message_id"]
+    next_request = {"resident_id": family["facade"], "message_id": next_id}
+    candidates = ok("GetRelayContext", {**next_request, "section":"members"}, actor=family["router"])
+    assert any(r["resident_id"] == new and r["availability"] == "known" for r in candidates["members"])
+    delivered = ok("RelayRequest", {**next_request, "member_id":new, "reason":"月报职责已有成员承接"},
+                   actor=family["router"])
+    assert repo.message(new, delivered["message_id"])["author_id"] == owner
     assert run("UpdateFamily", {**target, "member_proposal": proposal}, actor=steward).error
     proposal["member_gaps"][new] = "重复提议"
     assert run("UpdateFamily", {**target, "member_proposal": proposal}, actor=steward).error
@@ -190,3 +234,35 @@ def test_proposal_waits_for_relayed_work_and_rechecks_roster(configured_family):
     assert run("UpdateFamily", {**target, "member_decision": {"id": pending["id"], "action": "accept"}}).error
     proposal["member_gaps"][manual] = "重复职责"
     assert "已有同名成员" in run("UpdateFamily", request, actor=family["steward"]).error["message"]
+
+def test_same_off_and_confirmation_contract(comparable_family):
+    owner, lid, block = comparable_family
+    family = block["family"]
+    target = {"lineage_id": lid, "family_id": block["id"]}
+    steward = family["steward"]
+    def configure(**args):
+        return ok("UpdateFamily", {**target, **args}, actor=owner)["function_block"]["family"]
+    proposal = requests(family, owner)
+    args = {**target, "member_proposal": proposal}
+    configure(member_expansion_mode="off")
+    assert run("UpdateFamily", args, actor=steward).error
+    assert run("CreateResident", {**target, "title":"不能绕过"}, actor=steward).error
+    configure(member_expansion_mode="suggest")
+    pending = ok("UpdateFamily", args, actor=steward)["function_block"]["family"]
+    assert set(pending["members"]) == set(family["members"])
+    decision = {"id":pending["member_expansion"]["proposal"]["id"], "action":"accept"}
+    assert run("UpdateFamily", {**target, "member_decision":decision}, actor=steward).error
+    made = configure(member_decision=decision)
+    assert len(made["members"]) == len(family["members"]) + 1
+    assert run("UpdateFamily", {**target, "member_decision":decision}, actor=owner).error
+
+
+@pytest.mark.parametrize("mode", [None, "off", "suggest", "auto"])
+def test_expansion_never_grants_other_organization_changes(mode):
+    from management_portal.society_service.family.expansion import instruction
+    family = {"member_expansion": {"mode": mode}} if mode else {}
+    guide = instruction(family)
+    assert "删除、移出、合并、改职责等仍须遵守已有授权" in guide
+    assert instruction(dict(family, personal_ama_id="resident_private")) == guide
+    if not mode:
+        assert "不得自行开启" in guide

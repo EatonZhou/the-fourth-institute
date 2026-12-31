@@ -115,6 +115,11 @@ def _projects(rows):
         if record["id"] == "portal":
             # Only its preferences and Project binding belong to the database.
             record["root"] = str(portal_root())
+        # The old registration seed had no actor or run metadata. It was
+        # never a user's authorization. Leave every saved plan untouched.
+        if record.get("automation") == {"enabled": False, "interval_minutes": 60, "auto_fix": True}:
+            from .schedules import initial_automation
+            record["automation"] = initial_automation()
         projects[record["id"]] = record
     return projects
 

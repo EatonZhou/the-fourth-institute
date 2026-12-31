@@ -14,8 +14,8 @@ def install(body, resident_id, template, actor, *, members=None):
     from .family_reconcile import reconcile_in_body
     key = template['body']['role_key']
     parent = next((b for b in body['function_blocks'] if b.get('family', {}).get(key) == resident_id), None)
-    if not parent or parent['family'].get('personal_ama_id'):
-        raise ValueError('角色必须绑定普通 Family 的对应 Resident，且类型不能冲突')
+    if not parent:
+        raise ValueError('角色必须绑定 Family 的对应 Resident，且类型不能冲突')
     instance, count = family_role_composition.install(body, parent, key, {'template_id': template['template_id'],
         'version': template.get('version', 1), 'body': template['body']}, actor)
     if not count:

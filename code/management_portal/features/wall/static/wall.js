@@ -1391,7 +1391,12 @@ export function mountNativeView(host, { elements }) {
       accountSelect.name = "backend_route_id";
       accountSelect.add(new Option("沿用配置", ""));
       for (const id of state.board?.codex_accounts || []) accountSelect.add(new Option(id, id));
-      accountSelect.value = automation.backend_route_id || state.account;
+      const savedRoute = automation.backend_route_id || "";
+      if (savedRoute && !Array.from(accountSelect.options).some(option => option.value === savedRoute)) {
+        accountSelect.add(new Option(savedRoute, savedRoute));
+      }
+      accountSelect.value = savedRoute;
+      state.form.savedRoute = savedRoute;
       accountField.append(accountSelect);
       fields.prepend(accountField);
       for (const [action, label] of [["verify", "全面回归"], ["publish-all", "全量发布"]]) {
@@ -1460,7 +1465,9 @@ export function mountNativeView(host, { elements }) {
           enabled: data.has(`${action}_enabled`), interval_minutes: Number(data.get(`${action}_interval`)),
         };
       }
-      payload = { project: form.project, enabled: data.has("enabled"), interval_minutes: Number(data.get("interval_minutes")), auto_fix: data.has("auto_fix"), backend_route_id: data.get("backend_route_id"), schedules };
+      payload = { project: form.project, enabled: data.has("enabled"), interval_minutes: Number(data.get("interval_minutes")), auto_fix: data.has("auto_fix"), schedules };
+      const account = data.get("backend_route_id");
+      if (account !== form.savedRoute) payload.backend_route_id = account;
     }
     else payload = { project: form.project, ...(form.mode === "create" ? { kind: data.get("kind") } : { block: form.block.id }), title: data.get("title").trim(), content: data.get("content"), importance: Number(data.get("importance")), related: data.getAll("related") };
     try {

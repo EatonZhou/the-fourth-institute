@@ -169,7 +169,8 @@ def test_personal_first_turn(owners, permissions, monkeypatch, tmp_path, ready_a
     ama, assistant = _join_and_sign_in(owners.access, monkeypatch, tmp_path, user)
     assert owners.access.user(user)["category"] == "member"
     facade, lineage = assistant["resident_id"], assistant["lineage_id"]
-    family = ok("GetLineage", {"lineage_id": lineage}, actor=user)["lineage"]["function_blocks"][0]["family"]
+    blocks = ok("GetLineage", {"lineage_id": lineage}, actor=user)["lineage"]["function_blocks"]
+    family = next(b["family"] for b in blocks if b.get("family", {}).get("facade") == facade)
     router = family["router"]
     parts = [{"type": "text", "text": "你好"}]
     mid = ok("DeliverMessage", {"resident_id": facade, "message": {"content_parts": parts}}, actor=user)["message_id"]

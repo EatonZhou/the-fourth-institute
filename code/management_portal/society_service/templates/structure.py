@@ -735,8 +735,8 @@ def standalone(ctx, *, dry_run):
 
     def edit(body):
         parent=next((row for row in body['function_blocks'] if row.get('family',{}).get(key)==targets[0]),None)
-        if not parent or parent['family'].get('personal_ama_id'):
-            raise TemplateError('职责需要绑定普通 Family 的对应持有者')
+        if not parent:
+            raise TemplateError('职责需要绑定 Family 的对应持有者')
         if task=='review':
             from ..family.definition import find_review_duty
             if find_review_duty(body,parent):

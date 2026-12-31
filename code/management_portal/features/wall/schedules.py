@@ -8,6 +8,10 @@ from management_common.tasks import store as tasks
 KIND = "wall.schedule"
 
 
+def initial_automation():
+    return {"enabled": False, "interval_minutes": 60, "auto_fix": False}
+
+
 def plans(project):
     return {"analyse": project.get("automation") or {}, **(project.get("schedules") or {})}
 

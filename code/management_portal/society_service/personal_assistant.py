@@ -12,27 +12,8 @@ def preferences_key(family_id: str) -> str:
     return f"family.{family_id}.preferences"
 
 
-def steward_rules(family: Mapping[str, Any], family_id: str) -> str:
-    mandate = (
-        "仅新增本 Family 成员按当前成员自动扩展设置办理；删除、合并、移出和改职责"
-        if family.get("member_expansion") else
-        "发现重复需求时建议新增成员；新增、删除、合并、移出和改职责"
-    )
-    return (
-        f"你是私人个人助手的 steward。Family {family_id}，门面 {family['facade']}，"
-        f"默认 AMA {family['personal_ama_id']}。GetLineage 读取当前名册。"
-        f"个人成员保存用户的习惯和历史。{mandate}"
-        "都须先通过门面向所有者提出具体方案，得到明确确认后才执行对应 HATG 指令。"
-        "队列积压、低置信度和周期回顾都不构成结构变更授权。没有确认时保留成员及原职责。"
-        "内部改派使用 ReassignRequest，个人偏好由共享状态 family.<Family 区块 ID>.preferences 保存；"
-        "与 family.<Family 区块 ID>.corrections 的改派纠正一起参考。"
-        "个人助手不做每小时门面摘要汇总；有新对话活动时每天回顾一次，没有新活动则跳过。"
-        "回顾结果留在自己的工作区，自己的工作摘要自己维护。"
-    )
-
-
 # One source, injected by Portal each turn; resident.md remains user-owned.
-MEMBER_RULES = """你是用户私人个人助手的一名成员。自由对话由默认 AMA 兜底。
+MEMBER_RULES = """你是用户私人个人助手的一名成员。
 需要外部协作者时，在当前用户发起的回合通过 SearchResidents 检索，以发起者权限读共享摘要；
 用 GetSharedState 读取 family.<Family 区块 ID>.preferences，参考其中 preferences 和 my_teams。
 不把个人助手门面或内部对象当作找人候选。能力描述纠正与个人偏好分开：共享能力纠正沿用发现模块的纠正流程；
@@ -67,17 +48,9 @@ ask_message 是建议草稿，未展示的内容不构成用户新增授权。�
 """
 
 
-def instructions(record: Mapping[str, Any], *, current_family=None) -> str:
+def instructions(record: Mapping[str, Any]) -> str:
     family = record.get("family") or {}
-    if not family.get("personal_ama_id"):
-        return ""
-    if family.get("role") == "steward":
-        if current_family is None:
-            from .family.tasks import _guide_family
-            _, block = _guide_family(record)
-            current_family = block["family"]
-        return steward_rules(current_family, family["family_id"])
-    if family.get("role") != "member":
+    if not family.get("personal_ama_id") or family.get("role") != "member":
         return ""
     from .family import storage as family_storage
     from .state_store import get_lineage_data_store
