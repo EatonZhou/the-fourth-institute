@@ -81,6 +81,32 @@ def prompt(identifier, params):
             update(sid, sessionUpdate="tool_call", toolCallId="first-tool", title="view_file", kind="read", status="completed")
         send({"id": identifier, "result": {"stopReason": "end_turn", "usage": {"inputTokens": 3}}})
         return
+    if text == "progress-signals":
+        steps = [{"title": "统计文件行数", "status": "in_progress"}, {"title": "核对行数", "status": "pending"}]
+        update(sid, sessionUpdate="tool_call", toolCallId="steps", name="update_steps", kind="other",
+               title="Run update_steps", status="in_progress", rawInput={"steps": steps})
+        update(sid, sessionUpdate="tool_call_update", toolCallId="steps", status="completed")
+        update(sid, sessionUpdate="agent_thought_chunk", content={"type": "text", "text": "private"})
+        for call, summary in (("count", "统计文件行数"), ("check", "检查文件末行")):
+            item = dict(toolCallId=call, name="run_command", kind="execute", title="wc -l sample.txt",
+                        rawInput={"CommandLine": "wc -l sample.txt", "toolSummary": summary})
+            update(sid, sessionUpdate="tool_call", status="in_progress", **item)
+            update(sid, sessionUpdate="tool_call_update", status="completed", rawOutput="private result", **item)
+        update(sid, sessionUpdate="plan", entries=[{"content": "核对行数", "status": "in_progress"}])
+        update(sid, sessionUpdate="tool_call", toolCallId="late", name="run_command", kind="execute",
+               title="wc -l sample.txt", status="pending")
+        update(sid, sessionUpdate="tool_call_update", toolCallId="late", status="completed",
+               rawInput={"CommandLine": "wc -l sample.txt", "toolSummary": "复核统计结果"})
+        update(sid, sessionUpdate="tool_call", toolCallId="echo", name="run_command", kind="execute",
+               title="echo sample", status="completed", rawInput={"CommandLine": "echo sample", "toolSummary": "echo sample"})
+        update(sid, sessionUpdate="tool_call", toolCallId="other", name="mcp_other", kind="other",
+               title="Run update_steps", status="completed", rawInput={"steps": steps, "toolSummary": "unrelated"})
+        text = "2"
+    if text == "separate-messages":
+        for mid, delta in (("step-1", "核对"), ("step-1", "完成"), ("step-2", "共两行")):
+            update(sid, sessionUpdate="agent_message_chunk", messageId=mid, content={"type": "text", "text": delta})
+        send({"id": identifier, "result": {"stopReason": "end_turn"}})
+        return
     if text in {"multi-step", "interleaved-answer"}:
         for part in ("Checking ", "a file."):
             update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": part})

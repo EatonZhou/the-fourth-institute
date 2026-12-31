@@ -101,6 +101,16 @@ def _tool_arguments(item):
     return name, args
 
 
+def _active_steps(entries, title_key):
+    if not isinstance(entries, list):
+        return ()
+    return tuple(dict.fromkeys(
+        entry[title_key].strip() for entry in entries
+        if isinstance(entry, dict) and entry.get("status") == "in_progress"
+        and isinstance(entry.get(title_key), str) and entry[title_key].strip()
+    ))
+
+
 class _CliTurn:
     """Project notifications only for the prompt currently in flight."""
 
@@ -120,6 +130,11 @@ class _CliTurn:
         self.input_pump = None
         self.segment = 0
         self.text_parts = []
+        self.message_id = None
+        self.active_steps = ()
+        self.last_commentary = ""
+        self.progress_index = 0
+        self.progress_calls = set()
         self.tools = {}
         self.completed_tools = set()
         self.tool_edits = ToolEditArtifacts(self.request.cwd)
@@ -160,8 +175,52 @@ class _CliTurn:
         if not self.compact and text.strip():
             self.emit("item/completed", item={"id": f"{self.turn_id}:answer:{self.segment}",
                                               "type": "agentMessage", "text": text, "phase": "commentary"})
+            self.last_commentary = text.strip()
         self.text_parts.clear()
+        self.message_id = None
         self.segment += 1
+
+    def report_progress(self, text):
+        # Only authored summaries enter chat. Keep them independent of streamed
+        # answer IDs and the buffer used to decide whether a final answer exists.
+        if self.compact or not isinstance(text, str):
+            return
+        text = text.strip()
+        if not text or text == self.last_commentary or "```" in text:
+            return
+        self.progress_index += 1
+        self.emit("item/completed", item={"id": f"{self.turn_id}:progress:{self.progress_index}",
+                                          "type": "agentMessage", "text": text, "phase": "commentary"})
+        self.last_commentary = text
+
+    def report_steps(self, entries, title_key):
+        current = _active_steps(entries, title_key)
+        for title in current:
+            if title not in self.active_steps:
+                self.report_progress(title)
+        self.active_steps = current
+
+    def report_tool_progress(self, tool_id, item):
+        # agy 1.6.6 carries authored progress in native tool inputs. The
+        # arguments may arrive after the start or recur on every notification.
+        raw = item.get("rawInput")
+        if (tool_id in self.progress_calls or not isinstance(raw, dict)
+                or item.get("status") == "failed" or self.compact):
+            return
+        source = item.get("name"), item.get("kind")
+        if source == ("update_steps", "other") and isinstance(raw.get("steps"), list):
+            self.progress_calls.add(tool_id)
+            self.report_steps(raw["steps"], "title")
+        elif source == ("run_command", "execute"):
+            summary = raw.get("toolSummary")
+            if not isinstance(summary, str) or not summary.strip():
+                return
+            self.progress_calls.add(tool_id)
+            command = raw.get("CommandLine")
+            if isinstance(command, str) and summary.strip() == command.strip():
+                return
+            if summary.strip() not in self.active_steps:
+                self.report_progress(summary)
 
     def update(self, params):
         item = params.get("update") or {}
@@ -173,7 +232,7 @@ class _CliTurn:
             self.context_window = int(item.get("size", 0)) or self.context_window
         if not self.active_turn or params.get("sessionId") != self.sid:
             return  # session/load may replay historical updates.
-        if kind in {"agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update"}:
+        if kind in {"agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"}:
             self.accept()
         if kind in {"agent_message_chunk", "agent_thought_chunk"}:
             content = item.get("content") or {}
@@ -181,10 +240,16 @@ class _CliTurn:
                 return
             delta = content.get("text", "")
             if kind == "agent_message_chunk":
+                message_id = item.get("messageId")
+                if message_id and self.message_id and message_id != self.message_id:
+                    self.flush_commentary()
+                self.message_id = message_id or self.message_id
                 self.text_parts.append(delta)
                 self.emit("item/agentMessage/delta", itemId=f"{self.turn_id}:answer:{self.segment}", delta=delta)
             else:
                 self.emit("item/reasoning/textDelta", itemId=f"{self.turn_id}:thought", delta=delta)
+        elif kind == "plan":
+            self.report_steps(item.get("entries"), "content")
         elif kind in {"tool_call", "tool_call_update"}:
             tool_id = item.get("toolCallId")
             if not tool_id or tool_id in self.completed_tools:
@@ -202,6 +267,8 @@ class _CliTurn:
                 # Only a new call closes the preceding message. Updates to an
                 # existing call can interleave with the next answer's chunks.
                 self.flush_commentary()
+            self.report_tool_progress(tool_id, merged)
+            if before is None:
                 event = tool_started(tool_id, name, arguments, cwd=self.request.cwd)
                 self.emit(event["method"], **event["params"])
             # ACP can flush every open parallel call as failed when just

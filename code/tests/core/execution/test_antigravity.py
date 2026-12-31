@@ -424,6 +424,31 @@ def test_tool_progress_is_separate_from_final_answer(agent, prompt):
     assert messages[0]["id"] != messages[1]["id"]
 
 
+def test_authored_progress_reaches_chat_but_tools_stay_in_activity(agent):
+    from management_portal.execution.event_projection import project_events
+
+    ctx, events, _ = context()
+    result = AntigravityBackend().execute(invocation(agent, "progress-signals"), ctx)
+    first_answer = next(i for i, event in enumerate(events) if event["method"] == "item/agentMessage/delta")
+    live = project_events(events[:first_answer], "execution-test")
+    assert [(row["text"], row["phase"]) for row in live["outputs"]] == [
+        ("统计文件行数", "commentary"), ("检查文件末行", "commentary"), ("核对行数", "commentary"),
+        ("复核统计结果", "commentary")]
+    assert any(row["kind"] == "command" and "wc -l sample.txt" in row["content"] for row in live["runtime_details"])
+    assert result.output["message"] == "2"
+    assert len({row["output_id"] for row in project_events(events, "execution-test")["outputs"]}) == 5
+
+
+def test_distinct_acp_message_ids_separate_commentary_without_tool_boundary(agent):
+    from management_portal.execution.event_projection import project_events
+
+    ctx, events, _ = context()
+    result = AntigravityBackend().execute(invocation(agent, "separate-messages"), ctx)
+    assert result.output["message"] == "共两行"
+    assert [(row["text"], row["phase"]) for row in project_events(events, "execution-test")["outputs"]] == [
+        ("核对完成", "commentary"), ("共两行", "final_answer")]
+
+
 @pytest.mark.parametrize("prompt", ["parallel-tool-error", "parallel-tool-correction", "parallel-tool-empty-result"])
 def test_parallel_error_flush_preserves_actual_tool_result_and_immutable_segments(agent, prompt):
     from tests.support.live_trace_support import _turn
