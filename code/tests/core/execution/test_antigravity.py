@@ -406,9 +406,16 @@ def test_release_keeps_provider_history_but_a_cleared_binding_starts_a_new_sessi
     assert not [r for r in rows if r['method'] == 'session/load']
 
 
-def test_tool_progress_is_separate_from_final_answer(agent):
+@pytest.mark.parametrize("prompt", ["multi-step", "interleaved-answer"])
+def test_tool_progress_is_separate_from_final_answer(agent, prompt):
+    from management_portal.execution.event_projection import project_events
+
     ctx, events, _ = context()
-    result = AntigravityBackend().execute(invocation(agent, "multi-step"), ctx)
+    result = AntigravityBackend().execute(invocation(agent, prompt), ctx)
+    start = next(i for i, e in enumerate(events) if e["method"] == "item/started"
+                 and e["params"]["item"]["id"] == "native-1")
+    visible = project_events(events[:start], "execution-test")["outputs"]
+    assert [(m["text"], m["phase"]) for m in visible] == [("Checking a file.", "commentary")]
     assert result.output["message"] == "Final answer."
     messages = [e["params"]["item"] for e in events if e["method"] == "item/completed"
                 and e["params"]["item"]["type"] == "agentMessage"]
@@ -1132,8 +1139,13 @@ def test_missing_reply_ends_execution_before_same_session_continuation(agent, mo
                                    operation="turn", prompt=mode,
                                    session=SessionOptions(mode="persistent", binding_id="resident:one"))
     backend = AntigravityBackend()
+    ctx, events, _ = context()
     with pytest.raises(ProviderTurnEnded) as ended:
-        backend.execute(invocation(agent, mode, execution=request.execution_id), context()[0])
+        backend.execute(invocation(agent, mode, execution=request.execution_id), ctx)
+    messages = [e["params"]["item"] for e in events if e["method"] == "item/completed"
+                and e["params"]["item"]["type"] == "agentMessage"]
+    assert [(m["text"], m["phase"]) for m in messages] == (
+        [("Checking.", "commentary")] if mode == "tool-only-end" else [])
     assert ended.value.error_details["reason"] == "missing_final_response"
     assert ended.value.error_details["input_received"] is True
     prompts = [r["params"] for r in requests(agent) if r["method"] == "session/prompt"]

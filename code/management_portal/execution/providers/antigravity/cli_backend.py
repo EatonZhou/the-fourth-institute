@@ -119,7 +119,6 @@ class _CliTurn:
         self.accepted = False
         self.input_pump = None
         self.segment = 0
-        self.after_tool = False
         self.text_parts = []
         self.tools = {}
         self.completed_tools = set()
@@ -154,6 +153,16 @@ class _CliTurn:
         self.emit(event["method"], **event["params"])
         self.completed_tools.add(tool_id)
 
+    def flush_commentary(self):
+        if not self.text_parts:
+            return
+        text = "".join(self.text_parts)
+        if not self.compact and text.strip():
+            self.emit("item/completed", item={"id": f"{self.turn_id}:answer:{self.segment}",
+                                              "type": "agentMessage", "text": text, "phase": "commentary"})
+        self.text_parts.clear()
+        self.segment += 1
+
     def update(self, params):
         item = params.get("update") or {}
         kind = item.get("sessionUpdate")
@@ -172,13 +181,6 @@ class _CliTurn:
                 return
             delta = content.get("text", "")
             if kind == "agent_message_chunk":
-                if self.after_tool:
-                    if self.text_parts:
-                        self.emit("item/completed", item={"id": f"{self.turn_id}:answer:{self.segment}", "type": "agentMessage",
-                                                    "text": "".join(self.text_parts), "phase": "commentary"})
-                        self.text_parts.clear()
-                        self.segment += 1
-                    self.after_tool = False
                 self.text_parts.append(delta)
                 self.emit("item/agentMessage/delta", itemId=f"{self.turn_id}:answer:{self.segment}", delta=delta)
             else:
@@ -187,7 +189,6 @@ class _CliTurn:
             tool_id = item.get("toolCallId")
             if not tool_id or tool_id in self.completed_tools:
                 return
-            self.after_tool = True
             before = self.tools.get(tool_id)
             previous = dict(before or {})
             if previous.get("status") == "failed" and item.get("status") in {"pending", "in_progress", "completed"}:
@@ -198,6 +199,9 @@ class _CliTurn:
             self.tools[tool_id] = merged
             name, arguments = _tool_arguments(merged)
             if before is None:
+                # Only a new call closes the preceding message. Updates to an
+                # existing call can interleave with the next answer's chunks.
+                self.flush_commentary()
                 event = tool_started(tool_id, name, arguments, cwd=self.request.cwd)
                 self.emit(event["method"], **event["params"])
             # ACP can flush every open parallel call as failed when just
@@ -511,7 +515,7 @@ class AntigravityCliBackend:
                 if tail[1] == VERIFICATION_REQUIRED:
                     raise AntigravityVerificationRequired(turn.sid)
                 raise RuntimeError(tail[1])
-            if turn.request.operation == "turn" and (turn.after_tool or not "".join(turn.text_parts).strip()):
+            if turn.request.operation == "turn" and not "".join(turn.text_parts).strip():
                 turn.accept()
                 raise ProviderTurnEnded("missing_final_response", input_received=True)
             return result

@@ -81,9 +81,11 @@ def prompt(identifier, params):
             update(sid, sessionUpdate="tool_call", toolCallId="first-tool", title="view_file", kind="read", status="completed")
         send({"id": identifier, "result": {"stopReason": "end_turn", "usage": {"inputTokens": 3}}})
         return
-    if text == "multi-step":
-        update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": "Checking a file."})
-        text = "Final answer."
+    if text in {"multi-step", "interleaved-answer"}:
+        for part in ("Checking ", "a file."):
+            update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": part})
+        if text == "multi-step":
+            text = "Final answer."
     if text == "file-edit":
         update(sid, sessionUpdate="tool_call", toolCallId="edit-1", title="replace_file_content", kind="edit",
                status="in_progress", rawInput={"TargetFile": "file.txt", "TargetContent": "old", "ReplacementContent": "new"})
@@ -127,6 +129,9 @@ def prompt(identifier, params):
             text += ":image:" + block["mimeType"] + ":" + hashlib.sha256(data).hexdigest()
     update(sid, sessionUpdate="tool_call", toolCallId="native-1", title="view_file", kind="read",
            status="in_progress", rawInput={"path": "file.txt"})
+    if text == "interleaved-answer":
+        update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": "Final "})
+        text = "answer."
     update(sid, sessionUpdate="tool_call_update", toolCallId="native-1", status="completed", rawOutput="content")
     update(sid, sessionUpdate="usage_update", used=80, size=1000)
     update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": text})
