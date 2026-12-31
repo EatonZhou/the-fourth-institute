@@ -55,6 +55,22 @@ def is_personal_lineage(lineage: Mapping[str, Any]) -> bool:
     return str(lineage.get("lineage_membership") or "").strip().lower() == "personal"
 
 
+def navigation_leaders(catalog, rows, actor: str) -> dict[str, str]:
+    """Link a visible Lineage only to its own, readable Leader.
+
+    Moving a private Resident to a shared graph does not make its Chat
+    public. Keep the Lineage itself navigable even without a Chat target.
+    """
+    leaders = {row["lineage_id"]: row["leader_resident_id"] for row in rows if row.get("leader_resident_id")}
+    if not leaders:
+        return {}
+    records = catalog.leader_records(list(dict.fromkeys(leaders.values())))
+    owners = {row["resident_id"]: row.get("personal_owner_id") for row in records
+              if leaders.get(row["lineage_id"]) == row["resident_id"]}
+    allowed = changeable_ids(actor, owners, "GetResident", "resident_id")
+    return {row["lineage_id"]: row["resident_id"] for row in records if row["resident_id"] in allowed}
+
+
 def changeable_ids(actor: object, owners_by_id: Mapping[str, object], instruction: str, parameter: str) -> set[str]:
     """The resources (ID -> personal AMA owner or "") on which ``instruction`` would pass with ``parameter`` naming them.
 

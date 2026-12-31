@@ -116,6 +116,14 @@
     return "";
   }
 
+  function projectChatId(team) {
+    return team?.project_chat_available === false ? "" : (team?.project_resident_id || "");
+  }
+
+  function teamChatId(team) {
+    return team.leader_chat_available === false ? "" : (team.leader_resident_id || "");
+  }
+
   function lineageHref(lineageId, residentId = "") {
     const params = new URLSearchParams({ lineage: lineageId });
     if (residentId) {
@@ -133,6 +141,6 @@
   window.PortalProjectCommon = Object.freeze({
     STATUS_LABELS, TYPE_LABELS, RESOURCE_LABELS, esc, t, execute, statusLabel, typeLabel, resourceLabel,
     knowledgeTypes, parseDeadline, formatDeadline, relativeTime, heat, avatarHtml, projectHref, resourcesHref,
-    lineageHref, plainClick,
+    lineageHref, projectChatId, teamChatId, plainClick,
   });
 })();

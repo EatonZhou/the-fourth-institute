@@ -43,7 +43,8 @@ DECLARATIONS = (
         P("project", "object", "Project 的资源记录，另带 status、project_type、description、ddl、tags 与 avatar。team 视图只带这些字段与 resource_id"),
         P("summary", "object", "summary.md 的内容（不存在时标明）"),
         P("team", "object", "project_resident_id、project_lineage_id、resident_count、running_resident_count，以及 lineages："
-          "每个普通 Lineage 的 lineage_id、title、leader_resident_id、member_count 与 running_count；只含调用者能读的 Lineage"),
+          "每个普通 Lineage 的 lineage_id、title、leader_resident_id、member_count 与 running_count；只含调用者能读的 Lineage。"
+          "有 Leader 但不可打开其对话时，普通团队带 leader_chat_available=false，项目层带 project_chat_available=false"),
         P("resource_counts", "object", "资源类型 → 数量；不含 Lineage、Resident、Workspace 与 Family"),
         P("single_resource_urls", "object", "只有一项可见资源的类型 → 该资源的打开地址"),
         P("recent_changes", "array", "最近修改的资源，新的在前，最多 20 项：resource_id、resource_type、title、url、modified_at"),

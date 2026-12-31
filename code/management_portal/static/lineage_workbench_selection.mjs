@@ -77,7 +77,7 @@ export default (() => {
       const panels = new Set([currentAgentChatPanel(), ...(currentLineageWorkbench()?.getPanelsByType?.("chat") || [])]);
       for (const runtime of panels) {
         if (deleted.has(String(runtime?.target?.()?.resident_id || ""))) {
-          runtime.rejectUnavailableTarget?.({ status: 404 });
+          runtime.rejectUnavailableTarget?.({ code: "resident.deleted" });
         }
       }
       for (const document of currentPreviewTabsController()?.snapshot?.()?.documents || []) {

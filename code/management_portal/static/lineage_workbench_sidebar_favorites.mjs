@@ -57,10 +57,12 @@ export default (() => {
           id: selectionId, project_id: selectionId.slice(8), title: selectionId.slice(8), items: [],
           accessible: false, unavailable: true, favoriteSelectionId: selectionId,
         } } });
-        else if (selectionId.startsWith("lineage:") && status.status === "available" && status.leader_resident_id) {
+        else if (selectionId.startsWith("lineage:") && status.status === "available") {
+          // A bookmark verifies the Lineage, not access to a stored Leader.
+          // The current directory supplies all eligible Chat targets above.
           targets.push({ selectionId, target: { type: "resident", item: {
-            resident_id: status.leader_resident_id, lineage_id: selectionId.slice(8),
-            lineage: { title: status.title, leader_resident_id: status.leader_resident_id },
+            resident_id: selectionId, lineage_id: selectionId.slice(8),
+            lineage: { title: status.title, leader_resident_id: "" },
           } } });
         } else if (/^(project|lineage):/.test(selectionId)) {
           targets.push({ selectionId, target: { type: "unavailable", item: status } });

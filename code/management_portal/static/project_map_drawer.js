@@ -76,12 +76,13 @@
       const assigned = direction.teams.map(id => lineages.find(item => item.lineage_id === id) || { lineage_id: id, title: id });
       const free = lineages.filter(item => !direction.teams.includes(item.lineage_id));
       const rows = assigned.map(lineage => {
-        const state = context.states.get(lineage.leader_resident_id) || {};
-        const summary = context.summaries.get(lineage.leader_resident_id)?.summary || {};
+        const residentId = common().teamChatId(lineage);
+        const state = context.states.get(residentId) || {};
+        const summary = context.summaries.get(residentId)?.summary || {};
         const focus = (Array.isArray(summary.current_focus) ? summary.current_focus[0] : summary.current_focus) || "";
         const result = Array.isArray(summary.recent_results) ? summary.recent_results[0] : "";
         return `<li class="mapTeam">
-          <div class="mapTeamHead"><a href="${esc(common().lineageHref(lineage.lineage_id))}"><strong>${esc(lineage.title || lineage.lineage_id)}</strong></a>
+          <div class="mapTeamHead"><a href="${esc(common().lineageHref(lineage.lineage_id, residentId))}"><strong>${esc(lineage.title || lineage.lineage_id)}</strong></a>
             ${state.work_state === "finalization_failed" ? `<span title="${esc(state.error || "")}">${esc(t("收尾失败"))}</span>` : state.work_state === "running" ? `<span class="mapTeamLive"><i class="projectPulse" aria-hidden="true"></i>${esc(t("正在工作"))}</span>` : ""}
             <button type="button" class="mapIconButton" data-team-remove="${esc(lineage.lineage_id)}" aria-label="${esc(t("不再由它负责"))}" title="${esc(t("不再由它负责"))}">×</button></div>
           ${focus ? `<p class="mapTeamFocus">${esc(focus)}</p>` : ""}

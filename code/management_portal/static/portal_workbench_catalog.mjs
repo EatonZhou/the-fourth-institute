@@ -23,7 +23,14 @@ export default (() => {
   const esc = value => window.PortalUIPrimitives.escapeHtml(value);
   const settingsUrl = item => `/workbenches?panel=settings&id=${encodeURIComponent(item.workbench_id)}`;
   const projectUrl = id => `/projects?project=${encodeURIComponent(id)}`;
-  const lineageUrl = id => `/lineage?lineage=${encodeURIComponent(id)}`;
+  function lineageUrl(id, resident) {
+    const params = new URLSearchParams({lineage: id});
+    if (resident) {
+      params.set("resident", resident);
+      params.set("open_chat", "1");
+    }
+    return `/lineage?${params}`;
+  }
   const published = item => Boolean(item.builtin || item.published_revision);
   // Versions, publication, edit times and settings concern those who may change the page.
   const manages = item => item.allows?.UpdateResource === true;
@@ -203,12 +210,12 @@ export default (() => {
         activity = `<span class="workbenchActivity${running ? ' is-running' : ' is-queued'}">${running ? '<i class="workbenchPulse" aria-hidden="true"></i>' : ''}${esc(queued
           ? window.PortalI18n.text`${running} 在工作 · ${queued} 排队`
           : window.PortalI18n.text`${running} 在工作`)}</span>`;
-      } else if (!team.unavailable) {
+      } else if (!team.unavailable && team.leader_resident_id) {
         activity = `<span class="workbenchActivity">${esc(t('空闲'))}</span>`;
       }
       return `<footer class="workbenchCardTeam">
         <span class="workbenchTeamAvatar">${portrait}</span>
-        <a class="workbenchTeamName" href="${esc(lineageUrl(lineageId))}" title="${esc(`${title} · ${t(team.unavailable ? '团队信息暂不可读取' : '打开团队 Lineage')}`)}">${esc(title)}</a>
+        <a class="workbenchTeamName" href="${esc(lineageUrl(lineageId, team.leader_resident_id))}" title="${esc(`${title} · ${t(team.unavailable ? '团队信息暂不可读取' : '打开团队 Lineage')}`)}">${esc(title)}</a>
         <span class="workbenchTeamDetail">${esc(team.unavailable ? t('团队信息暂不可读取') : window.PortalI18n.text`${Number(team.member_count || 0)} 位成员`)}</span>
         ${more}${activity}
       </footer>`;

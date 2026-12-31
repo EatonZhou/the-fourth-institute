@@ -249,6 +249,7 @@ test('HATG pending deletion leaves the target before any receipt, and cleanup pr
   const panels = f.ctx.lineageWorkbench.getPanelsByType;
   f.ctx.lineageWorkbench.getPanelsByType = type => type === 'hatg' ? [hatg] : panels(type);
   await f.ctx.removeDeletedResidentSurfaces([f.target.id]);
+  assert.equal(f.secondary.contract.composer.meta, '请打开其他 Resident。');
   assert.deepEqual({...saved}, {lineageId: 'lineage_one', residentId: '', programItemId: 'wire'});
   assert.equal(f.state.chatTarget.id, 'resident_other');
   assert.equal(f.other.contract, undefined);

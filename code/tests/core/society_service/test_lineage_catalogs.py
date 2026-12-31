@@ -217,7 +217,14 @@ def test_team_cards_select_only_bound_visible_lineages(monkeypatch):
     monkeypatch.setattr(business_fact_views, "canonical_views", hydrate)
     monkeypatch.setattr(permission_system, "allows_calls", permitted)
     grants = []
-    monkeypatch.setattr(reads.lineage_access_policy, "changeable_ids", lambda *args: grants.append(args[2]) or set())
+    def access(actor, owners, instruction, parameter):
+        if instruction == "GetResident":
+            assert parameter == "resident_id" and set(owners) == {leader}
+            return {leader}
+        grants.append(instruction)
+        return set()
+
+    monkeypatch.setattr(reads.lineage_access_policy, "changeable_ids", access)
     full = reads.list_lineages("sample_admin")["lineages"]
     assert len(full) == 2 and len(grants) == len(reads.LINEAGE_ACTIONS)
     grants.clear()

@@ -176,9 +176,8 @@ export default (() => {
       const lineage = lineageSidebarRoots("", { respectFilters: false })
         .find(item => registeredLineageIdForResident(item) === targetLineageId);
       if (!lineage) return null;
-      const residentId = lineageLeaderResidentId(lineage)
-        || residentExactId(lineageSidebarResidentsForItem(lineage)[0]);
-      return residentChatTarget(residentId, targetLineageId, lineage);
+      const residentId = lineageLeaderResidentId(lineage);
+      return residentId ? residentChatTarget(residentId, targetLineageId, lineage) : null;
     }
 
     const unavailableResidentBindings = new Set();

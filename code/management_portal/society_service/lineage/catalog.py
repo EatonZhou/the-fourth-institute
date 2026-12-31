@@ -48,6 +48,18 @@ class LineageCatalog:
                 "ORDER BY lineage_id", (project_ids,),
             )]
 
+    def leader_records(self, resident_ids: list[str]) -> list[dict[str, Any]]:
+        """Only the live membership and access facts for navigation, never the Resident directory."""
+        if not resident_ids:
+            return []
+        with self.state_store.database.read() as connection:
+            return [dict(row) for row in connection.execute(
+                "SELECT r.resident_id, n.lineage_id, r.personal_owner_id "
+                "FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id "
+                "WHERE r.resident_id=ANY(%s) AND r.registration_state='ready' AND n.node_type='resident'",
+                (resident_ids,),
+            )]
+
     def resident_counts(self, lineage_ids: list[str]) -> dict[str, int]:
         return self.state_store.lineage_resident_counts(lineage_ids)
 

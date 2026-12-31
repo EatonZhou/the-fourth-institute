@@ -123,7 +123,7 @@ def project_teams(project_ids: list[str], actor: str) -> dict[str, dict[str, Any
     User-layer Lineages are not part of it.  Each ordinary Lineage reports its
     Leader, how many members it has and how many of them are running now.
     """
-    from .lineage.access_policy import changeable_ids
+    from .lineage.access_policy import changeable_ids, navigation_leaders
     from .resident.protocol import read_work_states
 
     wanted = list(dict.fromkeys(str(item or "").strip() for item in project_ids if str(item or "").strip()))
@@ -131,6 +131,7 @@ def project_teams(project_ids: list[str], actor: str) -> dict[str, dict[str, Any
     rows = catalog.team_records(wanted)
     readable = changeable_ids(actor, {row["lineage_id"]: "" for row in rows}, "GetLineage", "lineage_id")
     rows = [row for row in rows if row["lineage_id"] in readable]
+    targets = navigation_leaders(catalog, rows, actor)
     graphs = catalog.listing_graph_summaries([row["lineage_id"] for row in rows])
     leaders = {str(row.get("leader_resident_id") or "") for row in rows
                if not row["is_project_entry"]}
@@ -151,11 +152,17 @@ def project_teams(project_ids: list[str], actor: str) -> dict[str, dict[str, Any
         team["running_resident_count"] += sum(1 for node in nodes if node in running)
         if row["is_project_entry"]:
             team["project_resident_id"] = str(row.get("leader_resident_id") or "")
+            if team["project_resident_id"] and row["lineage_id"] not in targets:
+                team["project_chat_available"] = False
             team["project_lineage_id"] = row["lineage_id"]
             continue
+        # Assignment uses the registered Leader independently of whether
+        # this caller can open the Leader's conversation.
+        leader = str(row.get("leader_resident_id") or "")
         team["lineages"].append({
             "lineage_id": row["lineage_id"], "title": str(row.get("title") or ""),
-            "leader_resident_id": str(row.get("leader_resident_id") or ""),
+            "leader_resident_id": leader,
+            **({"leader_chat_available": False} if leader and row["lineage_id"] not in targets else {}),
             "member_count": len(nodes), "running_count": sum(1 for node in nodes if node in running),
         })
     return teams

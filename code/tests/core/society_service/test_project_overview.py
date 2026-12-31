@@ -259,6 +259,10 @@ def test_project_team_is_its_readable_lineages_with_leaders_and_running_members(
              "lineage_00000000000b": ["resident_00000000000b", "resident_000000000001", "resident_000000000002"]}
 
     class Catalog:
+        def leader_records(self, resident_ids):
+            return [{"lineage_id": row["lineage_id"], "resident_id": row["leader_resident_id"]}
+                    for row in rows if row["leader_resident_id"] in resident_ids]
+
         def team_records(self, project_ids):
             assert project_ids == ["Demo", "Empty"]
             return [dict(row, is_project_entry=row["principal_hierarchy"]["level"] == "project") for row in rows
@@ -284,6 +288,15 @@ def test_project_team_is_its_readable_lineages_with_leaders_and_running_members(
                       "leader_resident_id": "resident_00000000000b", "member_count": 3, "running_count": 1}],
         "resident_count": 4, "running_resident_count": 2,
     }
+    # The actor can still read the team when its Leader's Chat isn't visible.
+    monkeypatch.setattr(lineage_access_policy, "changeable_ids",
+                        lambda actor, owners, instruction, parameter: set(owners) - {
+                            "lineage_00000000000c", "resident_00000000000b", "resident_00000000000a"})
+    restricted = project_domain.project_teams(["Demo", "Empty"], "alice")["Demo"]
+    assert restricted["project_resident_id"] == teams["Demo"]["project_resident_id"]
+    assert restricted["project_chat_available"] is False
+    assert restricted["lineages"] == [{**teams["Demo"]["lineages"][0], "leader_chat_available": False}]
+    assert restricted["resident_count"] == teams["Demo"]["resident_count"]
 
 
 def test_team_query_filters_projects_and_personal_rows_before_assembly(isolated_portal_case):

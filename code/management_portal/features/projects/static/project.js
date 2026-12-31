@@ -134,7 +134,7 @@
   // The Project Resident's conversation, kept while the same Project stays open.
   function showChat(projectId, team) {
     const node = aside();
-    const residentId = String(team?.project_resident_id || "");
+    const residentId = common().projectChatId(team);
     if (!residentId) {
       hideChat();
       return;

@@ -90,7 +90,8 @@
       const current = state.team || { lineages: [] };
       const lineages = [...(current.lineages || [])];
       if (current.project_lineage_id) {
-        lineages.unshift({ lineage_id: current.project_lineage_id, title: t("Project 层团队"), leader_resident_id: current.project_resident_id });
+        lineages.unshift({ lineage_id: current.project_lineage_id, title: t("Project 层团队"),
+          leader_resident_id: current.project_resident_id, leader_chat_available: current.project_chat_available });
       }
       return lineages;
     };
@@ -101,11 +102,11 @@
     function nodeHtml(direction, position, latest) {
       const lineages = teams();
       const assigned = direction.teams.map(id => lineages.find(item => item.lineage_id === id)).filter(Boolean);
-      const running = assigned.some(item => state.states.get(item.leader_resident_id)?.work_state === "running");
+      const running = assigned.some(item => state.states.get(common().teamChatId(item))?.work_state === "running");
       const count = shownMap().output_counts?.[direction.direction_id];
       const outputs = (shownMap().outputs || {})[direction.direction_id] || [];
       const notes = (shownMap().notes || []).filter(note => note.direction_id === direction.direction_id);
-      const summary = assigned.map(item => state.summaries.get(item.leader_resident_id)?.summary).find(Boolean) || {};
+      const summary = assigned.map(item => state.summaries.get(common().teamChatId(item))?.summary).find(Boolean) || {};
       const result = Array.isArray(summary.recent_results) ? summary.recent_results[0] : "";
       const line = direction.conclusion?.text || notes.find(note => note.kind === "progress")?.text || result || direction.question || "";
       const heat = layout().heat([notes[0]?.noted_at, outputs[0]?.modified_at, direction.updated_at, running ? new Date().toISOString() : ""]);
@@ -354,7 +355,7 @@
     async function loadLive(current) {
       const assigned = new Set(state.map.directions.flatMap(direction => direction.teams));
       const leaders = new Set(teams().filter(item => assigned.has(item.lineage_id))
-        .map(item => item.leader_resident_id).filter(Boolean));
+        .map(common().teamChatId).filter(Boolean));
       for (const cache of [state.states, state.summaries]) {
         for (const id of cache.keys()) if (!leaders.has(id)) cache.delete(id);
       }

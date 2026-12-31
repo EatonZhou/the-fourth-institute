@@ -146,7 +146,7 @@
 
     function teamHtml() {
       const current = team();
-      const lead = current.project_resident_id
+      const lead = common().projectChatId(current)
         ? window.PortalI18n.html`<article class="projectLead" data-team-resident="${esc(current.project_resident_id)}">
             ${residentSlot(current.project_resident_id, "Project Resident", 52)}
             <div class="projectLeadBody">
@@ -155,18 +155,23 @@
             </div>
             ${current.project_lineage_id ? `<a class="portalButton is-compact" href="${esc(common().lineageHref(current.project_lineage_id))}">${esc(t("打开 HATG"))}</a>` : ""}
           </article>`
-        : `<p class="projectEmpty">${esc(t("Project Resident 尚未就绪：项目主体还没有初始化完成。"))}</p>`;
-      const cards = (current.lineages || []).map(lineage => `<a class="projectTeamCard" href="${esc(common().lineageHref(lineage.lineage_id, lineage.leader_resident_id))}" data-team-resident="${esc(lineage.leader_resident_id)}">
+        : current.project_lineage_id
+          ? `<a class="portalButton is-compact" href="${esc(common().lineageHref(current.project_lineage_id))}">${esc(t("打开 HATG"))}</a>`
+          : `<p class="projectEmpty">${esc(t("Project Resident 尚未就绪：项目主体还没有初始化完成。"))}</p>`;
+      const cards = (current.lineages || []).map(lineage => {
+        const residentId = common().teamChatId(lineage);
+        return `<a class="projectTeamCard" href="${esc(common().lineageHref(lineage.lineage_id, residentId))}" data-team-resident="${esc(residentId)}">
           <header>
             <span class="projectAvatarSlot" data-avatar-kind="lineage" data-avatar-id="${esc(lineage.lineage_id)}" data-avatar-label="${esc(lineage.title)}" data-avatar-size="40">${common().avatarHtml(lineage.title, null, 40)}</span>
             <div class="projectTeamTitle"><strong>${esc(lineage.title || lineage.lineage_id)}</strong>
               <span>${esc(window.PortalI18n.text`${lineage.member_count} 名成员`)}${lineage.running_count ? ` · <b class="projectRunning"><i class="projectPulse" aria-hidden="true"></i>${esc(window.PortalI18n.text`${lineage.running_count} 个正在工作`)}</b>` : ""}</span>
             </div>
           </header>
-          <p class="projectTeamFocus" data-team-focus>${esc(t("正在读取当前重点…"))}</p>
+          <p class="projectTeamFocus" data-team-focus>${esc(residentId ? t("正在读取当前重点…") : lineage.leader_resident_id ? t("Resident 暂不可用") : t("还没有 Leader"))}</p>
           <p class="projectTeamResult" data-team-result hidden></p>
-          <footer>${lineage.leader_resident_id ? `${residentSlot(lineage.leader_resident_id, lineage.title, 22)}<span data-team-title>${esc(t("Leader"))}</span><span class="projectWorkState" data-team-state></span>` : `<span>${esc(t("还没有 Leader"))}</span>`}</footer>
-        </a>`).join("");
+          <footer>${residentId ? `${residentSlot(residentId, lineage.title, 22)}<span data-team-title>${esc(t("Leader"))}</span><span class="projectWorkState" data-team-state></span>` : `<span>${esc(t("打开 HATG"))}</span>`}</footer>
+        </a>`;
+      }).join("");
       return window.PortalI18n.html`<section class="projectSection" id="projectTeam" aria-labelledby="projectTeamTitle">
         <header class="projectSectionHead"><h2 id="projectTeamTitle">团队</h2><a class="projectSectionLink" href="/lineage">在 Society 中管理</a></header>
         ${lead}
@@ -332,9 +337,9 @@
 
     // The Leaders' live states and work summaries, then the avatars.
     async function loadTeamLive(current) {
-      const leaders = [team().project_resident_id, ...(team().lineages || []).map(item => item.leader_resident_id)].filter(Boolean);
+      const leaders = [common().projectChatId(team()), ...(team().lineages || []).map(common().teamChatId)].filter(Boolean);
       if (leaders.length) {
-        const unique = [...new Set(leaders)].slice(0, 128);
+        const unique = [...new Set(leaders)];
         const [states, summaries] = await Promise.all([
           common().execute("ListResidentStates", { resident_ids: unique, include_viewer_state: false }).catch(() => ({ states: [] })),
           common().execute("GetResidentSummaries", { resident_ids: unique, fields: ["current_focus", "recent_results"] }).catch(() => ({ summaries: [] })),
@@ -344,6 +349,7 @@
         const summaryOf = new Map((summaries.summaries || []).map(item => [item.resident_id, item]));
         root.querySelectorAll("[data-team-resident]").forEach(card => {
           const residentId = card.dataset.teamResident;
+          if (!residentId) return;
           const state = stateOf.get(residentId) || {};
           const work = ["finalization_failed", "running"].includes(state.work_state) ? state.work_state : Number(state.queued_count || 0) > 0 ? "queued" : "idle";
           card.querySelectorAll("[data-team-state]").forEach(node => {

@@ -65,6 +65,9 @@ def test_private_resident_requires_exact_access_even_after_move(world, monkeypat
     from management_portal.society_service.resident import catalog as resident_catalog
     record = {"resident_id": AMA, "lineage_id": LINEAGE, "personal_owner_id": "owner"}
     monkeypatch.setattr(resident_access.get_portal_access_store(), "is_service_actor", lambda actor: True)
+    catalog = SimpleNamespace(leader_records=lambda ids: [record])
+    teams = [{"lineage_id": LINEAGE, "leader_resident_id": AMA}]
+    assert lineage_access_policy.navigation_leaders(catalog, teams, CALLER) == {LINEAGE: AMA}
     monkeypatch.setattr(resident_catalog.get_catalog(), "get_identity_records", lambda ids: [record])
     monkeypatch.setattr(resident_catalog, "registration_ready", lambda record: True)
     monkeypatch.setattr(resident_access.resident_lineage_host_port, "actor_lineage_access_records",
@@ -72,10 +75,12 @@ def test_private_resident_requires_exact_access_even_after_move(world, monkeypat
     assert resident_access.visible_resident_records([AMA], CALLER, "portal") == [record]
     assert not personal_ama.reaches(CALLER, "owner", LINEAGE)
     clock[0] = loan["expires_at"]
+    assert lineage_access_policy.navigation_leaders(catalog, teams, CALLER) == {}
     assert resident_access.visible_resident_records([AMA], CALLER, "portal") == []
     replacement = lend(world, seconds=60)
     assert resident_access.visible_resident_records([AMA], CALLER, "portal") == [record]
     temporary.revoke(engine.store, replacement["credential_id"], actor="owner")
+    assert lineage_access_policy.navigation_leaders(catalog, teams, CALLER) == {}
     assert resident_access.visible_resident_records([AMA], CALLER, "portal") == []
     assert not personal_ama.reaches(CALLER, "owner", LINEAGE)
 

@@ -21,7 +21,9 @@ def test_a_readable_lineage_in_an_unreadable_project_is_listed_under_that_projec
         {"lineage_id": "lineage_bbbbbbbbbbbb", "title": "Hidden", "project_id": "AI员工"},
         {"lineage_id": "lineage_cccccccccccc", "title": "Mine", "project_id": "OSForAgent"},
     ]
-    monkeypatch.setattr(lineage_aggregate, "lineage_catalog_store", lambda: SimpleNamespace(listing_records=lambda: definitions))
+    monkeypatch.setattr(lineage_aggregate, "lineage_catalog_store", lambda: SimpleNamespace(
+        listing_records=lambda: definitions, leader_records=lambda ids: [
+            {"resident_id": ids[0], "lineage_id": "lineage_cccccccccccc"}]))
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(all=lambda: []))
     monkeypatch.setattr(resource_client, "_query_all", lambda kind, actor: [{"resource_id": "OSForAgent", "title": "OSForAgent"}])
 
@@ -31,3 +33,4 @@ def test_a_readable_lineage_in_an_unreadable_project_is_listed_under_that_projec
     paper_project = projects["AI员工"]
     assert paper_project["accessible"] is False and paper_project["project_readable"] is False
     assert [child["lineage_id"] for child in paper_project["lineages"]] == ["lineage_e1ed41b295b0", "lineage_bbbbbbbbbbbb"]
+    assert not any(child["resident_id"] for child in paper_project["lineages"])

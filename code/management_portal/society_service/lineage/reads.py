@@ -273,13 +273,14 @@ def list_lineages(actor: str, *, team_lineage_ids: list[str] | None = None) -> d
         actor=actor_id,
     )
     visible = _visible_lineages(actor_id, hydrated)
+    targets = lineage_access_policy.navigation_leaders(catalog, visible, actor_id)
     if team_lineage_ids is not None:
         # Cards only display a team name, leader and live member count. Read
         # counts after authorization, without retrieving members or edit grants.
         counts = catalog.resident_counts([row["lineage_id"] for row in visible])
         return {"schema_version": lineage_state.SCHEMA_VERSION, "lineages": [
             {"lineage_id": row["lineage_id"], "title": str(row.get("title") or ""),
-             "leader_resident_id": str(row.get("leader_resident_id") or ""),
+             "leader_resident_id": targets.get(row["lineage_id"], ""),
              "node_count": counts.get(row["lineage_id"], 0)}
             for row in visible
         ]}
@@ -294,6 +295,7 @@ def list_lineages(actor: str, *, team_lineage_ids: list[str] | None = None) -> d
     passing = {name: lineage_access_policy.changeable_ids(actor_id, owners, name, "lineage_id") for name in LINEAGE_ACTIONS}
     lineages = [
         {**_lineage_summary(payload, graph_summary=graph_summaries[str(payload["lineage_id"])]),
+         "leader_resident_id": targets.get(payload["lineage_id"], ""),
          "allows": {name: str(payload["lineage_id"]) in ids for name, ids in passing.items()}}
         for payload in visible
     ]

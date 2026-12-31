@@ -25,7 +25,11 @@ const ALPHA = {
   project: { resource_id: 'Alpha', status: 'active', project_type: 'academic', description: 'Alpha study', ddl: '2026-10-25', tags: ['robot'], avatar: null },
   summary: { exists: true, text: '# Goal\n\nShip it' },
   team: { project_resident_id: 'resident_aaaaaaaaaaaa', project_lineage_id: 'lineage_aaaaaaaaaaaa', resident_count: 9, running_resident_count: 2,
-    lineages: [{ lineage_id: 'lineage_bbbbbbbbbbbb', title: 'Vision', leader_resident_id: 'resident_cccccccccccc', member_count: 4, running_count: 1 }] },
+    lineages: [
+      { lineage_id: 'lineage_bbbbbbbbbbbb', title: 'Vision', leader_resident_id: 'resident_cccccccccccc', member_count: 4, running_count: 1 },
+      { lineage_id: 'lineage_cccccccccccc', title: 'Limited', leader_resident_id: 'resident_dddddddddddd', leader_chat_available: false, member_count: 3, running_count: 0 },
+      { lineage_id: 'lineage_dddddddddddd', title: 'Empty', leader_resident_id: '', member_count: 0, running_count: 0 },
+    ] },
   resource_counts: { decision: 5, paper: 354, article: 1, repo: 1 },
   single_resource_urls: { article: '/resource/article?item=article_111111111111', repo: '/resource/repo?item=repo_222222222222' },
   recent_changes: [{ resource_id: 'decision_aaaaaaaaaaaa', resource_type: 'decision', title: 'A design', url: '/resource/knowledge?item=decision_aaaaaaaaaaaa', modified_at: '2026-10-20T10:00:00Z' }],
@@ -170,6 +174,13 @@ const ALPHA = {
       lineage: 'lineage_bbbbbbbbbbbb', resident: 'resident_cccccccccccc', open_chat: '1',
     });
     assert.equal(await page.getAttribute('.projectLead a', 'href'), '/lineage?lineage=lineage_aaaaaaaaaaaa');
+    const limited = page.locator('.projectTeamCard').nth(1);
+    assert.equal(await limited.getAttribute('href'), '/lineage?lineage=lineage_cccccccccccc');
+    assert.match(await limited.innerText(), /Resident 暂不可用/);
+    assert.equal(await limited.locator('[data-avatar-kind="resident"]').count(), 0);
+    const empty = page.locator('.projectTeamCard').nth(2);
+    assert.equal(await empty.getAttribute('href'), '/lineage?lineage=lineage_dddddddddddd');
+    assert.match(await empty.innerText(), /还没有 Leader/);
     const tiles = await page.$$eval('.projectResourceTile', nodes => nodes.map(node => [node.textContent.trim(), node.getAttribute('href')]));
     assert.deepEqual(await page.evaluate(() => ['report', 'device', 'article', 'tool', 'risk'].map(type =>
       PortalProjectCommon.resourcesHref(type, 'A & B'))), [

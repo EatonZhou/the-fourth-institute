@@ -168,6 +168,8 @@ const HISTORY = [
     assert.deepEqual(await page.evaluate(() => f.selected), ['direction_aaaaaaaaaaaa']);
     assert.equal(await page.$eval('.mapDrawer h3', node => node.textContent), 'Grasping');
     assert.equal(await page.$eval('.mapTeamFocus', node => node.textContent), 'Tuning the gripper');
+    assert.equal(await page.getAttribute('.mapTeamHead a', 'href'),
+      '/lineage?lineage=lineage_bbbbbbbbbbbb&resident=resident_cccccccccccc&open_chat=1');
     assert.deepEqual(await page.$$eval('.mapTimelineItem', items => items.map(item => item.dataset.kind)).then(kinds => kinds.sort()), ['output', 'progress']);
 
     // The people's stance is one decision on the map.

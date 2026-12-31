@@ -154,15 +154,17 @@ def _finish_personal_ama(graph: dict[str, Any], owner_id: str) -> None:
 @track("lineage", "GetResidentSidebar", scope="principal_hierarchy")
 def navigation(actor: str) -> dict[str, Any]:
     from . import resource_client
-    from .lineage.access_policy import changeable_ids
+    from .lineage.access_policy import changeable_ids, navigation_leaders
 
     if not is_user_or_resident(actor):
         return {"schema": contract.SCHEMA, "projects": [], "user_residents": [], "levels": list(contract.LEVELS)}
-    definitions = lineage_aggregate.lineage_catalog_store().listing_records()
+    catalog = lineage_aggregate.lineage_catalog_store()
+    definitions = catalog.listing_records()
     owners = {row["lineage_id"]: row.get("created_by", "") if row.get("lineage_membership") == "personal" else ""
               for row in definitions}
     readable = changeable_ids(actor, owners, "GetLineage", "lineage_id")
     definitions = [row for row in definitions if row["lineage_id"] in readable]
+    targets = navigation_leaders(catalog, definitions, actor)
     projects = []
     for project in resource_client._query_all("project", actor=actor):
         identifier = project["resource_id"]
@@ -172,12 +174,12 @@ def navigation(actor: str) -> dict[str, Any]:
         for row in definitions:
             if row.get("project_id") != identifier or row is graph or row.get("lineage_membership") == "personal" or (row.get(contract.FIELD) or {}).get("level") in {"project", "user"}:
                 continue
-            children.append({"lineage_id": row["lineage_id"], "title": row["title"], "resident_id": row.get("leader_resident_id", "")})
+            children.append({"lineage_id": row["lineage_id"], "title": row["title"], "resident_id": targets.get(row["lineage_id"], "")})
         accessible = bool(graph)
         projects.append({"project_id": identifier, "title": project.get("title") or identifier,
                          "accessible": accessible,
                          "can_initialize": not graph,
-                         "resident_id": graph.get("leader_resident_id", "") if accessible else "",
+                         "resident_id": targets.get(graph["lineage_id"], "") if accessible else "",
                          "lineage_id": graph.get("lineage_id", "") if accessible else "", "lineages": children})
     # Lineages the actor can read in a Project it cannot read.  The Paper
     # Lineage's owner could not find it in the sidebar because the
@@ -193,7 +195,7 @@ def navigation(actor: str) -> dict[str, Any]:
         ):
             continue
         unlisted.setdefault(project_id, []).append(
-            {"lineage_id": row["lineage_id"], "title": row["title"], "resident_id": row.get("leader_resident_id", "")}
+            {"lineage_id": row["lineage_id"], "title": row["title"], "resident_id": targets.get(row["lineage_id"], "")}
         )
     for project_id, children in sorted(unlisted.items()):
         projects.append({"project_id": project_id, "title": project_id, "accessible": False, "project_readable": False,

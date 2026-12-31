@@ -313,11 +313,10 @@ export default (() => {
     }
 
     function navigationEditorIntent(target) {
-      if (target?.type === "project") return navigationEditorIntent({ type: "lineage", item: target.item });
       const item = target?.item || {};
-      if (target?.type === "lineage") {
+      if (target?.type === "lineage" || target?.type === "project") {
         const lineageId = lineageIdForResident(item);
-        const candidateResident = lineageLeaderResidentId(item) || String(item?.resident_id || "").trim();
+        const candidateResident = target.type === "project" ? item.resident_id : lineageLeaderResidentId(item);
         const residentId = /^resident_[0-9a-f]{12}$/.test(candidateResident) ? candidateResident : "";
         return {
           type: "hatg",
@@ -801,7 +800,7 @@ export default (() => {
           ...(target.type === "lineage" ? {
             onOpenAdvanced: () => currentLineageWorkbench()?.getPanel("hatg")?.editLineage?.({
               lineageId: id,
-              residentId: lineageLeaderResidentId(item) || item?.resident_id || "",
+              residentId: lineageLeaderResidentId(item),
             }),
           } : {}),
         });

@@ -14,8 +14,9 @@
     return (hierarchy?.projects || []).filter(project => projectFilter === "all" || project.project_id === projectFilter).map(project => {
       const children = project.lineages.map(child => {
         const lineage = byLineage.get(child.lineage_id) || byId.get(child.resident_id) || {};
-        const leaderId = lineage.lineage_leader_resident_id
-          || lineage.lineage?.leader_resident_id || child.resident_id || "";
+        // An explicit empty target means the row can open only the graph.
+        const leaderId = child.resident_id ?? lineage.lineage_leader_resident_id
+          ?? lineage.lineage?.leader_resident_id ?? "";
         return {
           ...lineage,
           resident_id: leaderId, lineage_id: child.lineage_id,

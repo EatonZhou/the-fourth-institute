@@ -28,8 +28,8 @@ const WORKBENCHES = [
     bindings: bound('lineage_cccccccccccc'), allows: { UpdateResource: true } },
 ];
 const TEAMS = {
-  lineage_aaaaaaaaaaaa: { title: 'Vision', member_count: 4, running: 2, queued: 1, avatar: null },
-  lineage_bbbbbbbbbbbb: { title: 'Ops', member_count: 2, running: 0, queued: 0, avatar: null },
+  lineage_aaaaaaaaaaaa: { title: 'Vision', leader_resident_id: 'resident_cccccccccccc', member_count: 4, running: 2, queued: 1, avatar: null },
+  lineage_bbbbbbbbbbbb: { title: 'Ops', leader_resident_id: 'resident_dddddddddddd', member_count: 2, running: 0, queued: 0, avatar: null },
   lineage_cccccccccccc: { unavailable: true },
 };
 
@@ -109,6 +109,8 @@ const TEAMS = {
     assert.equal(await page.evaluate(() => document.activeElement.closest('[data-workbench-id]')?.dataset.workbenchId), 'workbench_aaaaaaaaaaa1');
     assert.equal(await text('[data-workbench-stats]'), '5 个工作台 3 个团队 2 个 Resident 正在工作');
     assert.equal(await text(`${card('workbench_aaaaaaaaaaa1')} .workbenchCardTeam`), 'Vision 4 位成员 2 在工作 · 1 排队');
+    assert.equal(await page.getAttribute(`${card('workbench_aaaaaaaaaaa1')} .workbenchTeamName`, 'href'),
+      '/lineage?lineage=lineage_aaaaaaaaaaaa&resident=resident_cccccccccccc&open_chat=1');
     assert.equal(await page.$(`${card('workbench_aaaaaaaaaaa1')} .workbenchActivity.is-running .workbenchPulse`) !== null, true);
     assert.equal(await page.$eval(card('workbench_aaaaaaaaaaa1'), node => node.style.getPropertyValue('--heat')), '1.00');
     assert.equal(await page.$eval(`${card('workbench_aaaaaaaaaaa2')} .workbenchTeamMore`, node => [node.textContent, node.title].join(' | ')), '+1 个团队 | 另绑定团队：Ops');
@@ -207,6 +209,8 @@ const TEAMS = {
     assert.deepEqual(await page.evaluate(() => avatarReads), [{kind:'principal', include_title:false,
       ids:['resident_000000000000','resident_000000000001','resident_000000000002']}]);
     await catalog.getByText('Bound team 1', {exact:true}).first().waitFor({timeout:3000});
+    assert.equal(await catalog.getByText('Bound team 1', {exact:true}).first().getAttribute('href'),
+      '/lineage?lineage=lineage_bbbbbbbbbbbb&resident=resident_000000000001&open_chat=1');
     assert.equal(await query.evaluate(node => node === firstQuery && node === document.activeElement), true);
     await catalog.locator('[data-workbench-refresh]').click();
     assert.equal(await catalog.getByText('Beta Report', { exact: true }).first().isVisible(), true);

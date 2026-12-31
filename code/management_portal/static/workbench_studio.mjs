@@ -133,6 +133,7 @@ export default (() => {
       const family = leader.family_activity || null;
       teams.set(lineage.lineage_id, {
         title: lineage.title || lineage.lineage_id,
+        leader_resident_id: lineage.leader_resident_id,
         member_count: Number(lineage.node_count || 0),
         running: family ? Number(family.running_count || 0) : Number(leader.work_state === "running" ? 1 : 0),
         queued: family ? Number(family.queued_count || 0) : Number(leader.queued_count || 0),
