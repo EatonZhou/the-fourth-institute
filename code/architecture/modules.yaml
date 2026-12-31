@@ -2783,6 +2783,7 @@ modules:
   - management_portal/society_service/resident/mailbox.py
   - management_portal/society_service/resident/media_domain.py
   - management_portal/society_service/resident/message_contract.py
+  - management_portal/society_service/resident/model_history.py
   - management_portal/society_service/resident/pending_session_context.py
   - management_portal/society_service/resident/policy_facts.py
   - management_portal/society_service/resident/prepared_inputs.py
