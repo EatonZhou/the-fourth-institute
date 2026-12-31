@@ -50,6 +50,18 @@ def test_unit_identity_code_and_environment_come_only_from_manifest(instance, co
     assert definition['name'] == instance.service_name(component)
 
 
+def test_codex_memory_budget_is_per_account(instance):
+    document = json.loads((instance.root / 'instance.json').read_text())
+    accounts = ['codex-app-server@codex_one', 'codex-app-server@api-test-codex']
+    document['services']['components'].extend(accounts)
+    (instance.root / 'instance.json').write_text(json.dumps(document))
+    updated = load(instance.root)
+    for account in accounts:
+        limits = [line for line in linux.manifest_unit_text(updated, account).splitlines() if line.startswith('Memory')]
+        assert limits == ['MemoryHigh=46G', 'MemoryMax=50G', 'MemorySwapMax=1G']
+    assert 'MemoryMax=' not in linux.manifest_unit_text(updated, 'worker')
+
+
 def test_launch_uses_selected_code_python_and_manifest_port(instance):
     for component, deployment in [('web', 'release'), ('dev-web', 'dev')]:
         command, env = instance_runtime.component_command(instance, component)

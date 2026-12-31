@@ -364,6 +364,20 @@ def _runtime_error_code(message: str) -> str:
     return "unknown"
 
 
+def _codex_read_timeout(message: str) -> str:
+    if message == "Codex app-server model/list timed out":
+        return "Codex 获取模型列表超时，请稍后重试"
+    if message == "Codex app-server thread/resume timed out":
+        return "Codex 恢复会话超时，请稍后重试"
+    if re.fullmatch(
+        r"Codex app-server request failed: failed to read thread: thread-store internal error: "
+        r"failed to read thread metadata for \S+: pool timed out while waiting for an open connection",
+        message,
+    ):
+        return "Codex 读取会话信息超时，请稍后重试"
+    return ""
+
+
 def runtime_error_payload(
     raw_error: str,
     *,
@@ -381,7 +395,7 @@ def runtime_error_payload(
     if is_usage_limit_failure(raw, code=supplied_code):
         supplied_code = "provider_usage_limit"
     payload = {
-        "message": resident_domain_common.truncate_text(raw, 1600),
+        "message": _codex_read_timeout(raw) or resident_domain_common.truncate_text(raw, 1600),
         "code": supplied_code or _runtime_error_code(raw),
         "source": "execution_result",
         "raw_error": resident_domain_common.truncate_text(raw, 1600),
@@ -413,6 +427,8 @@ def runtime_failure_summary(
 
     if code == "provider_thread_closing" or closing_thread_id(message):
         return "Codex 会话关闭尚未完成，请稍后重试"
+    if summary := _codex_read_timeout(str(details.get("raw_error") or message)):
+        return summary
     if "app-server" in folded and any(
         marker in folded
         for marker in ("connection", "closed", "disconnected", "lost", "unavailable")

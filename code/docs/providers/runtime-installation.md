@@ -121,7 +121,7 @@ Codex 的每个执行账号由登记中的 `account_id` 标识，并关联供会
 | 进程入口 | 平台定义启动 `management_portal.service_runtime --component codex-app-server@<account_id>`，再进入该账号的 `codex_app_server_host` |
 | Linux `Restart` / `RestartSec` | `always` / 3 秒 |
 | Linux `TimeoutStopSec` | 270 秒 |
-| `MemoryHigh` / `MemoryMax` / `MemorySwapMax` | 32 GiB / 36 GiB / 1 GiB |
+| `MemoryHigh` / `MemoryMax` / `MemorySwapMax` | 46 GiB / 50 GiB / 1 GiB。每个账号独立计量，包含 App Server 启动的工具子进程。 |
 | 网络出口 | 平台定义由实例清单生成服务环境，`service_runtime` 按实例配置准备 Provider 进程环境；出口配置须保留本机连接的绕过规则 |
 
 旧的固定账号 unit、仓库账号 YAML 与旧路径不是部署来源。迁移保留的旧目录反向链接和旧 socket 别名仅承接存量引用；相关检查、迁移和恢复操作统一见 `decision_ab9880dc4c9d`。

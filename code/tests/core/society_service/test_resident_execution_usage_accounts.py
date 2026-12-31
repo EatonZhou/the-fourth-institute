@@ -58,6 +58,21 @@ def test_compact_persists_context_usage_from_app_server_contract_contracts(subte
         assert resident_record_domain.runtime_failure_summary(runtime_error['message'], runtime_error) == '本次尝试因模型账号额度不足而中断'
 
 
+@pytest.mark.parametrize("raw, stage", [
+    ("Codex app-server model/list timed out", "获取模型列表"),
+    ("Codex app-server thread/resume timed out", "恢复会话"),
+    ("Codex app-server request failed: failed to read thread: thread-store internal error: "
+     "failed to read thread metadata for thread-id: pool timed out while waiting for an open connection",
+     "读取会话信息"),
+])
+def test_codex_timeout_stage_in_relay_and_resident_notice(raw, stage):
+    error = resident_record_domain.runtime_error_payload(raw)
+    assert error["code"] == "timeout" and error["raw_error"] == raw
+    assert error["message"] == f"Codex {stage}超时，请稍后重试"
+    assert resident_record_domain.runtime_failure_summary(raw, error) == error["message"]
+    assert resident_record_domain.runtime_failure_summary(raw) == error["message"]
+
+
 def test_session_token_usage_payload_reads_only_current_scope_projection(
     resident_record: dict[str, object],
 ) -> None:
