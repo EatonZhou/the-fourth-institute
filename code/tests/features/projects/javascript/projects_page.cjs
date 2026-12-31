@@ -163,7 +163,13 @@ const ALPHA = {
     assert.equal(await page.$eval('.projectTeamCard [data-team-result]', node => node.textContent), 'Baseline 3/3 done');
     assert.equal(await page.$eval('.projectTeamCard [data-team-state]', node => node.dataset.state), 'queued');
     assert.equal(await page.$eval('.projectLead [data-team-state]', node => node.dataset.state), 'running');
-    assert.equal(await page.$eval('.projectTeamCard', node => node.getAttribute('href')), '/lineage?lineage=lineage_bbbbbbbbbbbb');
+    const teamLink = await page.$eval('.projectTeamCard', node => node.getAttribute('href'));
+    const teamUrl = new URL(teamLink, 'https://portal.invalid');
+    assert.equal(teamUrl.pathname, '/lineage');
+    assert.deepEqual(Object.fromEntries(teamUrl.searchParams), {
+      lineage: 'lineage_bbbbbbbbbbbb', resident: 'resident_cccccccccccc', open_chat: '1',
+    });
+    assert.equal(await page.getAttribute('.projectLead a', 'href'), '/lineage?lineage=lineage_aaaaaaaaaaaa');
     const tiles = await page.$$eval('.projectResourceTile', nodes => nodes.map(node => [node.textContent.trim(), node.getAttribute('href')]));
     assert.deepEqual(await page.evaluate(() => ['report', 'device', 'article', 'tool', 'risk'].map(type =>
       PortalProjectCommon.resourcesHref(type, 'A & B'))), [

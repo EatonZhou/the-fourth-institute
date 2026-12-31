@@ -84,6 +84,11 @@ for (const unavailable of [{status:404}, {status:403}, {code:'resident.deleted'}
     assert.equal(app.panel.rejectUnavailableTarget(Object.assign(Error('target unavailable'), unavailable)),true);
     await drain(); await drain();
     assert.match(app.root.textContent,/Resident/);
+    if (unavailable.status === 404) {
+      assert.match(app.root.textContent, /Resident 暂不可用/);
+      assert.doesNotMatch(app.root.textContent, /已删除/);
+    }
+    if (unavailable.code === "resident.deleted") assert.match(app.root.textContent, /已删除/);
     assert.equal(app.panel.target().resident_id,FACADE,'unavailable Chat keeps its identity');
     const identity = app.w.document.querySelector('[data-workspace-resident-id]');
     assert.ok(identity, 'unavailable Chat still identifies its current Resident in the header');

@@ -116,8 +116,13 @@
     return "";
   }
 
-  function lineageHref(lineageId) {
-    return `/lineage?lineage=${encodeURIComponent(lineageId)}`;
+  function lineageHref(lineageId, residentId = "") {
+    const params = new URLSearchParams({ lineage: lineageId });
+    if (residentId) {
+      params.set("resident", residentId);
+      params.set("open_chat", "1");
+    }
+    return `/lineage?${params}`;
   }
 
   // A link the page follows itself unless the user asks for a new tab.
