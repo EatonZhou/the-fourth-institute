@@ -25,6 +25,7 @@ from ..context.seed import quote_context_seed
 from ..contracts import ExecutionRecoveryDeferred, positive_int
 from ..harness.capabilities import SUBAGENTS
 from .session_compaction import NativeCompaction
+from .progress import AuthoredProgress
 from .tool_events import NativeToolEventTranslator, provider_activity
 from ..providers.catalog import AGENT_PROVIDERS
 from ..providers.continuation import raise_provider_turn_failure, report_recovery_input
@@ -514,6 +515,7 @@ class NativeTurnRun:
         self.turn_started = False
         # The Harness reads the Provider's own tool calls in the common shape.
         self.tool_events = NativeToolEventTranslator(self.request.cwd)
+        self.progress = AuthoredProgress(backend.provider_id)
         # Without a native turn diff, 本轮修改 comes from the file tools' calls.
         self.tool_edits = ToolEditArtifacts(self.request.cwd)
         continuation = self.options.get("execution_continuation") or {}
@@ -802,6 +804,11 @@ class NativeTurnRun:
                 context.observe_context_usage(usage, window)
                 _report_tool_events(invocation, [event])
         translated = self.tool_events.translate(event)
+        if self.request.operation == "turn":
+            for update in self.progress.observe(event, event_turn_id or self.observed_turn_id or self.turn_id):
+                context.observe_provider_event(
+                    update, provider=backend.provider_id, backend_session_id=session_id,
+                )
         for tool_event in translated:
             self.tool_edits.observe(tool_event)
         if method == "turn/completed":

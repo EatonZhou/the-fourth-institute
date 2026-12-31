@@ -273,7 +273,8 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                         yield self.echo()
                         yield daemon_module.AssistantMessage(content=[
                             daemon_module.TextBlock("Checking file"),
-                            daemon_module.ToolUseBlock(id="tool-1", name="Bash", input={"command": "pwd"}),
+                            daemon_module.ToolUseBlock(id="tool-1", name="Bash",
+                                                       input={"command": "pwd", "description": "Checking location"}),
                         ], model="sonnet")
                         yield daemon_module.UserMessage(content=[
                             daemon_module.ToolResultBlock(tool_use_id="tool-1", content="/workspace"),
@@ -300,6 +301,9 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                     ("final_answer", "complete"),
                 ])
                 self.assertEqual(result["response"], result_text or "Answer complete")
+                commands = [e["params"]["item"] for e in events if e.get("method") == "item/started"
+                            and e["params"]["item"]["type"] == "commandExecution"]
+                self.assertEqual([c["description"] for c in commands], ["Checking location"])
                 self.assertEqual([i["id"] for i in items], ["turn:1:text:0", "turn:2:text:0", "turn:2:text:1"])
                 self.assertEqual(events[-1]["method"], "turn/completed")
 

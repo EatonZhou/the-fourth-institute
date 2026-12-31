@@ -731,9 +731,11 @@ class Bridge:
         state = part.get("state") or {}
         status = str(state.get("status") or "")
         call = str(part.get("callID") or part.get("id"))
-        name = str(part.get("tool") or "")
-        name = name.removeprefix(self.mcp_name + "_")
+        original_name = str(part.get("tool") or "")
+        name = original_name.removeprefix(self.mcp_name + "_")
         item = {"id": call, "type": "dynamicToolCall", "tool": name, "arguments": self._arguments(state.get("input"))}
+        if name != original_name:
+            item["namespace"] = self.mcp_name
         events = []
         if status in {"running", "completed", "error"} and call not in turn.items_started:
             turn.items_started.add(call)

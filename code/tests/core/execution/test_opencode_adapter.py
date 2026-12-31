@@ -191,6 +191,7 @@ def test_an_opencode_turn_serves_its_portal_tools_and_reports_its_own_tool_calls
     assert [(call["tool"], call["status"]) for call in calls] == [
         ("read_resource", "completed"), ("bash", "completed"), ("edit", "completed")]
     assert calls[0]["output"] == [{"type": "text", "text": "resource text"}]
+    assert calls[0]["namespace"] and "namespace" not in calls[1]
     assert calls[2]["arguments"] == {"file_path": "notes.txt", "old_string": "hello", "new_string": "goodbye"}
     # The answer streamed, then came as the turn's final message.
     assert any(event["method"] == "item/agentMessage/delta" for event in events)

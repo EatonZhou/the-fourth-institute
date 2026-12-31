@@ -245,6 +245,8 @@ Provider 的流式事件先由 Adapter 翻译为 Portal 的规范事件，再经
 
 这条事件流用于观察进度。需要长期保存的输入、输出、工具和压缩内容，由 AgentData 投影器同时写成规范记录；Adapter 事件不能代替 AgentData。
 
+主会话中，Claude Code、Kimi Code、DeepSeek Harness 和 OpenCode 分别从 `TodoWrite`、`TodoList`、`todo_write` 和 `todowrite` 提取进入 `in_progress` 的步骤标题。Claude Code 还读取 `TaskUpdate` 携带的进行中描述或标题。Claude Code、Kimi Code 和 OpenCode 从原生 Bash 工具的 `description` 读取工作摘要。Adapter 将这些文字作为 `commentary` 交付，保留原工具活动和最终回答。同一次调用只提取一次，未变化的进行中步骤和连续相同的文字不重复发送。命令、结果、内部推理、子会话和外部工具内容不参与提取。
+
 运行中追加输入和本轮设置更新先由 Scheduler 持久保存。Adapter 通过回调领取，发给 Provider，再报告投递成功或失败。各 Provider 的持续会话 `turn` 按声明的能力接收追加输入。本轮设置更新只有 Codex 支持，其他 Adapter 报告投递失败。
 
 - **Codex** 用 App Server 的 `turn/steer`（[共享 Codex App Server 的会话与 turn 协议](codex-app-server.md)）。

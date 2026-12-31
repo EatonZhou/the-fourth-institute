@@ -648,6 +648,8 @@ def _tool_call_event(block: ToolUseBlock | ServerToolUseBlock) -> dict[str, Any]
             "status": "running",
             "id": block.id,
         }
+        if isinstance(block.input.get("description"), str):
+            item["description"] = block.input["description"]
         return {"method": "item/started", "params": {"item": item}}
     return {"type": "response_item", "payload": {
         "type": "function_call", "name": block.name, "call_id": block.id, "arguments": block.input,

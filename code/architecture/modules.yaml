@@ -3133,6 +3133,7 @@ modules:
   - management_portal/execution/contracts.py
   - management_portal/execution/injection_plan.py
   - management_portal/execution/native/options.py
+  - management_portal/execution/native/progress.py
   - management_portal/execution/native/session_compaction.py
   - management_portal/execution/native/socket_backend.py
   - management_portal/execution/native/tool_events.py
@@ -4906,6 +4907,7 @@ modules:
   - tests/core/execution/test_execution_context.py
   - tests/core/execution/test_execution_core_reliability.py
   - tests/core/execution/test_execution_event_semantics.py
+  - tests/core/execution/test_native_progress.py
   - tests/core/execution/test_execution_generation_source.py
   - tests/core/execution/test_execution_health_read_budget.py
   - tests/core/execution/test_execution_input_capacity.py
