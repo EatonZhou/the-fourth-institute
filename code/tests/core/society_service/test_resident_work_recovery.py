@@ -362,3 +362,34 @@ def test_failed_session_initialization_preserves_input_and_original_provider(mon
         })
     assert resident_backend.session_record(record)["provider_session_ref"] == before["provider_session_ref"]
     assert record["backend"] == "codex" and not operations and not _saved
+
+
+
+@pytest.mark.parametrize("boundary", ["allowed", "closed", "disabled", "exhausted"])
+def test_bad_request_reservation_uses_shared_budget_and_stops_on_failure(team, monkeypatch, boundary):
+    from types import SimpleNamespace
+    from management_portal.society_service.resident.turn_continuation import _reserve_bad_request_attempt
+    resident_id, mid = _failed(team, monkeypatch)
+    record = _record(resident_id)
+    request = SimpleNamespace(metadata={"user_message_id": mid})
+    recovery.set_recovery_entry(record, mid, attempts=2 if boundary == "exhausted" else 0,
+                                disabled=boundary == "disabled")
+    if boundary == "closed":
+        record["intake_open"] = False
+    with resident_record_domain.state_lock(resident_id):
+        assert _reserve_bad_request_attempt(record, mid, request) == (boundary == "allowed")
+        assert not _reserve_bad_request_attempt(record, mid, request)
+    if boundary == "allowed":
+        assert recovery.recovery_entry(record, mid)["attempts"] == 1
+        assert run_input_recovery(resident_id, mid) == 0
+        resident_input_recovery.requeue(resident_id, ACTOR, mid)
+        assert resident_execution_work.read(record)["user_message_id"] == mid
+
+
+
+def test_bad_request_continuation_failure_visible_in_both_receipts():
+    from management_portal.execution.providers.antigravity.history import BAD_REQUEST_MESSAGE
+    error = resident_record_domain.runtime_error_payload(
+        BAD_REQUEST_MESSAGE, details={"tools_started": True}, continuation_exhausted=True)
+    assert error["code"] == "provider_bad_request" and "已停止自动恢复" in error["message"]
+    assert resident_record_domain.runtime_failure_summary(BAD_REQUEST_MESSAGE, error) == error["message"]

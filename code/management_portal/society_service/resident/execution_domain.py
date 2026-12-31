@@ -974,10 +974,12 @@ def _settle_failed_job(
             error_message,
             code=getattr(exc, "error_code", ""),
             details=getattr(exc, "error_details", None),
+            continuation_exhausted=(job.get("execution_continuation") or {}).get("reason") == "antigravity_bad_request",
         )
         if job.get("execution_id") != current_job.get("execution_id"):
             return {}
-        if (runtime_error.get("code") == "provider_usage_limit" and not job.get("operation")
+        if (not runtime_error.get("continuation_exhausted")
+                and runtime_error.get("code") == "provider_usage_limit" and not job.get("operation")
                 and not job.get("stop_requested_at") and not job.get("finished_at")):
             from .quota_rejection import defer
             failed_job = dict(job)

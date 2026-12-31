@@ -224,7 +224,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
         net = (is_network_failure(error) or is_egress_block_failure(error)
                or failure_code(error) in {"network", "timeout"})
         recovery = recovery_entry(snapshot, message_id)
-        if recovery.get("disabled"):
+        if recovery.get("disabled") or recovery.get("bad_request_continued"):
             continue
         if not net:
             continue
@@ -279,7 +279,7 @@ def run_recovery(task_id, payload):
     states = get_repository().input_statuses_by_id([(rid, mid)])
     state = states.get((rid, mid), {}).get("state")
     entry = recovery_tasks.entries(record, mid).get(mid, {})
-    if entry.get("disabled") or state in {None, "cancelled", "completed"}:
+    if entry.get("disabled") or entry.get("bad_request_continued") or state in {None, "cancelled", "completed"}:
         return
     if state != "failed" and not entry.get("provider_update"):
         return

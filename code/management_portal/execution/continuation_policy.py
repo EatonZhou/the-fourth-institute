@@ -23,9 +23,18 @@ def successor_request(request, facts):
         return None
     definition = AGENT_PROVIDERS[request.provider]
     previous = request.runtime_options.get("execution_continuation") or {}
+    if previous.get("reason") == "antigravity_bad_request":
+        return None
     counts = dict(previous.get("counts") or {})
     successor = facts.get("successor_turn_id") or ""
     import_retry = reason == "import_context_overflow"
+    if reason == "antigravity_bad_request":
+        if (request.provider != "antigravity" or successor or not facts["input_received"]
+                or facts.get("tools_started") is not True or not facts.get("continuation_key")
+                or request.metadata.get("business_type") != "resident"
+                or not request.metadata.get("user_message_id")
+                or request.session.binding_id != f"resident:{request.agent_id}"):
+            return None
     if import_retry:
         if request.provider != "codex" or successor or not facts.get("import_segments") or not facts.get("rejected_session"):
             return None
@@ -35,12 +44,14 @@ def successor_request(request, facts):
     else:
         if ERROR_CONTINUATION not in definition.harness_capabilities(request.session.backend_route_id):
             return None
-        if reason in {"provider_system_error", "egress_blocked", "egress_unreachable"}:
+        if reason in {"provider_system_error", "egress_blocked", "egress_unreachable", "antigravity_bad_request"}:
             settings = normalize_agent_harness_settings(request.runtime_options.get("agent_harness"))
             if not settings["features"]["provider_error_continue"]["enabled"]:
                 return None
         if reason in {"egress_blocked", "egress_unreachable"}:
             key, limit = "egress", EGRESS_BLOCK_CONTINUE_ATTEMPTS
+        elif reason == "antigravity_bad_request":
+            key, limit = "bad_request", 1
         elif reason == "provider_system_error":
             key, limit = "provider_error", ProviderErrorRecoveryPolicy().max_continue_attempts
         elif reason == "remote_compact_overflow":
@@ -72,7 +83,14 @@ def successor_request(request, facts):
         for name in ("input_variants", "fork_context_input", "resident_carried_infos"):
             metadata.pop(name, None)
     prompt = "continue" if received else request.prompt
-    if (received and not successor and reason == "missing_final_response"
+    if reason == "antigravity_bad_request":
+        prompt = (
+            "上一轮在调用工具后遇到 HTTP 400。请在原会话继续原任务，遵守原有授权和通知限制。"
+            "先核对执行记录、已有产物和操作回执，复用已创建的资源和子 Resident。"
+            "不要重复创建、发消息或执行已生效的操作。只继续未完成的部分。"
+            "如果无法确认操作是否已生效，停下并向用户说明。"
+        )
+    elif (received and not successor and reason == "missing_final_response"
             and request.provider == "codex" and metadata.get("business_type") == "resident"):
         prompt = (
             "上一轮已结束，Portal 未收到最终答复。沿用已有工具结果，只继续未完成的工作。"
@@ -96,7 +114,7 @@ def continuation_readiness(provider, route, facts, ended_at, *, process_only=Fal
             if remaining <= 0:
                 return {"state": "expired"}
             return {"state": "waiting", "delay": min(EGRESS_PROBE_INTERVAL_SECONDS, remaining)}
-        if reason == "provider_system_error":
+        if reason in {"provider_system_error", "antigravity_bad_request"}:
             remaining = ended_at + ProviderErrorRecoveryPolicy().continue_delay_seconds - now
             if remaining > 0:
                 return {"state": "waiting", "delay": remaining}

@@ -393,6 +393,7 @@ def runtime_error_payload(
     *,
     code: str = "",
     details: dict[str, Any] | None = None,
+    continuation_exhausted: bool = False,
 ) -> dict[str, Any]:
     raw = str(raw_error or "").strip()
     if not raw:
@@ -413,6 +414,11 @@ def runtime_error_payload(
         "source": "execution_result",
         "raw_error": resident_domain_common.truncate_text(raw, 1600),
     }
+    if continuation_exhausted:
+        payload["continuation_exhausted"] = True
+        payload["message"] = "自动续做一次后仍失败，已停止自动恢复。" + (
+            notice or "请核对已有操作后手动处理。" + payload["message"]
+        )
     if isinstance(details, dict) and details:
         payload["details"] = dict(details)
     return payload
@@ -424,6 +430,8 @@ def runtime_failure_summary(
 ) -> str:
     details = runtime_error if isinstance(runtime_error, dict) else {}
     message = str(details.get("message") or raw_error or "").strip()
+    if details.get("continuation_exhausted"):
+        return message
     folded = message.casefold()
     code = str(details.get("code") or _runtime_error_code(message)).strip().lower()
     from management_portal.execution.providers.failures import is_outcome_unknown

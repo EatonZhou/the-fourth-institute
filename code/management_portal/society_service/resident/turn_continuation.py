@@ -4,7 +4,7 @@ import time
 
 from management_portal.execution.contracts import ExecutionRequest
 from ..domain_ports import execution_port
-from . import domain_common, execution_work, record_domain, restart_handoff
+from . import domain_common, execution_work, record_domain, recovery_status, recovery_tasks, restart_handoff
 
 
 def wait_until_ready(request, facts, ended_at, check_current, process_wait_start):
@@ -34,6 +34,21 @@ def _pause(seconds, check_current):
         time.sleep(min(0.5, max(0, until - time.monotonic())))
         if not check_current():
             return False
+    return True
+
+
+def _reserve_bad_request_attempt(record, message_id, request):
+    """Spend the per-input budget in the transaction reserving the successor."""
+    entry = recovery_status.recovery_entry(record, message_id)
+    attempts = int(entry.get("attempts") or 0)
+    if (record.get("intake_open") is False or entry.get("disabled") or entry.get("bad_request_continued")
+            or attempts >= recovery_status.MAX_RECOVERY_ATTEMPTS
+            or request.metadata.get("user_message_id") != message_id):
+        return False
+    recovery_tasks.update(record, message_id, {
+        "attempts": attempts + 1, "bad_request_continued": True,
+        "recovered_at": domain_common.now_iso(), "recovered_by": record["resident_id"],
+    })
     return True
 
 
@@ -81,6 +96,10 @@ def advance(resident_id, continuation_id, claimed_job, failure):
     with record_domain.state_lock(resident_id):
         check_current()
         job = execution_work.read(record)
+        if failure.error_details.get("reason") == "antigravity_bad_request":
+            record = record_domain.find_resident(resident_id)
+            if not record or not _reserve_bad_request_attempt(record, job["user_message_id"], request):
+                return False
         for field in ("submitted_at", "execution_terminal_status", "execution_event_cursor", "execution_acknowledged",
                       "retry_of_execution_id", "dispatched_at", "continuation_process_wait_at", "continuation_wait_started_at"):
             job.pop(field, None)

@@ -1,6 +1,7 @@
 """Read the native conversation store for usage and committed compact checkpoints."""
 from contextlib import closing
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -98,6 +99,13 @@ def _read_steps(env, sid, after_idx=-1):
 
 _INVALID_ARGUMENT = b"INVALID_ARGUMENT (code 400):"
 BAD_REQUEST_MESSAGE = "Antigravity INVALID_ARGUMENT (HTTP 400): Google rejected the model request."
+
+
+def continuation_key(session_id, route, model):
+    """Match a continuation to its native conversation without exposing the session ID."""
+    if not all((session_id, route, model)):
+        return ""
+    return hashlib.sha256(json.dumps([session_id, route, model]).encode()).hexdigest()
 
 
 _VERIFY = b"PERMISSION_DENIED (code 403): Verify your account to continue."

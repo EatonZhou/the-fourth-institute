@@ -1206,7 +1206,7 @@ def test_google_verification_link_is_scoped_to_the_native_challenge(tmp_path):
             assert verification_url(tmp_path, "test") == (link if url == link else "")
 
 
-@pytest.mark.parametrize("new_error", ["quota", "generation", "report", "delayed", "stale", "verify"])
+@pytest.mark.parametrize("new_error", ["quota", "generation", "report", "delayed", "stale", "verify", "resident", "repeated"])
 def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_error):
 
     store = agent / "antigravity-acp" / "conversations"
@@ -1229,7 +1229,7 @@ def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_e
         result = original(client, method, params, **kwargs)
         if method != "session/prompt":
             return result
-        if new_error == "report":
+        if new_error in {"report", "resident", "repeated"}:
             commit_error()
         elif new_error == "delayed":
             from management_portal.execution.providers.antigravity import cli_backend
@@ -1262,6 +1262,24 @@ def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_e
             backend.execute(invocation(agent, warning, sid=sid), context()[0])
         assert exc.value.error_code == "google_verification_required"
         assert exc.value.error_details["verification_session"] == sid
+    elif new_error in {"resident", "repeated"}:
+        from management_portal.execution.providers.antigravity.history import continuation_key
+        turn = invocation(agent, warning, sid=sid)
+        turn.request.metadata = {"business_type": "resident"}
+        key = continuation_key(sid, "one", "gemini-test")
+        if new_error == "repeated":
+            turn.request.runtime_options["execution_continuation"] = {
+                "reason": "antigravity_bad_request", "continuation_key": key}
+        with pytest.raises(RuntimeError) as exc:
+            backend.execute(turn, context()[0])
+        details = exc.value.error_details
+        if new_error == "repeated":
+            assert exc.value.error_code == "provider_bad_request"
+        else:
+            assert exc.value.error_code == "provider_turn_ended"
+            assert details["reason"] == "antigravity_bad_request"
+            assert details["continuation_key"] == key and details["input_received"] and details["tools_started"]
+            assert "HTTP 400" in details["diagnostic"] and "sensitive" not in str(details)
     elif new_error != "stale":
         with pytest.raises(RuntimeError, match=r"INVALID_ARGUMENT .*HTTP 400") as exc:
             backend.execute(invocation(agent, warning, sid=sid), context()[0])
@@ -1272,3 +1290,20 @@ def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_e
         result = backend.execute(invocation(agent, warning, sid=sid), context()[0])
         assert result.output["message"] == warning
     assert sum(r["method"] == "session/prompt" for r in requests(agent)) == 1
+
+
+
+@pytest.mark.parametrize("matched", [True, False])
+def test_bad_request_continuation_requires_original_session(agent, matched):
+    from management_portal.execution.providers.antigravity.history import continuation_key
+    turn = invocation(agent, "continue", sid="google-session-1")
+    turn.request.runtime_options["execution_continuation"] = {
+        "reason": "antigravity_bad_request",
+        "continuation_key": continuation_key("google-session-1" if matched else "other", "one", "gemini-test")}
+    if matched:
+        AntigravityBackend().execute(turn, context()[0])
+        assert sum(r["method"] == "session/prompt" for r in requests(agent)) == 1
+    else:
+        with pytest.raises(RuntimeError, match="已停止自动续做"):
+            AntigravityBackend().execute(turn, context()[0])
+        assert not (agent / "requests.jsonl").exists()

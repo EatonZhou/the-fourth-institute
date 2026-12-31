@@ -21,7 +21,7 @@ from . import cli as antigravity_cli
 from ...backend_contracts import BackendResult
 from ...context.seed import context_seed, quote_context_seed, seed_reached_provider
 from ...native.harness_tools import prepare_tools
-from .history import BAD_REQUEST_MESSAGE, VERIFICATION_REQUIRED, _read_steps, _committed_checkpoints, _native_tail
+from .history import BAD_REQUEST_MESSAGE, continuation_key, VERIFICATION_REQUIRED, _read_steps, _committed_checkpoints, _native_tail
 from ..turn_usage import TOKEN_USAGE_KEYS, _CAMEL_KEYS, usage_payload
 from ...resident.capability_assembly import require_offered_tools
 from ...native.socket_backend import _report_tool_events, _observe_tool_edit_artifacts, record_native_compaction
@@ -466,6 +466,11 @@ class AntigravityCliBackend:
         if not compact:
             require_offered_tools(invocation, offered_tools)
         sid = session.backend_session_id
+        continuation = options.get("execution_continuation") or {}
+        expected = continuation.get("continuation_key")
+        if continuation.get("reason") == "antigravity_bad_request":
+            if not expected or expected != continuation_key(sid, route, options.get("model")):
+                raise RuntimeError("Antigravity 原会话、账号或模型已变化，已停止自动续做。")
         account_root = accounts.account_runtime("antigravity", row["account_id"])
         created_portal_only = bool(sid and antigravity_cli.policy_marker(account_root, sid).is_file())
         requested_portal_only = not self.native_tools_allowed(request)
@@ -508,7 +513,16 @@ class AntigravityCliBackend:
                 prompt = [{"type": "text", "text": "/compact"}]
             turn.start_idx, _ = _read_steps(env, turn.sid)
             turn.portal_only = portal_only
-            response = self.prompt(client, turn, prompt)
+            try:
+                response = self.prompt(client, turn, prompt)
+            except AntigravityBadRequest as exc:
+                key = continuation_key(turn.sid, route, model) if options.get("model") else ""
+                if (request.operation == "turn" and key and turn.tools and not expected
+                        and getattr(request, "metadata", {}).get("business_type") == "resident"):
+                    raise ProviderTurnEnded("antigravity_bad_request", input_received=True,
+                                            diagnostic=str(exc), continuation_key=key,
+                                            **exc.error_details) from exc
+                raise
             if compact:
                 if response.get("stopReason") != "end_turn":
                     raise RuntimeError("Antigravity compaction did not finish")
