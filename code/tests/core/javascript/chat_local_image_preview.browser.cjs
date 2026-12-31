@@ -17,7 +17,7 @@ const file = fixturePath('projects/示例/residents/resident_0123456789ab/worksp
 const denied = fixturePath('projects/私有/不可读.png');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=', 'base64');
 const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
-  'portal_overlay.js', 'portal_preview_contract.js', 'portal_file_links.js', 'portal_resource_chips.js',
+  'portal_overlay.js', 'portal_preview_contract.js', 'portal_file_links.js', 'portal_resource_chips.js', 'markdown.js',
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js', 'portal_workbench_context.js',
   ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()];
 const reads = [], serverErrors = [];
@@ -75,8 +75,10 @@ const server = http.createServer((request, response) => {
       }
       check(urlFor(`${fixtureRoot}/uploads/upload_0123456789ab/photo.png`) === '/api/uploads/upload_0123456789ab', 'upload keeps its owner');
       check(urlFor(`${fixtureRoot}/resident_chat_images/a/photo.png`).includes('chat-attachments/image?file_id=a%2Fphoto.png'), 'old image keeps its owner');
+      window.openedFiles = [];
       window.chat = PortalChatWorkspace.createWorkspace({root: document.querySelector('#chat'), id: 'image-chat',
-        historyScope: () => 'local-image-fixture', refs: false, can_attach: false, previewUrlForPath: urlFor});
+        historyScope: () => 'local-image-fixture', refs: false, can_attach: false, previewUrlForPath: urlFor,
+        enableLinkPreview: true, onLinkPreview: request => openedFiles.push(request.path)});
       chat.setMessages([{id: 'image-message', role: 'assistant', content: '首页建议\n\n[image: ' + file + ']\n\n[image: ' + denied + ']'}]);
     }, {file, denied, fixtureRoot: fixturePath()});
     const imageRef = page.locator('[data-message-attachment-kind="image"]').first();
@@ -98,6 +100,32 @@ const server = http.createServer((request, response) => {
     await page.keyboard.press('Escape');
     await overlay.waitFor({state: 'hidden'});
     assert.ok(reads.includes(file) && reads.includes(denied));
+    const folder = fixturePath('projects/示例/residents/resident_0123456789ab/workspace/poster-rtl');
+    const files = ['poster.png', 'poster.pdf', 'poster.pptx', 'talk.pptx', 'kit.zip'].map(name => folder + '/' + name);
+    await page.evaluate(({file, files}) => {
+      const links = files.map(path => '[' + path.split('/').pop() + '](sandbox:' + path + ')');
+      const content = '![技术海报](sandbox:' + encodeURI(file) + ')\n\n' + links.join(' · ');
+      chat.setMessages([{id: 'poster', role: 'agent', content, content_parts: [{type: 'text', text: content}]}]);
+      for (const raw of ['sandbox:relative.pdf', 'sandbox://other/x.png', 'sandbox:/%2Fother/a.png',
+        'sandbox:/tmp/%2e%2e/x.png', 'sandbox:/tmp/%252e%252e/x.png', 'sandbox:/tmp/%00.png', 'javascript:alert']) {
+        const body = document.createElement('div');
+        body.innerHTML = MD.render('[link](' + raw + ') ![image](' + raw + ')');
+        if (body.querySelector('a, img')) throw Error('Invalid file target: ' + raw);
+      }
+    }, {file, files});
+    const poster = page.getByAltText('技术海报');
+    await poster.evaluate(img => img.decode());
+    await poster.click();
+    await overlay.waitFor({state: 'visible'});
+    await page.keyboard.press('Escape');
+    for (const path of files) {
+      const link = page.getByRole('link', {name: path.split('/').pop(), exact: true});
+      const url = new URL(await link.getAttribute('href'), origin);
+      assert.equal(url.pathname, '/api/agent-workbench/link-file-raw');
+      assert.equal(url.searchParams.get('path'), path);
+      await link.click();
+    }
+    assert.deepEqual(await page.evaluate(() => openedFiles), files);
     assert.equal(page.url(), origin + '/');
     assert.deepEqual(errors, []);
     assert.deepEqual(serverErrors, []);

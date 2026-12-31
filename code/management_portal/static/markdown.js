@@ -54,9 +54,24 @@
     return !url || /[\u0000-\u001f\u007f]/.test(url) ? "" : url;
   }
 
+  // Providers prefix local output files with "sandbox:". Only accept a
+  // single absolute file path and let Portal's file endpoints authorize it.
+  function sandboxFileUrl(url, image) {
+    const raw = url.slice("sandbox:".length);
+    if (!/^\/(?!\/)/.test(raw)) return "";
+    let path;
+    try { path = decodeURIComponent(raw); } catch { return ""; }
+    // A second decode by a path consumer must not change the destination.
+    if (/[\\?#\u0000-\u001f\u007f]|%[0-9a-f]{2}/i.test(path)
+        || path.slice(1).split("/").some(part => !part || part === "." || part === "..")) return "";
+    const files = global.PortalFileLinks;
+    return (image ? files?.imagePreviewUrl?.(path) : files?.downloadUrl?.(path)) || "";
+  }
+
   function markdownNavigationUrl(value) {
     const url = cleanMarkdownUrl(value);
     if (!url) return "";
+    if (/^sandbox:/i.test(url)) return sandboxFileUrl(url, false);
     // Drive-absolute paths are files, not arbitrary one-letter URL schemes.
     if (/^[a-z]:[\\/]/i.test(url)) return "file:///" + url.replaceAll("\\", "/");
     const scheme = url.match(/^([a-z][a-z0-9+.-]*):/i);
@@ -109,6 +124,7 @@
   function markdownImageUrlForPath(path, options) {
     const raw = unescUrl(path);
     if (!raw || raw.includes("\\")) return "";
+    if (/^sandbox:/i.test(raw)) return sandboxFileUrl(raw, true);
     if (/^data:image\//i.test(raw)) return raw;
     if (/^https?:\/\//i.test(raw)) return raw;
     if (raw.startsWith("/api/agent-workbench/") || raw.startsWith("/knowledge/api/")) return raw;
