@@ -7,7 +7,7 @@ export default (function (global) {
 
   const DEPENDENCIES = Object.freeze([
     "canvas", "clone", "customizeButton", "customizeLabel", "descriptors", "executeCommand", "findNode", "findPanel",
-    "id", "lastOpenTargetByType", "mobileSwitcher", "mountPanelElement", "options", "panelFramesIn", "persist",
+    "id", "lastOpenTargetByType", "mobileSwitcher", "commitPanelFrames", "options", "panelFramesIn", "persist",
     "placements", "reconcilePanelMounts", "reconcilePanelVisibility", "refreshNode", "renderHiddenRail", "renderMenu",
     "renderNode", "restorePanelMounts", "root", "shellState", "stage", "syncLayoutLock", "toolbar", "topologyOf", "updateStackTab",
   ]);
@@ -17,7 +17,7 @@ export default (function (global) {
     if (missing.length) throw new Error(`PortalWorkbenchRender is missing: ${missing.join(", ")}`);
     const {
       canvas, clone, customizeButton, customizeLabel, descriptors, executeCommand, findNode, findPanel, id,
-      lastOpenTargetByType, mobileSwitcher, mountPanelElement, options, panelFramesIn, persist, placements,
+      lastOpenTargetByType, mobileSwitcher, commitPanelFrames, options, panelFramesIn, persist, placements,
       reconcilePanelMounts, reconcilePanelVisibility, refreshNode, renderHiddenRail, renderMenu, renderNode,
       restorePanelMounts, root, shellState, stage, syncLayoutLock, toolbar, topologyOf, updateStackTab,
     } = dependencies;
@@ -85,7 +85,6 @@ export default (function (global) {
 
     function render(reason = "render", updatedStack = null, panelId = "") {
       if (shellState.destroyed) return false;
-      shellState.pendingPanelMounts = [];
       const originalParents = new Map(
         [...descriptors.values()].map(descriptor => [descriptor.id, descriptor.element.parentElement]),
       );
@@ -121,20 +120,13 @@ export default (function (global) {
           || (updatedStack?.type === "stack" && renderedModel === shellState.model
             && updateStackTab(canvas, updatedStack, panelId)))
         && refreshNode(canvas.firstElementChild, renderedModel);
-      const previousRoots = [...canvas.children];
-      const layoutRoot = refreshed ? canvas.firstElementChild : renderedModel ? renderNode(renderedModel) : renderEmptyState();
-      if (!refreshed) canvas.append(layoutRoot);
-      const mounts = shellState.pendingPanelMounts;
-      shellState.pendingPanelMounts = [];
-      let mountComplete = true;
-      mounts.forEach(([parent, element]) => {
-        if (parent.isConnected && !mountPanelElement(parent, element)) mountComplete = false;
-      });
+      const previous = canvas.firstElementChild;
+      const layoutRoot = refreshed ? previous : renderedModel ? renderNode(renderedModel) : renderEmptyState();
+      if (!refreshed) canvas.prepend(layoutRoot);
       const frames = panelFramesIn(layoutRoot);
-      mountComplete = reconcilePanelMounts(frames) && mountComplete;
-      if (!mountComplete) {
+      if (!reconcilePanelMounts(frames)) {
         const restored = restorePanelMounts(originalParents);
-        if (restored && layoutRoot && !previousRoots.includes(layoutRoot)) layoutRoot.remove();
+        if (restored && layoutRoot !== previous) layoutRoot.remove();
         // The retained tabs and resize handles still reference the model objects
         // from the last successful render. Undo an in-place tab edit on that tree.
         if (updatedStack && shellState.model === renderedModelReference) {
@@ -152,6 +144,7 @@ export default (function (global) {
             code: restored ? "panel-move-unavailable" : "panel-move-rollback-failed",
           }),
         }));
+        global.PortalUI.toast(global.PortalI18n.t("面板布局调整失败，请重试。"), "error", { key: `layout-error-${id}` });
         console.error(
           `PortalWorkbench ${id} preserved the previous layout because a Panel could not be moved atomically.`,
         );
@@ -161,7 +154,7 @@ export default (function (global) {
         const frame = frames.get(descriptor.id);
         descriptor.element.hidden = !frame || frame.hidden;
       });
-      previousRoots.forEach(previous => { if (previous !== layoutRoot) previous.remove(); });
+      commitPanelFrames(frames, layoutRoot);
       renderedModelReference = shellState.model;
       renderedTopology = topology;
       renderedMobileMode = mobileMode;

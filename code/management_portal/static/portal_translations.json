@@ -36760,6 +36760,10 @@
     "en": "Adjust workspace file tree and Preview height",
     "zh-CN": "调整工作区文件树与 Preview 高度"
   },
+  "面板布局调整失败，请重试。": {
+    "en": "Could not change the panel layout. Please try again.",
+    "zh-CN": "面板布局调整失败，请重试。"
+  },
   "调整工作区面板大小": {
     "en": "Resize workspace panel",
     "zh-CN": "调整工作区面板大小"

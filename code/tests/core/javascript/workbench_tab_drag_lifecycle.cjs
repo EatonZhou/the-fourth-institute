@@ -23,7 +23,7 @@ function setup() {
     defaultLayout: stack(['nested']), store: store() });
   const innerRoot = w.document.querySelector('#nested');
   const inner = h.create({ root: innerRoot, id: 'inner', initialEditors: ['a', 'b'].map(id => ({ id, type: 'fixture-drag' })),
-    defaultLayout: split('vertical', [stack(['a']), stack(['b'])]), store: store() });
+    defaultLayout: split('vertical', [stack(['a']), stack(['b'])],[2,3]), store: store() });
   let values = {};
   const transfer = { types: ['application/x-portal-workbench-panel'], setData: (key, value) => { values[key] = value; }, getData: key => values[key] || '' };
   function fire(target, type, extra = {}) {
@@ -83,5 +83,25 @@ test('cancellation and owner destruction release drag state; next drag still wor
       h.clean(); assert.deepEqual(plain(h.inner.getLayout()), before);
     }
     h.start(); h.fire(h.target(), 'dragover'); h.inner.destroy(); h.clean();
+  } finally { await h.cleanup(); }
+});
+
+test('drop recomputes the edge after dragleave and avoids redundant splits on a shared boundary', async () => {
+  const h = setup();
+  try {
+    const stack = h.target();
+    stack.getBoundingClientRect = () => ({left:0, top:0, width:800, height:400, right:800, bottom:400});
+    h.start();
+    h.fire(stack, 'dragover', {clientX:400, clientY:10});
+    assert.equal(stack.dataset.portalWorkbenchDropZone, 'center', 'already above: offer grouping');
+    h.fire(stack, 'dragleave');
+    assert.equal(h.overlays().length, 0);
+    h.fire(stack, 'drop', {clientX:400, clientY:390});
+    h.clean();
+    const layout = h.inner.getLayout();
+    assert.equal(layout.orientation, 'vertical');
+    assert.deepEqual(plain(layout.weights), [3,2]);
+    assert.deepEqual(plain(layout.children.map(item => item.activePanelId)), ['b','a']);
+    await h.settle();
   } finally { await h.cleanup(); }
 });

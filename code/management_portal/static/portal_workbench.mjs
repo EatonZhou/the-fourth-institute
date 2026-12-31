@@ -996,7 +996,7 @@ export default (function (global) {
     // value sets it; each part keeps the rest of its state to itself.
     const shellState = {
       storageUser: null, storage: null, layoutLocked: null, controller: null, hidden: null, collapsed: null,
-      model: null, hostVisible: null, pendingPanelMounts: [], focusedStackId: "", activeOpenTargetPanelId: null,
+      model: null, hostVisible: null, focusedStackId: "", activeOpenTargetPanelId: null,
       mobileActivePanelId: null, activeWorkspaceName: null, destroyed: false, activeRuntimePanelIds: new Set(),
       flyoutPanelId: "",
     };
@@ -1056,11 +1056,11 @@ export default (function (global) {
     });
 
     const {
-      mountPanelElement, panelFramesIn, parkPanelFrame, reconcilePanelMounts, refreshPanelFrame, renderPanelFrame, restorePanelMounts,
-    } = PortalWorkbenchPanelMounts.createPanelMounts({ descriptors, parking, root, shellState });
+      commitPanelFrames, destroyPanelMounts, panelFramesIn, parkPanelFrame, registerStack, reconcilePanelMounts, refreshPanelFrame, renderPanelFrame, restorePanelMounts,
+    } = PortalWorkbenchPanelMounts.createPanelMounts({ canvas, descriptors, parking, shellState });
 
     const {
-      bindTabStripReveal, bindStackDrop, bindTabDrag, bindTabGroupDrop, destroy: destroyTabDrag,
+      bindTabStripReveal, bindStackDrop, bindTabDrag, destroy: destroyTabDrag,
     } = PortalWorkbenchTabDrag.createTabDrag({
       autoHideTabHeader: options.autoHideTabHeader === true,
       canvas, clone, descriptors, findNode, isLayoutLocked, normalizeCurrent, panelNode, removePanelFromNode,
@@ -1069,7 +1069,7 @@ export default (function (global) {
 
     const { refreshNode, refreshTabTitle, renderNode, topologyOf, updateStackTab } = PortalWorkbenchLayoutView.createLayoutView({
       announceChange: (...args) => announceChange(...args), bindSplitter,
-      bindTabStripReveal, bindStackDrop, bindTabDrag, bindTabGroupDrop, clamp, compactExtentForNode, descriptors,
+      bindTabStripReveal, bindStackDrop, bindTabDrag, registerStack, clamp, compactExtentForNode, descriptors,
       executeCommand, expandPanel: (...args) => expandPanel(...args), isLayoutLocked, lastOpenTargetByType,
       minimumForNode, parkPanelFrame, persist, refreshPanelFrame, render: (...args) => render(...args), renderPanelFrame, shellState,
       splitChildMinimumCss, splitResizePairs,
@@ -1085,7 +1085,7 @@ export default (function (global) {
 
     const { announceBeforeLayout, announceChange, render } = PortalWorkbenchRender.createRender({
       canvas, clone, customizeButton, customizeLabel, descriptors, executeCommand, findNode, findPanel, id,
-      lastOpenTargetByType, mobileSwitcher, mountPanelElement, options, panelFramesIn, persist, placements,
+      lastOpenTargetByType, mobileSwitcher, commitPanelFrames, options, panelFramesIn, persist, placements,
       reconcilePanelMounts, reconcilePanelVisibility, refreshNode, renderHiddenRail, renderMenu, renderNode,
       restorePanelMounts, root, shellState, stage, syncLayoutLock, toolbar, topologyOf, updateStackTab,
     });
@@ -1193,6 +1193,7 @@ export default (function (global) {
         persist();
         shellState.destroyed = true;
         destroyTabDrag();
+        destroyPanelMounts();
         destroyLayoutLock();
         window.removeEventListener("pagehide", persist);
         window.removeEventListener("portal:identity-changed", restoreIdentityLayout);

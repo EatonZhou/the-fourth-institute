@@ -21,6 +21,8 @@ async function atomicFailure(options) {
       { id: 'preview', type: 'transaction-fixture', options: { source: '#panelPreview' } },
     ], defaultLayout: split('horizontal', [stack(['navigation']), stack(['canvas']), stack(['preview'])], [1, 2, 1]),
     store: { read: () => structuredClone(stored), replace: value => { stored = plain(value); return value; } } });
+    const failures = [];
+    root.addEventListener('portal:workbench-layout-error', event => failures.push(event.detail.code));
     const before = plain(wb.getState().layout), roots = [...wb.descriptors.values()].map(item => item.element);
     const descriptor = Object.getOwnPropertyDescriptor(w.Element.prototype, 'moveBefore');
     // The browser regression injects this same failed platform operation.
@@ -35,6 +37,8 @@ async function atomicFailure(options) {
     assert.deepEqual(h.errors.splice(0), [
       'PortalWorkbench fixture preserved the previous layout because a Panel could not be moved atomically.',
     ], 'only the expected failed-move diagnostic is emitted');
+    assert.deepEqual(failures, ['panel-move-unavailable']);
+    assert.match(w.document.querySelector('[role=alert]').textContent, /布局调整失败|Could not change the panel layout/);
     assert.equal(applied, false, 'failed atomic move rejects layout commit');
     assert.deepEqual(plain(wb.getState().layout), before, 'failed atomic move preserves layout');
     assert.equal(wb.isPanelVisible('preview'), true, 'failed commit restores visibility state');

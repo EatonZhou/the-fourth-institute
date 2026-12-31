@@ -351,6 +351,7 @@
 .portalWorkbenchSplitChild,
 .portalWorkbenchStack,
 .portalWorkbenchStackBody,
+.portalWorkbenchFrameSlot,
 .portalWorkbenchPanelFrame {
   min-width: 0;
   min-height: 0;
@@ -508,6 +509,17 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease;
+}
+
+/* A child document cannot deliver approach events to its parent's handle.
+   Keep the reveal edge reachable even when the theme clips the entire tab. */
+html:not([data-portal-viewport="mobile"]) .portalWorkbenchStack:not(.is-collapsed, .is-layout-locked *, .show-single-tab-header *):has(
+  > .portalWorkbenchStackBody > .portalWorkbenchPanelFrame:not([hidden]) :is(iframe, embed, object),
+  > .portalWorkbenchStackBody > .portalWorkbenchFrameSlot:not([hidden]))::before {
+  pointer-events: auto;
+  border-bottom: 6px solid transparent;
+  background-clip: padding-box;
+  box-sizing: content-box;
 }
 
 .portalWorkbenchStack:is(.is-tab-strip-revealed, :has(> .portalWorkbenchTabs:is(:hover, :has(:focus-visible))))::before {
@@ -748,6 +760,7 @@ html[data-portal-viewport="mobile"] .portalWorkbenchTabMarks {
 .portalWorkbenchStack.is-collapsed[data-collapse-axis="horizontal"] .portalWorkbenchTabClose { margin: 1px 0; }
 
 .portalWorkbenchStackBody,
+.portalWorkbenchFrameSlot,
 .portalWorkbenchPanelFrame {
   width: 100%;
   height: 100%;
@@ -760,6 +773,19 @@ html[data-portal-viewport="mobile"] .portalWorkbenchTabMarks {
   background: var(--portal-workbench-panel-background);
 }
 
+/* Keep the tab strip and drop feedback above a retained sibling frame,
+   including themes that normally isolate the stack with a backdrop filter. */
+.portalWorkbenchStack:has(> .portalWorkbenchStackBody > .portalWorkbenchFrameSlot:not([hidden])) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.portalWorkbenchPanelFrame.is-retained {
+  position: absolute;
+  z-index: 1;
+  border-radius: var(--portal-workbench-stack-radius);
+}
+.portalWorkbenchPanelFrame.is-retained[data-flyout-open] { z-index: 41; }
+.portalWorkbenchFrameSlot[hidden],
 .portalWorkbenchPanelFrame[hidden] { display: none; }
 .portalWorkbenchParking { display: none !important; }
 
@@ -1530,6 +1556,12 @@ body.resizingWorkspacePreview {
 .portalWorkbenchSaveForm .portalControl { min-height: 32px; font-size: 13px; }
 .portalWorkbenchMenu button.portalButton.is-compact { font-size: 13px; }
 .portalWorkbenchReset { justify-self: stretch; }
+
+/* A native drag must reach the owning stack, not a child document. */
+body:is(.draggingWorkbenchTab, .resizingWorkbenchPane, .resizingWorkbenchRow)
+  .portalWorkbenchPanelFrame :is(iframe, embed, object) {
+  pointer-events: none !important;
+}
 
 body.resizingWorkbenchPane { cursor: col-resize; user-select: none; }
 body.resizingWorkbenchRow { cursor: row-resize; user-select: none; }

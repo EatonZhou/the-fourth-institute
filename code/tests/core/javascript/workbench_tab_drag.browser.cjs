@@ -2,13 +2,18 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
+const { chromium, webkit } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { portalWorkbenchScripts, STATIC } = require('./portal_workbench_scripts.cjs');
 const { nativeScript } = require('../../support/native_fixture_modules.cjs');
+const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 const { babelParse } = require('./babel_parse.cjs');
 
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  for (const engine of [chromium, webkit]) await testEngine(engine);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+
+async function testEngine(engine) {
+  const browser = await engine.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     const errors = [];
@@ -17,9 +22,10 @@ const { babelParse } = require('./babel_parse.cjs');
       ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><body><main id="root" style="height:800px"><section id="nested" style="height:100%"></section></main></body>' })
       : route.abort());
     await page.goto('http://workbench.fixture/');
-    await page.addStyleTag({ path: path.join(STATIC, 'portal_workbench.css') });
+    for (const file of ['portal_design_system','portal_themes',...PORTAL_COMPONENTS_STYLES,'portal_workbench'])
+      await page.addStyleTag({path:path.join(STATIC,file+'.css')});
     // Hold tab strips revealed so this test isolates native drag, not hover animation timing.
-    await page.addStyleTag({ content: ':root{--accent:#36c;--panel:#fff;--text:#123;--border:#ccc} .portalWorkbenchTabs{opacity:1!important;pointer-events:auto!important;transform:translate(-50%,0)!important;transition:none!important}' });
+    const reveal = await page.addStyleTag({ content: ':root{--accent:#36c;--panel:#fff;--text:#123;--border:#ccc} .portalWorkbenchTabs{opacity:1!important;clip-path:none!important;pointer-events:auto!important;transform:translate(-50%,0)!important;transition:none!important}' });
     const state = fs.readFileSync(path.join(STATIC, 'portal_state.js'), 'utf8');
     const mod = babelParse(state, 'portal_state.js').program.body[0];
     await page.addScriptTag({ content: state.slice(mod.start, mod.end) });
@@ -81,6 +87,130 @@ const { babelParse } = require('./babel_parse.cjs');
     })), { overlays: 0, dragging: false, sameStack: true, outerUnchanged: true });
     await page.evaluate(() => { inner.destroy(); outer.destroy(); });
     assert.deepEqual(errors, []);
-    console.log('Chromium native mouse drag: one preview; move committed; preview/drag state cleared; outer layout unchanged.');
+    console.log(engine.name(), 'inner native drag committed, outer layout unchanged');
+    await reveal.evaluate(node=>node.remove());
+    await testDocuments(page, engine.name());
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}
+
+// Exercise both directions with native mouse events and actual child documents.
+// WebKit also covers the portable path if a newer build gains moveBefore.
+async function testDocuments(page, engine) {
+  await page.evaluate(async portable => {
+    if (portable) Object.defineProperty(Element.prototype, 'moveBefore', {value:undefined, configurable:true});
+    document.documentElement.dataset.portalTheme = 'liquid-glass';
+    const {stack, split} = PortalWorkbench.model;
+    const store = {read:()=>({}), replace:value=>value};
+    const editors = (...ids) => ids.map(id=>({id, type:'fixture-drag', title:id}));
+    window.outer = PortalWorkbench.create({id:'documents', root:'#root', store,
+      initialEditors:editors('doc','plain','child'),
+      defaultLayout:split('horizontal',[stack(['doc']),stack(['plain']),stack(['child'])])});
+    const panel = id => outer.descriptors.get(id).element;
+    window.inner = PortalWorkbench.create({id:'embedded', root:panel('child'), store,
+      initialEditors:editors('inside'), defaultLayout:stack(['inside'])});
+    window.childLayout = JSON.stringify(inner.getLayout());
+    window.failures = [];
+    document.querySelector('#root').addEventListener('portal:workbench-layout-error', event=>failures.push(event.detail));
+    window.reader = document.createElement('iframe');
+    reader.style.cssText = 'width:100%;height:100%;border:none';
+    const loaded = new Promise(resolve=>reader.onload=resolve);
+    reader.srcdoc = '<input value="initial">';
+    panel('doc').replaceChildren(reader);
+    await loaded;
+    window.originalDocument = reader.contentDocument;
+    originalDocument.querySelector('input').value = 'unsaved draft';
+    window.disconnections = 0;
+    customElements.define('test-live-panel',class extends HTMLElement {
+      disconnectedCallback() { window.disconnections++; }
+      connectedMoveCallback() {}
+    });
+    const live = document.createElement('test-live-panel');
+    live.attachShadow({mode:'open'}).innerHTML='<video></video>';
+    panel('child').append(live);
+  },engine === 'webkit');
+  const tab = id => page.locator(`[data-portal-workbench-tab="${id}"]`);
+  async function drag(source, target, xRatio, zone, owner) {
+    const start = await tab(source).boundingBox();
+    assert.ok(start,source);
+    await page.mouse.move(start.x+10,start.y+1);
+    assert.ok(await tab(source).evaluate(el=>{
+      const rect = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(rect.x+10,rect.y+rect.height/2));
+    }), engine+' tab revealed over '+source);
+    const end = await target.boundingBox();
+    assert.ok(end, source);
+    const x = end.x + end.width*xRatio, y = end.y + end.height/2;
+    await page.mouse.move(start.x+10,start.y+start.height/2);
+    await page.mouse.down();
+    await page.mouse.move(start.x+10,start.y+start.height+28,{steps:6});
+    await page.mouse.move(x-3,y,{steps:12});
+    await page.mouse.move(x,y);
+    await page.mouse.move(x,y);
+    const preview = await page.locator('[data-portal-workbench-drop-zone]').evaluateAll(nodes=>nodes.map(node=>[
+      node.dataset.portalWorkbenchDropZone,
+      node.querySelector(':scope > .portalWorkbenchTabs [data-portal-workbench-tab]').dataset.portalWorkbenchTab,
+    ]));
+    assert.deepEqual(preview, [[zone,owner]], engine+' '+source+' preview '+JSON.stringify(preview));
+    const readerHit = await page.locator('iframe').evaluate(frame=>({
+      visible: !!frame.getClientRects().length, pointer:getComputedStyle(frame).pointerEvents,
+    }));
+    if (readerHit.visible) assert.equal(readerHit.pointer,'none');
+    await page.mouse.up();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const state = await page.evaluate(()=>({
+      draft:reader.contentDocument?.querySelector('input')?.value,
+      same:reader.contentDocument === originalDocument,
+      nested:JSON.stringify(inner.getLayout()) === childLayout, disconnections, failures,
+      dragging:document.body.classList.contains('draggingWorkbenchTab'),
+      previews:document.querySelectorAll('[data-portal-workbench-drop-zone]').length,
+      interactive:getComputedStyle(reader).pointerEvents !== 'none',
+    }));
+    assert.deepEqual(state,{draft:'unsaved draft',same:true,nested:true,disconnections:0,failures:[],
+      dragging:false,previews:0,interactive:true},engine+' '+source+': '+JSON.stringify(state));
+  }
+  const panel = id=>page.locator(`[data-portal-workbench-panel="${id}"]`);
+  const groups = () => page.evaluate(()=> {
+    const layout = outer.getLayout();
+    return (layout.type==='stack'?[layout]:layout.children).map(stack=>stack.children.map(child=>child.panelId));
+  });
+  await drag('plain',page.locator('iframe'),0.5,'center','doc');
+  assert.deepEqual(await groups(),[['doc','plain'],['child']]);
+  assert.equal(await page.locator('iframe').isVisible(),false);
+  await drag('doc',panel('plain'),0.95,'right','doc');
+  assert.deepEqual(await groups(),[['plain'],['doc'],['child']]);
+  const box = await page.locator('iframe').boundingBox();
+  const slot = await page.locator('[data-portal-workbench-panel-slot="doc"]').boundingBox();
+  assert.ok(box && slot && Math.abs(box.x-slot.x)<2 && Math.abs(box.width-slot.width)<2, JSON.stringify({box,slot}));
+  const handle = page.locator('#root > .portalWorkbenchStage > .portalWorkbenchCanvas > .portalWorkbenchSplit > .portalWorkbenchSplitHandle').first();
+  const handleBox = await handle.boundingBox();
+  await page.mouse.move(handleBox.x+3,handleBox.y+80);
+  // Focus the divider with a separate click after the native drag session.
+  await page.mouse.click(handleBox.x+3,handleBox.y+80);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x+48,handleBox.y+80,{steps:5});
+  assert.equal(await page.locator('iframe').evaluate(frame=>getComputedStyle(frame).pointerEvents),'none');
+  await page.mouse.up();
+  await page.waitForFunction(()=>{
+    const slot=document.querySelector('[data-portal-workbench-panel-slot="doc"]').getBoundingClientRect();
+    const doc=reader.getBoundingClientRect();
+    return Math.abs(slot.x-doc.x)<2 && Math.abs(slot.width-doc.width)<2;
+  },null,{timeout:2500});
+  assert.ok((await page.locator('iframe').boundingBox()).x > box.x+20);
+  assert.equal(await page.locator('iframe').evaluate(frame=>getComputedStyle(frame).pointerEvents),'auto');
+  await drag('doc',panel('plain'),0.5,'center','plain');
+  assert.deepEqual(await groups(),[['plain','doc'],['child']]);
+  await drag('plain',panel('inside'),0.5,'center','child');
+  assert.deepEqual(await groups(),[['doc'],['child','plain']]);
+  await drag('child',page.locator('iframe'),0.5,'center','doc');
+  assert.deepEqual(await groups(),[['doc','child'],['plain']]);
+  await page.evaluate(()=>{outer.hidePanel('child');outer.showPanel('child');outer.focusPanel('doc');});
+  await page.waitForFunction(()=>reader.offsetWidth>0,null,{timeout:2500});
+  assert.deepEqual(await page.evaluate(()=>[
+    originalDocument===reader.contentDocument,originalDocument.querySelector('input').value,
+    document.querySelectorAll('[data-portal-workbench-panel-frame="child"]').length,
+    disconnections,failures,
+  ]),[true,'unsaved draft',1,0,[]]);
+  await page.evaluate(()=>{inner.destroy();outer.destroy();});
+  console.log(engine, 'bidirectional iframe and nested drops, document, draft, custom element and flat edges preserved');
+}

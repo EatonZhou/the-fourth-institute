@@ -8,7 +8,7 @@ export default (function (global) {
 
   const DEPENDENCIES = Object.freeze([
     "announceChange", "bindSplitter", "bindTabStripReveal", "bindStackDrop",
-    "bindTabDrag", "bindTabGroupDrop", "compactExtentForNode", "descriptors", "executeCommand",
+    "bindTabDrag", "registerStack", "compactExtentForNode", "descriptors", "executeCommand",
     "expandPanel", "isLayoutLocked", "lastOpenTargetByType", "minimumForNode", "parkPanelFrame", "persist", "refreshPanelFrame",
     "render", "renderPanelFrame", "shellState", "splitChildMinimumCss", "splitResizePairs",
   ]);
@@ -18,7 +18,7 @@ export default (function (global) {
     if (missing.length) throw new Error(`PortalWorkbenchLayoutView is missing: ${missing.join(", ")}`);
     const {
       announceChange, bindSplitter, bindTabStripReveal, bindStackDrop, bindTabDrag,
-      bindTabGroupDrop, compactExtentForNode, descriptors, executeCommand, expandPanel, isLayoutLocked,
+      registerStack, compactExtentForNode, descriptors, executeCommand, expandPanel, isLayoutLocked,
       lastOpenTargetByType, minimumForNode, parkPanelFrame, persist, refreshPanelFrame, render, renderPanelFrame, shellState,
       splitChildMinimumCss, splitResizePairs,
     } = dependencies;
@@ -117,16 +117,6 @@ export default (function (global) {
       element.toggleAttribute("data-collapsed-to-rail", activeCollapsed && compactExtentForNode(stack, "x", shellState.collapsed, descriptors) === 0);
       element.toggleAttribute("data-flyout-open", element.hasAttribute("data-collapsed-to-rail")
         && Boolean(shellState.flyoutPanelId) && stack.children.some(child => child.panelId === shellState.flyoutPanelId));
-      element.addEventListener("pointerdown", () => {
-        shellState.focusedStackId = stack.id;
-        const descriptor = descriptors.get(String(stack.activePanelId || ""));
-        if (descriptor && !descriptor.openSource) {
-          const changed = shellState.activeOpenTargetPanelId !== descriptor.id;
-          shellState.activeOpenTargetPanelId = descriptor.id;
-          lastOpenTargetByType.set(descriptor.type, descriptor.id);
-          if (changed) persist();
-        }
-      });
       const tabs = document.createElement("div");
       tabs.className = "portalWorkbenchTabs";
       tabs.dataset.portalOverlayLayer = "sticky";
@@ -142,9 +132,21 @@ export default (function (global) {
       });
       element.append(tabs, body);
       renderTabMarks(element, stack, displayedPanelId);
-      bindTabStripReveal(element, tabs);
-      bindTabGroupDrop(tabs, element, stack);
-      bindStackDrop(element, stack);
+      bindStackDrop(element, stack, tabs);
+      registerStack(element, (surface, signal) => {
+        surface.addEventListener("pointerdown", () => {
+          shellState.focusedStackId = stack.id;
+          const descriptor = descriptors.get(String(stack.activePanelId || ""));
+          if (descriptor && !descriptor.openSource) {
+            const changed = shellState.activeOpenTargetPanelId !== descriptor.id;
+            shellState.activeOpenTargetPanelId = descriptor.id;
+            lastOpenTargetByType.set(descriptor.type, descriptor.id);
+            if (changed) persist();
+          }
+        }, { signal });
+        bindTabStripReveal(element, tabs, surface, signal);
+        bindStackDrop(element, stack, surface, signal);
+      });
       return element;
     }
 
@@ -157,20 +159,15 @@ export default (function (global) {
       const body = element?.querySelector(":scope > .portalWorkbenchStackBody");
       if (!tabs || !body) return false;
       const key = CSS.escape(panelId);
-      const frame = body.querySelector(`:scope > [data-portal-workbench-panel-frame="${key}"]`);
+      const frame = body.querySelector(`:scope > [data-portal-workbench-panel-slot="${key}"]`);
       const tab = tabs.querySelector(`[data-portal-workbench-tab="${key}"]`);
       const descriptor = descriptors.get(panelId);
       if (!stack.children.some(child => child.panelId === panelId)) {
-        if (frame) parkPanelFrame(frame, descriptor);
+        if (frame && !parkPanelFrame(frame, descriptor)) return false;
         tab?.parentElement.remove();
       } else if (!tab) {
         if (!descriptor) return false;
-        if (!frame) {
-          const previous = descriptor.element.parentElement;
-          if (!renderPanelFrame(descriptor, false, false, body)) return false;
-          if (previous?.hidden && previous.hasAttribute("data-portal-workbench-panel-frame")
-            && !previous.hasChildNodes()) previous.remove();
-        }
+        if (!frame) renderPanelFrame(descriptor, false, false, body);
         tabs.append(renderTabSlot(stack, descriptor, false));
       }
       return true;
@@ -199,7 +196,7 @@ export default (function (global) {
         if (!descriptor) return false;
         const active = child.panelId === displayedPanelId;
         const tab = tabs.querySelector(`[data-portal-workbench-tab="${CSS.escape(descriptor.id)}"]`);
-        const frame = body.querySelector(`:scope > [data-portal-workbench-panel-frame="${CSS.escape(descriptor.id)}"]`);
+        const frame = body.querySelector(`:scope > [data-portal-workbench-panel-slot="${CSS.escape(descriptor.id)}"]`);
         if (!tab || !refreshPanelFrame(frame, descriptor, active, active && activeCollapsed)) return false;
         tab.classList.toggle("is-active", active);
         tab.dataset.portalIcon = descriptor.icon;
