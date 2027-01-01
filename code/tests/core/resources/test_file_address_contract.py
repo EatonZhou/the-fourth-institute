@@ -39,11 +39,25 @@ def test_file_names_decode_once_in_domain_and_registered_callback(domain):
     assert indexed_content.read_resolved_resource_content(result)[0]==b'literal percent; not traversal'
     from importlib import import_module
     callbacks={}
-    sink=SimpleNamespace(register_resolver=lambda key,callback,**kwargs:callbacks.update({key:callback}))
+    readers = {}
+    def register(key, callback, **kwargs):
+        callbacks[key] = callback
+        readers[key] = kwargs.get('read_content')
+
+    def resolve_root(identifier, *, actor):
+        assert identifier == identity and actor == 'authenticated-reader'
+        return callbacks[kind](identifier, actor=actor)
+
+    sink = SimpleNamespace(register_resolver=register, resolve=resolve_root)
     import_module(f'management_portal.features.{kind}.resource_provider').install_resolver(sink)
     parsed=AddressParser(get_resource_type_registry()).parse(address)
     resolved=callbacks[kind](parsed.value,actor='authenticated-reader')
-    assert resolved['relative_path']==name and Path(resolved['resolved_path'])==root/name
+    assert resolved['relative_path'] == name
+    if kind == 'paper':
+        assert Path(resolved['resolved_path']) == root/name
+    else:
+        data, _, _ = readers[kind](resolved, address=parsed.value, actor='authenticated-reader', max_bytes=1024)
+        assert data == b'literal percent; not traversal'
 
 
 @pytest.mark.parametrize('suffix',['../outside','%2e%2e/outside','a//b','a/./b'])

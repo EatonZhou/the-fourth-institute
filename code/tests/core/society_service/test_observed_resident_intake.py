@@ -36,6 +36,8 @@ def test_unbound_auto_intake_tracks_execution_account(catalog, monkeypatch):
     from management_portal.society_service.resident import default_backend
     from tests.support.account_selection_test_support import account
 
+    from management_portal.execution.accounts import backends
+    backends.reconcile()
     rid, = populate(1, routes=[("codex", "one")])
     store = resident_catalog.get_catalog().state_store
     record = store.resident_record(rid)
@@ -408,6 +410,8 @@ def test_closed_steward_quota_notice_waits_for_work(catalog):
 
 
 def test_close_switch_waits_for_work_and_eligible_peer(catalog, monkeypatch):
+    from management_portal.execution.accounts import backends
+    backends.reconcile()
     from management_portal.society_service.lineage.data_mailbox import sync_mailbox_queue
     from management_portal.society_service.resident import restart_domain
     from tests.support.family_quota_test_support import _account
