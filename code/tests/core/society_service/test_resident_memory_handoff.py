@@ -11,7 +11,11 @@ from tests.support.resident_account_switch_protocol_test_support import _fresh_b
 
 
 @pytest.mark.parametrize('strategy', ['', 'preserve'])
-def test_switch_reuses_complete_fork_seed_until_accepted(monkeypatch, strategy):
+def test_switch_reuses_complete_fork_seed_until_accepted(monkeypatch, strategy, tmp_path):
+    from tests.support.account_registration_test_support import register_codex
+    from management_portal.execution.accounts import backends
+    register_codex(monkeypatch, tmp_path)
+    backends.reconcile()
     record, operations, saved, store, resets = _fresh_bound_domain(monkeypatch)
     rid = record['resident_id']
     for i in range(6):

@@ -28,7 +28,8 @@ def test_projection_and_export_read_only_the_tool_authority():
     source=Source()
     scope=_ExportScope.__new__(_ExportScope)
     scope.source,scope.ids,scope.index,scope.rows=source,{rid},{rid:projected},{}
-    scope._collect_registry()
+    scope.projects = set()
+    scope._collect_registry(destinations={})
     assert ('resource_registry','registry_documents') not in scope.rows
     assert scope.rows['resource_registry','tool_records'][0]['document_json']==tool_store.get_tool(rid)
     assert rid in current_records(source,{rid:projected})

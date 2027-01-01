@@ -95,8 +95,8 @@ def test_next_request_refreshes_automatic_candidates_and_disabled_configuration(
     record = store.resident_record(ids[0])
     record["execution_settings"] = {**(record.get("execution_settings") or {}), "account_selection": "auto"}
     store.put_resident_record(ids[0], record, commit_configuration=True)
-    samples = [{"account_id": "codex_" + route, "provider": "codex", "kind": "subscription_login",
-                "backend_route_id": route, "enabled": True} for route in ("one", "two")]
+    # Keep the original logged-in observations after disabling the registration.
+    samples = account_selection.observations()
     monkeypatch.setattr(account_selection, "observations", lambda: samples)
     counts = count_reads(monkeypatch)
     first = activity(resident_ids=ids)["residents"]
