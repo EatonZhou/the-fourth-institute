@@ -136,6 +136,8 @@ def test_cross_provider_requires_explicit_model_before_side_effects(monkeypatch,
 def test_switch_options_report_context_limits_without_reducing_context(monkeypatch, isolated_portal_case, has_session, previous_session):
     with isolated_portal_case():
         record, operations, saved = _restart_domain(monkeypatch)
+        from management_portal.execution.accounts import backends
+        backends.reconcile()
         if not has_session:
             record["backend_route_id"] = "zero"
             monkeypatch.setattr(resident_backend, 'session_record', lambda *_: {})
@@ -274,6 +276,8 @@ def test_preserve_omits_display_only_reasoning(content):
 def test_switch_waits_then_freezes_finished_turn(monkeypatch, isolated_portal_case):
     from management_portal.society_service.resident import execution_work as resident_execution_work, deferred_restart as resident_deferred_restart
     with isolated_portal_case():
+        from management_portal.execution.accounts import backends
+        backends.reconcile()
         record, operations, _ = _restart_domain(monkeypatch)
         store, expected = _effective_history(record['resident_id'])
         work = {'status': 'running', 'execution_id': 'current'}
@@ -296,6 +300,8 @@ def test_switch_waits_then_freezes_finished_turn(monkeypatch, isolated_portal_ca
 def test_cancel_waiting_switch_preserves_work_and_binding(monkeypatch, isolated_portal_case):
     from management_portal.society_service.resident import execution_work as resident_execution_work
     with isolated_portal_case():
+        from management_portal.execution.accounts import backends
+        backends.reconcile()
         record, operations, _ = _restart_domain(monkeypatch)
         work = {
             'status': 'running', 'execution_id': 'current', 'user_message_id': 'original',
@@ -316,6 +322,8 @@ def test_cancel_waiting_switch_preserves_work_and_binding(monkeypatch, isolated_
 def test_successful_switch_does_not_retry_failed_input(monkeypatch, isolated_portal_case):
     from management_portal.society_service.resident import work_recovery as resident_work_recovery
     with isolated_portal_case():
+        from management_portal.execution.accounts import backends
+        backends.reconcile()
         record, operations, _ = _restart_domain(monkeypatch)
         _effective_history(record['resident_id'])
         monkeypatch.setattr(resident_work_recovery, 'latest_failed_input', lambda *a: pytest.fail('unrelated failed input'))

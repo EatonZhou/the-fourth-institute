@@ -500,12 +500,19 @@ def test_bulk_todo_failure_rechecks_each_reader(active_users, monkeypatch):
     resolved = service.resolve(ids[0], actor=ACTOR)
     reader = service._resolvers.resolver_for("mailbox_todo").read_content
 
+    lookup = mailbox_todo.permission_users
+    failed_batches = []
+
     def fail(_ids):
+        if len(_ids) == 1:
+            return lookup(_ids)
+        failed_batches.append(set(_ids))
         raise RuntimeError("owner projection unavailable")
 
     monkeypatch.setattr(mailbox_todo, "permission_users", fail)
     rows = service.references(ids, actor=ACTOR)["items"]
-    assert [row["reference"]["title"] for row in rows] == ["one", "two"]
+    assert set(ids) in failed_batches
+    assert [row["reference"]["title"] for row in rows] == ["one", "two"], rows
     active_users.clear()
     assert service.references(ids, actor=ACTOR)["items"] == [{"status": "denied"}] * 2
     with pytest.raises(PermissionError):
