@@ -36,6 +36,8 @@ def test_personal_ama_waits_without_available_subscription(future_creation_store
     from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
     with pytest.raises(DefaultAccountUnavailable):
         resident_execution_domain.bind_before_execution(record, "first_user")
+    from management_portal.execution.accounts import backends
+    backends.reconcile()
     settings.update(allow_subagents=True, permission_preset="read-only")
     resident_runtime_domain.write_resident_runtime_settings(record, settings)
     monkeypatch.setattr(resident_execution_domain, "configuration", lambda record, binding: {
