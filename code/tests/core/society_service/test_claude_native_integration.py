@@ -291,13 +291,12 @@ def test_native_permissions_shows_and_switches_the_providers_permission_mode(bac
 
 @pytest.mark.parametrize("target_route,expected_model,expected_effort", [
     ("claude_one", "opus", "high"),
-    # The target account's model catalog still determines compatible settings.
-    ("claude_two", "sonnet", "high"),
+    ("claude_two", "opus", "high"),
 ])
 def test_claude_restart_preserves_settings_only_on_the_same_route(
     monkeypatch, native_routes, target_route, expected_model, expected_effort,
 ):
-    """Claude 迁移复用完整 Fork 上下文，模型和推理强度按目标账号目录校正。
+    """Claude 迁移复用完整 Fork 上下文，目标账号不支持原模型时拒绝迁移，支持后保留设置。
 
     :design: decision_ccbb1cac24aa
     """
@@ -305,9 +304,15 @@ def test_claude_restart_preserves_settings_only_on_the_same_route(
     record, operations, _ = _restart_domain(monkeypatch, source_provider="claude", source_route="claude_one")
     monkeypatch.setattr(resident_runtime_domain, "read_resident_runtime_settings",
                         lambda *_: {"model": "opus", "reasoning_effort": "high"})
-    state = resident_domain.restart_resident_session(record["resident_id"], "alice", {
-        "target_provider": "claude", "target_account": target_route, "context_strategy": "preserve",
-    })
+    request = {"target_provider": "claude", "target_account": target_route, "context_strategy": "preserve"}
+    if target_route == "claude_two":
+        from copy import deepcopy
+        before = deepcopy(record)
+        with pytest.raises(ValueError, match="opus"):
+            resident_domain.restart_resident_session(record["resident_id"], "alice", request)
+        assert record == before and not operations
+        native_routes[target_route]["models"].append({"id": "opus", "enabled": True, "support_efforts": ["high"]})
+    state = resident_domain.restart_resident_session(record["resident_id"], "alice", request)
     assert state["configuration_only"] and state["context_result"] == "pending_first_input"
     assert record["backend_route_id"] == target_route
     assert resident_backend.session_record(record) == {} and not operations

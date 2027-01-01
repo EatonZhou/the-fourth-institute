@@ -556,8 +556,10 @@ def test_the_instructions_run_for_members_and_called_residents(lineage, monkeypa
                 actor=ALICE, version="seg_stale")
     assert stale.error["code"] == "instruction.version_conflict"
     assert stale.error["details"]["current_version"] == message["version"]
-    edited = run("UpdateChatroomMessage", {"chatroom_id": chatroom_id, "message_id": message["message_id"], "content": "改"},
-                 actor=BOB, version=message["version"]).raise_for_error()["message"]
+    update = {"chatroom_id": chatroom_id, "message_id": message["message_id"], "content": "改"}
+    denied = run("UpdateChatroomMessage", update, actor=BOB, version=message["version"])
+    assert denied.error["code"] == "instruction.forbidden"
+    edited = run("UpdateChatroomMessage", update, actor=ALICE, version=message["version"]).raise_for_error()["message"]
     assert run("UpdateChatroomMessage", {"chatroom_id": chatroom_id, "message_id": message["message_id"],
                                          "content": f"大家好 @{HELPER}"}, actor=ALICE).raise_for_error()["message"]["version"] != edited["version"]
     assert run("UpdateChatroom", {"chatroom_id": chatroom_id, "add_members": [DAVE]}, actor=BOB).raise_for_error()["chatroom"]["members"] == [ALICE, BOB, DAVE]

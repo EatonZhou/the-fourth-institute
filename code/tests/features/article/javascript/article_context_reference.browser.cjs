@@ -323,8 +323,8 @@ const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFil
       await page.mouse.move(x, y);
       await page.mouse.down();
       await page.mouse.move(x + 10, y, { steps: 5 });
-      const targetX = box.x + box.width * (zone === 'right' ? .9 : .5);
-      const targetY = box.y + box.height * (zone === 'bottom' ? .9 : .5);
+      const targetX = box.x + box.width - (zone === 'right' ? Math.min(20, box.width / 10) : box.width / 2);
+      const targetY = box.y + box.height - (zone === 'bottom' ? Math.min(20, box.height / 10) : box.height / 2);
       await page.mouse.move(targetX - 2, targetY, { steps: 10 });
       await page.mouse.move(targetX, targetY);
       assert.equal(await destination.getAttribute('data-portal-workbench-drop-zone'), zone);
