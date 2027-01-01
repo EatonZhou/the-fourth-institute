@@ -70,19 +70,33 @@ def test_dsh_profile_imports_code_dependencies_without_copying_or_linking(tmp_pa
     source, profile = tmp_path/'runtime', tmp_path/'profile'
     source.mkdir(); profile.mkdir()
     monkeypatch.setattr(dsh_client, 'RUNTIME', source)
+    import subprocess
+
+    packages = {
+        'dsh-llm': 'export function freezeMessage() {}',
+        'dsh-session': 'export function buildForkSeed() {}',
+        'dsh-credentials': 'export function normalizeApiKey() {}',
+        'dsh-llm-deepseek': ('export function registerDeepSeekProvider() {} '
+                             'export function resolveAdapterOptions() {} '
+                             'export function catalogModelInfo() {}'),
+    }
     modules = {}
-    for name in ('@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-llm-deepseek', '@deepseek-ai/dsh-session'):
+    for package_name, implementation in packages.items():
+        name = '@deepseek-ai/' + package_name
         package = source / 'node_modules' / name
         package.mkdir(parents=True)
-        exports = {'./fork': './index.mjs'} if name.endswith('dsh-session') else './index.mjs'
-        (package / 'package.json').write_text(json.dumps({'name': name, 'type': 'module', 'exports': exports}))
-        (package / 'index.mjs').write_text('export const fixture = true;')
-        modules[name + ('/fork' if name.endswith('dsh-session') else '')] = str(package / 'index.mjs')
-    assert dsh_client._profile_code(profile, modules) == modules
-    for filename in ('bridge.mjs', 'api_provider.mjs'):
-        text = (profile / filename).read_text()
-        assert "from '@deepseek-ai/" not in text
-        assert Path(modules['@deepseek-ai/dsh-llm']).as_uri() in text
+        (package / 'package.json').write_text(json.dumps({'name': name, 'type': 'module', 'exports': './index.mjs'}))
+        (package / 'index.mjs').write_text(implementation)
+        modules[name] = str(package / 'index.mjs')
+    dsh = source / 'node_modules/@deepseek-ai/dsh'
+    dsh.mkdir()
+    (dsh / 'package.json').write_text(json.dumps({'version': '0.3.0'}))
+    # The caller supplies IPC separately. Load both plugins without opening a session.
+    (profile / 'local_ipc.cjs').write_text('module.exports = {};')
+    assert dsh_client._profile_code(profile, ()) == modules
+    subprocess.run(['node', '--input-type=module', '-e',
+                    "import './bridge.mjs'; import './api_provider.mjs';"],
+                   cwd=profile, check=True, timeout=20)
     assert not (profile / 'node_modules').exists()
     assert (profile / 'request_timing.mjs').is_file()
 
