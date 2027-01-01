@@ -111,9 +111,14 @@ def test_bytes_complete_an_upload_once_under_par(creator, monkeypatch):
     assert changed_retry.value.code == "instruction.conflict"
     assert payload.read_bytes() == data and meta_path.read_bytes() == original_meta
     monkeypatch.setattr(permission_system, "allows", lambda actor, name, args: name == "CreateUpload")
-    assert resource_isa.complete_upload(upload_id, data, actor="bob")["ready"] is True
+    # Granting CreateUpload does not transfer the unfinished upload.
+    with pytest.raises(InstructionError) as wrong_creator:
+        resource_isa.complete_upload(upload_id, data, actor="bob")
+    assert wrong_creator.value.code == "instruction.forbidden"
+    assert payload.read_bytes() == data and meta_path.read_bytes() == original_meta
+    assert resource_isa.complete_upload(upload_id, data, actor=creator)["ready"] is True
     completed_meta = meta_path.read_bytes()
-    for actor, code in (("bob", "instruction.conflict"), (creator, "instruction.conflict")):
+    for actor, code in (("bob", "instruction.forbidden"), (creator, "instruction.conflict")):
         with pytest.raises(InstructionError) as again:
             resource_isa.complete_upload(upload_id, data, actor=actor)
         assert again.value.code == code

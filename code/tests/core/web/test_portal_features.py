@@ -151,7 +151,11 @@ def test_web_starts_without_any_feature(tmp_path):
     assert "notice-board" not in web["home"] and "notice_board_home" not in web["home"]
     # Pages list no feature in the navigation and only the core built-in workbenches.
     from management_common.distribution.features import included_features
-    assert web["frontend"] == {"navigation": [], "modules": {
+    frontend = web["frontend"].copy()
+    sections = frontend.pop("resource_sections")
+    assert sorted(item["catalog_section"] for item in sections) == ["device", "experiment", "knowledge", "skill", "tool"]
+    assert all(item["title"]["zh"] and item["title"]["en"] for item in sections)
+    assert frontend == {"navigation": [], "modules": {
         "chat-workspace": "/static/portal_chat_workspace.mjs",
         "password-recovery": "/static/portal_password_recovery.mjs",
     }, "distribution_features": included_features(), "workbenches": {
