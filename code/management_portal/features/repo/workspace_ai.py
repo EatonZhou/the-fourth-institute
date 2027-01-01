@@ -218,6 +218,21 @@ def _fit_evidence(headers: list[str], sections: list[str], window: int, error_ty
     return "".join(header + text for header, text in zip(headers, excerpts, strict=True))
 
 
+def _repo_parameters(cfg: dict[str, Any], *, max_tokens: int, temperature: float) -> dict[str, Any]:
+    parameters = {k: v for k, v in (cfg.get("default_parameters") or {}).items()
+                  if k not in {"model", "messages"}}
+    parameters["max_tokens"] = max_tokens
+    model = cfg["model"].casefold()
+    if model in {"kimi-k3", "kimi-k2.5"}:
+        parameters["thinking"] = {"type": "disabled"}
+        parameters.pop("temperature", None)
+    else:
+        parameters.setdefault("temperature", temperature)
+    if model.startswith("kimi-"):
+        parameters["response_format"] = {"type": "json_object"}
+    return parameters
+
+
 def _generate_commit_message(
     context: dict[str, Any],
     *,
@@ -245,23 +260,10 @@ def _generate_commit_message(
         int(cfg.get("context_window") or 32768),
         CommitMessageGenerationError,
     )
-    payload = dict(cfg.get("default_parameters") or {})
-    payload["max_tokens"] = 700
-    if re.fullmatch(r"kimi-k2\.(?:5|6)", cfg["model"], flags=re.IGNORECASE):
-        payload["thinking"] = {"type": "disabled"}
-        payload.pop("temperature", None)
-    else:
-        payload.setdefault("temperature", 0.2)
-    if cfg["model"].casefold().startswith("kimi-"):
-        payload["response_format"] = {"type": "json_object"}
+    parameters = _repo_parameters(cfg, max_tokens=700, temperature=0.2)
     from management_portal.society_service.resident.handoff import run_resident_completion
     from management_portal.resources.resource_lineages import resolve_resource_lineage
 
-    parameters = {
-        key: value
-        for key, value in payload.items()
-        if key not in {"model", "messages"}
-    }
     try:
         result = run_resident_completion(
             actor=str(actor or "portal"),
@@ -413,23 +415,10 @@ def _generate_repo_description_batch(
         '{"descriptions":[{"id":"repo_...","description":"一句话简介。"}]}。'
     )
     user_prompt = _description_prompt(contexts, int(cfg.get("context_window") or 32768))
-    payload = dict(cfg.get("default_parameters") or {})
-    payload["max_tokens"] = max(500, len(contexts) * 140)
-    if re.fullmatch(r"kimi-k2\.(?:5|6)", cfg["model"], flags=re.IGNORECASE):
-        payload["thinking"] = {"type": "disabled"}
-        payload.pop("temperature", None)
-    else:
-        payload.setdefault("temperature", 0.15)
-    if cfg["model"].casefold().startswith("kimi-"):
-        payload["response_format"] = {"type": "json_object"}
+    parameters = _repo_parameters(cfg, max_tokens=max(500, len(contexts) * 140), temperature=0.15)
     from management_portal.society_service.resident.handoff import run_resident_completion
     from management_portal.resources.resource_lineages import resolve_resource_lineage
 
-    parameters = {
-        key: value
-        for key, value in payload.items()
-        if key not in {"model", "messages"}
-    }
     try:
         result = run_resident_completion(
             actor=str(actor or "portal"),

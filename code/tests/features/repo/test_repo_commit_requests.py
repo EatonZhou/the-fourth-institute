@@ -66,3 +66,10 @@ def test_concurrent_requests_share_one_snapshot(tmp_path, monkeypatch):
         second = pool.submit(workspace_auto_commit.auto_commit_repo, repo_id, actor="alice")
         assert first.result() == second.result()
     send.assert_called_once()
+
+
+def test_kimi_k3_repo_requests_use_json_without_legacy_temperature():
+    cfg = {"model": "kimi-k3", "default_parameters": {"temperature": 1, "model": "old"}}
+    assert workspace_ai._repo_parameters(cfg, max_tokens=700, temperature=0.2) == {
+        "max_tokens": 700, "thinking": {"type": "disabled"}, "response_format": {"type": "json_object"}}
+    assert cfg["default_parameters"]["temperature"] == 1
