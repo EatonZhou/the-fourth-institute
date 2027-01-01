@@ -10,9 +10,10 @@
 """
 from __future__ import annotations
 
+from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from tests.support.permission_test_support import permissions  # noqa: F401 - fixture dependencies
 
-from tests.support.project_rename_test_support import _Residents, world
+from tests.support.project_rename_test_support import _Residents, _git, world
 import json
 import os
 import subprocess
@@ -121,13 +122,19 @@ def test_rename_updates_area_references_even_when_the_registered_file_is_missing
     assert ("area-history", "projects:Old/missing") in _probe_rows(world, "instruction_executions")
 
 
-def test_a_rename_moves_the_directory_and_every_reference_follows(world, monkeypatch):
+def test_a_rename_moves_the_directory_and_every_reference_follows(world, monkeypatch, tmp_path):
     """Project 改名移动目录且所有引用跟随
 
     改名后目录、正式登记、权限树和授权跟随；临时 schema、自由正文、历史和未登记符号链接保持原值，登记版本前进。
     """
     residents = _Residents()
     old_root, new_root, projects = world["old_root"], world["new_root"], world["projects"]
+    # A worktree in the Project of a repository outside it.
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    _git("init", "-q", cwd=repository)
+    _git("commit", "-q", "--allow-empty", "-m", "init", cwd=repository)
+    _git("worktree", "add", "-q", str(old_root / "wt"), cwd=repository)
     history_tables = ("executions", "execution_token_usage_events", "execution_account_usage_hourly")
     with portal_database(schema="rename_probe").transaction() as connection:
         for table in history_tables:
@@ -172,7 +179,7 @@ def test_a_rename_moves_the_directory_and_every_reference_follows(world, monkeyp
     assert (new_root / "notes.md").read_text(encoding="utf-8") == (
         f"代码在 {old_root}/src，另见 {projects}/OldX 与 #project(\"Old\")。\n")
     assert subprocess.run(["git", "status", "--short"], cwd=new_root / "wt", capture_output=True).returncode == 0
-    assert subprocess.run(["git", "worktree", "list"], cwd=world["repository"], capture_output=True,
+    assert subprocess.run(["git", "worktree", "list"], cwd=repository, capture_output=True,
                           text=True).stdout.count(str(new_root / "wt")) == 1
     assert os.readlink(world["agents"] / "notes") == str(old_root / "notes.md")
     # Provider state kept per working directory.

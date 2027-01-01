@@ -12,7 +12,6 @@ from management_portal.execution.chat.completion_service import _budget_resident
 from management_portal.features.repo import workspace_ai, workspace_auto_commit
 from management_portal.resources import resource_lineages
 from management_portal.society_service.resident import handoff
-from tests.support.repo_workspace_backend_test_support import _git, _repo
 
 
 @pytest.mark.parametrize("window", [16384, 32768])
@@ -38,11 +37,14 @@ def test_commit_bounds_all_evidence_before_delivery(monkeypatch, window):
                                  request["parameters"], None) == messages
 
 
-def test_concurrent_auto_commit_shares_generation_and_commit(tmp_path, monkeypatch):
-    """同一用户对同一份变更并发点击，只生成和提交一次。"""
-    repo_id, checkout = _repo(tmp_path)
-    (checkout / "README.md").write_text("changed")
-    base = _git(checkout, "rev-parse", "HEAD")
+def test_concurrent_requests_share_one_snapshot(tmp_path, monkeypatch):
+    """同一用户并发请求同一份变更时只处理一次快照。"""
+    repo_id = "repo_0123456789ab"
+    monkeypatch.setattr(workspace_auto_commit, "_checkout", lambda _: ({}, tmp_path))
+    monkeypatch.setattr(workspace_auto_commit, "_status_payload", lambda _: {"conflict_count": 0, "dirty": True})
+    monkeypatch.setattr(workspace_auto_commit, "_remote_names", lambda _: [])
+    monkeypatch.setattr(workspace_auto_commit, "_branch_name", lambda _: "main")
+    monkeypatch.setattr(workspace_auto_commit, "_commit_change_context", lambda *_: {"repo_id": repo_id})
     entered, joined = Event(), Event()
 
     class ObservedFuture(Future):
@@ -57,11 +59,10 @@ def test_concurrent_auto_commit_shares_generation_and_commit(tmp_path, monkeypat
 
     monkeypatch.setattr(inflight, "Future", ObservedFuture)
     send = Mock(side_effect=generate)
-    monkeypatch.setattr(workspace_auto_commit, "_generate_commit_message", send)
+    monkeypatch.setattr(workspace_auto_commit, "_commit_snapshot", send)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(workspace_auto_commit.auto_commit_repo, repo_id, actor="alice")
         assert entered.wait(5)
         second = pool.submit(workspace_auto_commit.auto_commit_repo, repo_id, actor="alice")
         assert first.result() == second.result()
     send.assert_called_once()
-    assert _git(checkout, "rev-list", "--count", f"{base}..HEAD") == "1"

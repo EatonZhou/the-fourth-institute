@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 import shutil
 import subprocess
 import json

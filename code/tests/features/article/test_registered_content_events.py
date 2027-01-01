@@ -1,4 +1,5 @@
 """File and discussion invalidations at the business projection subscription."""
+from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 import queue
 import subprocess
 import time

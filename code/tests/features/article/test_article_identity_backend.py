@@ -284,23 +284,7 @@ class ArticleIdentityBackendTests(unittest.TestCase):
             ["main.tex"],
             staged=True,
         )
-        committed = article_git.commit_article_git_changes(
-            article_id,
-            "Revise manuscript",
-            actor="model-agent",
-        )
-        self.assertEqual(committed["commit"]["subject"], "Revise manuscript")
-        self.assertFalse(committed["status"]["dirty"])
-        history = article_git.article_git_history(
-            article_id
-        )
-        revised_commit = next(
-            item for item in history["commits"] if item["subject"] == "Revise manuscript"
-        )
-        revised_diff = article_git.article_git_commit_diff(
-            article_id, revised_commit["sha"]
-        )
-        self.assertIn("+Model revision.", revised_diff["diff"])
+        history = article_git.article_git_history(article_id)
         initial_commit = next(
             item for item in history["commits"] if item["subject"] == "initial"
         )
@@ -310,17 +294,8 @@ class ArticleIdentityBackendTests(unittest.TestCase):
         self.assertIn("article/main.tex", initial_diff["diff"])
         self.assertNotIn("outside.txt", initial_diff["diff"])
 
-        (article_root / "main.tex").write_text(
-            (article_root / "main.tex").read_text(encoding="utf-8") + "% next\n",
-            encoding="utf-8",
-        )
         (self.project / "outside.txt").write_text("outside staged\n", encoding="utf-8")
         _git(self.project, "add", "outside.txt")
-        article_git.stage_article_git_paths(
-            article_id,
-            ["main.tex"],
-            staged=True,
-        )
         with self.assertRaisesRegex(ValueError, "Article 目录之外"):
             article_git.commit_article_git_changes(
                 article_id,

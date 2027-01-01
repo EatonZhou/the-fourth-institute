@@ -39,12 +39,6 @@ def world(monkeypatch, tmp_path, permissions):
     (old_root / "notes.md").write_text(
         f"代码在 {old_root}/src，另见 {projects}/OldX 与 #project(\"Old\")。\n", encoding="utf-8")
     (projects / "OldX").mkdir()
-    # A worktree in the Project of a repository outside it.
-    repository = tmp_path / "repository"
-    repository.mkdir()
-    _git("init", "-q", cwd=repository)
-    _git("commit", "-q", "--allow-empty", "-m", "init", cwd=repository)
-    _git("worktree", "add", "-q", str(old_root / "wt"), cwd=repository)
     agents = tmp_path / "Agents"
     agents.mkdir()
     (agents / "notes").symlink_to(old_root / "notes.md")
@@ -127,7 +121,7 @@ def world(monkeypatch, tmp_path, permissions):
                       Fact("article", "article_aaaaaaaaaaaa", {"project": "Old"}))
     permissions.grant("alice", "Old", "@admin")
     permissions.grant("alice", "Taken", "@viewer")
-    yield {"projects": projects, "old_root": old_root, "new_root": projects / "New", "repository": repository,
+    yield {"projects": projects, "old_root": old_root, "new_root": projects / "New",
            "paper_manifest": lambda: library.read_manifest(paper),
            "agents": agents, "home": home, "accounts": accounts, "kimi": kimi, "units": units, "probe": probe,
            "permissions": permissions}

@@ -4,6 +4,7 @@
 
 :feature-defaults: core
 """
+from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from types import SimpleNamespace
 from unittest.mock import Mock
 

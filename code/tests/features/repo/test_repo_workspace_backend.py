@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from tests.support.repo_workspace_backend_test_support import _git, _repo
 import hashlib
 import json
@@ -101,18 +102,7 @@ def test_remote_records_include_sanitized_web_url_contracts(tmp_path, subtests, 
         assert records == [{'name': 'origin', 'url': 'https://gitee.com/org/repo.git', 'push_url': 'https://gitee.com/org/repo.git', 'web_url': 'https://gitee.com/org/repo', 'credentials_redacted': True}]
         assert 'user' not in repr(records)
         assert 'token' not in repr(records)
-    with subtests.test(contract='test_workspace_fetch_and_push_use_registered_remotes'), isolated_portal_case() as case_path:
-        tmp_path = case_path
-        repo_id, checkout = _repo(tmp_path, with_remote=True)
-        fetched = repo_workspace_operations.sync_repo(repo_id, 'fetch', remote='origin')
-        assert fetched['operation'] == 'fetch'
-        assert fetched['workspace']['upstream'] == 'origin/main'
-        (checkout / 'sync.txt').write_text('push through Portal\n', encoding='utf-8')
-        repo_workspace_operations.commit_repo_changes(repo_id, 'Add sync fixture', actor='portal')
-        pushed = repo_workspace_operations.sync_repo(repo_id, 'push', remote='origin')
-        assert pushed['operation'] == 'push'
-        assert pushed['workspace']['status']['ahead'] == 0
-    with subtests.test(contract='test_repo_push_policy_blocks_push_and_keeps_auto_commit_local'), isolated_portal_case() as case_path:
+    with subtests.test(contract='test_repo_push_policy_blocks_push'), isolated_portal_case() as case_path:
         tmp_path = case_path
         repo_id, checkout = _repo(tmp_path, with_remote=True)
         updated = resource_identity_backend.update_repo_policy(repo_id, push_enabled=False)
@@ -120,12 +110,6 @@ def test_remote_records_include_sanitized_web_url_contracts(tmp_path, subtests, 
         assert repo_workspace_overview.repo_overview(repo_id)['push_enabled'] is False
         with pytest.raises(repo_workspace_checkout.RepoWorkspaceConflict, match='禁用 Push'):
             repo_workspace_operations.sync_repo(repo_id, 'push')
-        (checkout / 'src' / 'app.py').write_text("def hello():\n    return 'local only'\n", encoding='utf-8')
-        result = repo_workspace_auto_commit.auto_commit_repo(repo_id, actor='portal', message_generator=lambda _context: {'subject': 'Keep third-party changes local', 'reason': 'This checkout is configured as pull-only.'})
-        assert result['outcome'] == 'committed'
-        assert result['pushed'] is False
-        assert result['push']['attempted'] is False
-        assert result['automation_status']['will_push'] is False
     with subtests.test(contract='test_discard_repo_changes_restores_tracked_and_removes_untracked'), isolated_portal_case() as case_path:
         tmp_path = case_path
         repo_id, checkout = _repo(tmp_path)
@@ -296,9 +280,22 @@ def test_version_checked_move_rejects_stale_editor_before_changing_paths(tmp_pat
     assert (checkout / "new/path.py").read_text() == "new owner content\n"
 
 
-def test_workspace_edit_move_delete_diff_commit_and_branches(tmp_path: Path) -> None:
-    """仓库工作区支持编辑、移动、删除、查看差异、提交与切换分支，过期哈希的写入被拒绝"""
+def test_workspace_edit_move_delete_and_diff(tmp_path: Path) -> None:
+    """仓库工作区支持编辑、移动、删除、查看差异与切换分支，过期哈希的写入被拒绝"""
     repo_id, _checkout = _repo(tmp_path)
+    created_branch = repo_workspace_operations.update_repo_branch(
+        repo_id,
+        "create",
+        "feature/portal",
+    )
+    assert created_branch["current_branch"] == "feature/portal"
+    switched = repo_workspace_operations.update_repo_branch(
+        repo_id,
+        "switch",
+        "main",
+    )
+    assert switched["current_branch"] == "main"
+
     original = repo_workspace_files.read_repo_file(
         repo_id,
         "src/app.py",
@@ -357,28 +354,7 @@ def test_workspace_edit_move_delete_diff_commit_and_branches(tmp_path: Path) -> 
     assert "-    return 'hello'" in diff["diff"]
     assert "+    return 'updated'" in diff["diff"]
 
-    committed = repo_workspace_operations.commit_repo_changes(
-        repo_id,
-        "Update workspace",
-        description="Exercise the Portal commit flow.",
-        actor="playwright",
-    )
-    assert committed["commit"]["subject"] == "Update workspace"
-    assert committed["status"]["dirty"] is False
-
-    created_branch = repo_workspace_operations.update_repo_branch(
-        repo_id,
-        "create",
-        "feature/portal",
-    )
-    assert created_branch["current_branch"] == "feature/portal"
-    switched = repo_workspace_operations.update_repo_branch(
-        repo_id,
-        "switch",
-        "main",
-    )
-    assert switched["current_branch"] == "main"
-
+    _git(_checkout, "add", "notes/roadmap.md")
     deleted = repo_workspace_files.delete_repo_file(
         repo_id,
         "notes/roadmap.md",
@@ -451,56 +427,6 @@ def test_repo_ssh_key_is_applied_to_network_git(
     )
 
     assert captured["ssh_identity_file"] == ssh_key
-
-
-def test_auto_commit_uses_generated_reason_and_pushes_remote(
-    tmp_path: Path,
-) -> None:
-    """自动提交用 AI 生成的标题和理由写提交信息并推送到远端"""
-    repo_id, checkout = _repo(tmp_path, with_remote=True)
-    (checkout / "src" / "app.py").write_text(
-        "def hello(name='Portal'):\n    return f'hello {name}'\n",
-        encoding="utf-8",
-    )
-    captured: list[dict] = []
-
-    def generate(context: dict) -> dict:
-        captured.append(context)
-        return {
-            "subject": "Improve Portal greeting",
-            "reason": "Allow callers to provide the displayed name so the fixture exercises the automated commit flow.",
-            "provider": "kimi_primary",
-            "model": "kimi-test",
-        }
-
-    result = repo_workspace_auto_commit.auto_commit_repo(
-        repo_id,
-        actor="test-actor",
-        message_generator=generate,
-    )
-
-    assert captured[0]["repo_id"] == repo_id
-    assert "src/app.py" in captured[0]["status"]
-    assert "+def hello(name='Portal')" in captured[0]["diff"]
-    assert result["outcome"] == "committed_and_pushed"
-    assert result["committed"] is True
-    assert result["pushed"] is True
-    assert result["message"] == "Improve Portal greeting"
-    assert result["reason"].startswith("Allow callers")
-    assert result["ai"]["provider"] == "kimi_primary"
-    assert result["ai"]["model"] == "kimi-test"
-    assert result["push"]["remote"] == "origin"
-    assert _git(checkout, "status", "--porcelain") == ""
-    assert _git(checkout, "rev-parse", "HEAD") == _git(
-        checkout,
-        "rev-parse",
-        "origin/main",
-    )
-    assert _git(checkout, "log", "-1", "--format=%B") == (
-        "Improve Portal greeting\n\n"
-        "Allow callers to provide the displayed name so the fixture exercises "
-        "the automated commit flow."
-    )
 
 
 def test_network_git_prompts_then_saves_and_reuses_valid_credential(

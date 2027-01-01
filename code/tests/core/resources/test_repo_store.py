@@ -1,4 +1,5 @@
 """Repo storage and Project references through real PostgreSQL owners."""
+from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 import copy
 import pytest
 from management_portal.resources.registry_store import get_registry_store

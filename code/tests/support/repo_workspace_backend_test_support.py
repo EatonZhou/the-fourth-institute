@@ -42,13 +42,8 @@ def _repo(tmp_path: Path, *, with_remote: bool = False) -> tuple[str, Path]:
     _git(checkout, "commit", "-qm", "Initial workspace")
     _git(checkout, "branch", "feature/navigation")
     if with_remote:
-        remote = tmp_path / "remote.git"
-        subprocess.run(
-            ["git", "init", "--bare", "-q", str(remote)],
-            check=True,
-        )
-        _git(checkout, "remote", "add", "origin", str(remote))
-        _git(checkout, "push", "-qu", "origin", "main")
+        # Permission and credential cases stub transport. Only a remote name is needed.
+        _git(checkout, "remote", "add", "origin", str(tmp_path / "remote.git"))
     record = resource_identity_backend.register_repo_checkout(
         checkout,
         project_ids=["Portal"],

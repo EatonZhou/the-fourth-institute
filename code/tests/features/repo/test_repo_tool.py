@@ -3,6 +3,7 @@
 :module: workflow.repository
 :design: decision_6476c69b33da
 """
+from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 import pytest
 
 from management_common.portal.database import portal_database
@@ -71,7 +72,7 @@ def test_repo_reads_and_domain_authorization(repo_tool):
     assert not changes
 
 
-def test_repo_save_replay_cas_and_commit(repo_tool):
+def test_repo_save_replay_cas(repo_tool):
     _, checkout, changes, call = repo_tool
     args = {"path": "README.md", "content": "", "expected_hash":
             call("ReadRepoFile", {"path": "README.md"})["result"]["data"]["hash"]}
@@ -84,7 +85,6 @@ def test_repo_save_replay_cas_and_commit(repo_tool):
     assert call("WriteRepoFile", {**args, "content": "draft"}, key="save")["error"]["code"] == "instruction.idempotency_conflict"
     assert call("WriteRepoFile", args, key="stale")["error"]["code"] == "instruction.conflict"
     assert call("GetRepoDiff", {"path": "README.md"})["status"] == "committed"
-    assert call("CommitRepoChanges", {"message": "save empty file", "description": ""}, key="commit")["status"] == "committed"
 
 
 def test_repo_batch_checks_all_before_generation(repo_tool, monkeypatch):

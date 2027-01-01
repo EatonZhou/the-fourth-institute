@@ -10,10 +10,12 @@
 Dev worktree，`deployments.release.code_root` 的上一级目录是 Release worktree（`main`）；终端里的
 `PORTAL_INSTANCE_ROOT` 指向本实例，开发位置以这份清单为准。两个
 目录同时存在，各自绑定一个分支；本站分支名为 `dev` 和 `main`（Release），只从
-Release 推送远端 `main`。功能、修复和审计都在共用的 Dev worktree 里进行；不要为它们创建额外分支或工作树，草稿、候选、过程记录和临时文件放在自己的 Workspace，不放进代码仓库。
+Release 推送远端 `main`。开发、修复和验证都直接在共用的 Dev 工作树进行。禁止创建临时 Git 仓库、额外分支或工作树，也不为回归、恢复、审计或对照复制源码。草稿、过程记录和临时文件放在自己的 Workspace。
 代码、脚本和文档里不写绝对路径，位置来自实例配置、`${code_root}` 或相对路径；操作系统的标准位置（如 `/usr/bin/env`、`/proc`）和沙箱内部路径除外。
 
-审阅、候选检查和正式回归需要干净副本时，在自己的 Workspace 用 `git archive <提交>` 导出。用 `python3 code/scripts/repo_guard.py report` 检查额外工作树。搬迁源码目录时，在 Dev 仓库根运行 `python3 code/scripts/move_source_directory.py move OLD NEW`，发布后用同一工具的 `finish OLD NEW` 处理旧位置残留的依赖和缓存，再用 `verify OLD` 检查两个部署。
+不做 Git 提交、拉取、冲突处理的功能测试。Repo 自动发现、仓库身份识别等必须使用真实仓库的测试，由用例在隔离临时目录中创建最小夹具，用例结束即自动清理，包括失败和跳过的情况。
+
+用 `python3 code/scripts/repo_guard.py report` 检查额外工作树。搬迁源码目录时，在 Dev 仓库根运行 `python3 code/scripts/move_source_directory.py move OLD NEW`，发布后用同一工具的 `finish OLD NEW` 处理旧位置残留的依赖和缓存，再用 `verify OLD` 检查两个部署。
 
 **开发 Portal 前先读取当前 SPEC 索引中的《Portal 共享运行基础与 Dev 到 Release
 的快速发布流程》（当前 Design 为 `decision_08bb2d9141f9`）。** 两个入口共用本站数据、

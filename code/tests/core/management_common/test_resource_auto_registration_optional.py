@@ -3,6 +3,7 @@
 :module: resource.service
 """
 from __future__ import annotations
+from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from management_common.runtime_configuration import configuration
 from pathlib import Path
 
