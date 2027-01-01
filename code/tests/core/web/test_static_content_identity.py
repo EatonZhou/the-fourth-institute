@@ -108,6 +108,12 @@ def test_native_static_versioning_matches_http_routes(tmp_path, monkeypatch):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(payload)
 
+    from management_portal.web import frontend_publication
+    from scripts.build_portal_module_graph import output
+    manifest, payload = output(tmp_path, {})
+    manifest.parent.mkdir(exist_ok=True)
+    manifest.write_bytes(payload)
+    monkeypatch.setattr(frontend_publication, '_release', frontend_publication.Publications(tmp_path))
     with ThreadingHTTPServer(('127.0.0.1', 0), serve_management_portal.Handler) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

@@ -98,8 +98,13 @@ def test_default_routes_reuse_full_observation(monkeypatch, detail, state):
     catalog = accounts.ExecutionAccounts(tuple(Adapter(p) for p in ('codex', 'claude')), provider_registry=object())
     monkeypatch.setattr(accounts, 'default_execution_accounts', lambda **kw: catalog)
     result = isa.list_provider_accounts(SimpleNamespace(caller='fixture', argument=lambda name: {'refresh': False, 'account_id': detail}.get(name)))
-    expected = ({'codex': '', 'claude': ''} if state == 'api_only'
-                else {'codex': 'codex-high', 'claude': 'claude-low'})
+    # Quota precedes load within the available group. Credits tie on quota.
+    expected = {
+        'available': {'codex': 'codex-high', 'claude': 'claude-high'},
+        'paid': {'codex': 'codex-high', 'claude': 'claude-low'},
+        'exhausted': {'codex': '', 'claude': ''},
+        'api_only': {'codex': '', 'claude': ''},
+    }[state]
     assert result['default_routes'] == expected
     assert len(result['accounts']) == (1 if detail else 4)
     assert calls == {'snapshot': 1, 'observations': 0, 'registrations': 0}

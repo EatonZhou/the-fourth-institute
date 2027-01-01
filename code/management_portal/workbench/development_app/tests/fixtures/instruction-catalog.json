@@ -66,6 +66,18 @@
         "streaming": false
       },
       {
+        "instruction": "ApplyScopePermissions",
+        "category": "organization",
+        "category_title": "组织与分工",
+        "surface": "instruction",
+        "discovery_group": "application",
+        "owner": "web",
+        "owner_title": "Portal Web",
+        "description": "复核范围与预览目标后，按调用者权限逐项授予或删除精确匹配的持久表项。",
+        "mutates": true,
+        "streaming": false
+      },
+      {
         "instruction": "ApplyTemplate",
         "category": "template",
         "category_title": "模板",
@@ -865,7 +877,7 @@
         "discovery_group": "operations",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "按各表项原资源授权，同事务批量删除；任何一条拒权或不存在时不删除。",
+        "description": "按各表项原资源授权，同事务批量删除。可用 expected_version 传入所有表项 ID 到版本的映射。任何一条拒权、不存在或版本冲突时整批不删除。",
         "mutates": true,
         "streaming": false
       },
@@ -2238,6 +2250,18 @@
         "streaming": false
       },
       {
+        "instruction": "GetScopeMembers",
+        "category": "organization",
+        "category_title": "组织与分工",
+        "surface": "instruction",
+        "discovery_group": "application",
+        "owner": "web",
+        "owner_title": "Portal Web",
+        "description": "读取可见直接成员；传入所选成员时，预览批量权限操作的去重目标。",
+        "mutates": false,
+        "streaming": false
+      },
+      {
         "instruction": "GetScriptRun",
         "category": "script_run",
         "category_title": "脚本运行",
@@ -3133,7 +3157,7 @@
         "discovery_group": "general",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "把一组对象及其中的 Resident 原子迁移到目标 Lineage，保留身份、会话和运行游标。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。",
+        "description": "把一组对象及其中的 Resident 原子迁移到目标 Lineage，保留身份、会话、运行游标、接单状态和个人权限。迁移自带执行保护，不要为迁移调用 SetIntakeOpen 关单。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。",
         "mutates": true,
         "streaming": false
       },
@@ -3937,7 +3961,7 @@
         "discovery_group": "general",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。仅人工重开因低额度自动关闭的接单时，才对当前账号本轮低额度临时放行。",
+        "description": "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。显式关闭不会随额度恢复或跨 Lineage 迁移自动打开。迁移直接用 MoveLineageObjects，无需先关单。仅人工重开因低额度自动关闭的接单时，才对当前账号本轮低额度临时放行。",
         "mutates": true,
         "streaming": false
       },
@@ -5250,6 +5274,92 @@
           }
         ],
         "target": "lineage_id"
+      },
+      "ApplyScopePermissions": {
+        "instruction": "ApplyScopePermissions",
+        "category": "organization",
+        "category_title": "组织与分工",
+        "surface": "instruction",
+        "discovery_group": "application",
+        "owner": "web",
+        "owner_title": "Portal Web",
+        "description": "复核范围与预览目标后，按调用者权限逐项授予或删除精确匹配的持久表项。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "scope_id",
+            "type": "string",
+            "required": true,
+            "description": "Project 或 Lineage ID"
+          },
+          {
+            "name": "selected_ids",
+            "type": "array",
+            "required": true,
+            "description": "所选直接成员 ID，空数组表示未选择",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "type": "string",
+            "required": true,
+            "description": "resource 以成员为资源，holder 以 Resident 为主体",
+            "enum": [
+              "resource",
+              "holder"
+            ]
+          },
+          {
+            "name": "target_ids",
+            "type": "array",
+            "required": true,
+            "description": "GetScopeMembers 预览的目标 ID",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target",
+            "type": "string",
+            "required": true,
+            "description": "固定主体或资源 ID"
+          },
+          {
+            "name": "a",
+            "type": "string",
+            "required": true,
+            "description": "A 节点"
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "required": true,
+            "description": "授予或删除",
+            "enum": [
+              "grant",
+              "delete"
+            ]
+          }
+        ],
+        "result": [
+          {
+            "name": "done",
+            "type": "integer",
+            "required": true,
+            "description": "成功数"
+          },
+          {
+            "name": "failures",
+            "type": "array",
+            "required": true,
+            "description": "逐项失败原因"
+          }
+        ],
+        "target": "scope_id",
+        "page_access": "principal"
       },
       "ApplyTemplate": {
         "instruction": "ApplyTemplate",
@@ -9231,7 +9341,7 @@
         "discovery_group": "operations",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "按各表项原资源授权，同事务批量删除；任何一条拒权或不存在时不删除。",
+        "description": "按各表项原资源授权，同事务批量删除。可用 expected_version 传入所有表项 ID 到版本的映射。任何一条拒权、不存在或版本冲突时整批不删除。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -12030,7 +12140,7 @@
             "name": "include_progress",
             "type": "boolean",
             "required": false,
-            "description": "同时返回未完成消息的进度：排队时前面还有几条（ahead），运行时的 work_state、work_phase 与这条消息的实时活动（activities）"
+            "description": "返回队列位置 ahead 或运行活动。进度 state=unconfirmed 表示缺少排队或转交凭据，不能据此重发。"
           },
           {
             "name": "include_context",
@@ -13912,7 +14022,7 @@
             "name": "team",
             "type": "object",
             "required": false,
-            "description": "project_resident_id、project_lineage_id、resident_count、running_resident_count，以及 lineages：每个普通 Lineage 的 lineage_id、title、leader_resident_id、member_count 与 running_count；只含调用者能读的 Lineage"
+            "description": "project_resident_id、project_lineage_id、resident_count、running_resident_count，以及 lineages：每个普通 Lineage 的 lineage_id、title、leader_resident_id、member_count 与 running_count；只含调用者能读的 Lineage。有 Leader 但不可打开其对话时，普通团队带 leader_chat_available=false，项目层带 project_chat_available=false"
           },
           {
             "name": "resource_counts",
@@ -14164,6 +14274,12 @@
             "type": "string",
             "required": true,
             "description": "CheckProviderAccount 返回的执行 ID"
+          },
+          {
+            "name": "include_verification_url",
+            "type": "boolean",
+            "required": false,
+            "description": "仅在账号管理界面请求本次测试的验证链接，需具备账号登录管理权限"
           }
         ],
         "result": [
@@ -14171,7 +14287,7 @@
             "name": "check",
             "type": "object",
             "required": true,
-            "description": "status、passed、model、configuration_current 与脱敏提示"
+            "description": "status、passed、model、configuration_current 与脱敏提示，按请求附 verification_url"
           }
         ],
         "target": ""
@@ -14780,9 +14896,21 @@
             "type": "string",
             "required": true,
             "description": "要读取设置的 Resident"
+          },
+          {
+            "name": "include_model_history",
+            "type": "boolean",
+            "required": false,
+            "description": "列出最近 50 次模型参数变更前的配置和游标"
           }
         ],
         "result": [
+          {
+            "name": "model_history",
+            "type": "array",
+            "required": false,
+            "description": "该 Resident 可恢复的原生模型配置记录"
+          },
           {
             "name": "reporting",
             "type": "object",
@@ -15438,6 +15566,67 @@
         ],
         "target": "",
         "page_access": "session"
+      },
+      "GetScopeMembers": {
+        "instruction": "GetScopeMembers",
+        "category": "organization",
+        "category_title": "组织与分工",
+        "surface": "instruction",
+        "discovery_group": "application",
+        "owner": "web",
+        "owner_title": "Portal Web",
+        "description": "读取可见直接成员；传入所选成员时，预览批量权限操作的去重目标。",
+        "mutates": false,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "scope_id",
+            "type": "string",
+            "required": true,
+            "description": "Project 或 Lineage ID"
+          },
+          {
+            "name": "selected_ids",
+            "type": "array",
+            "required": false,
+            "description": "所选直接成员 ID，空数组表示未选择",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "type": "string",
+            "required": false,
+            "description": "resource 对所选资源操作（默认），holder 展开为可见 Resident",
+            "enum": [
+              "resource",
+              "holder"
+            ]
+          }
+        ],
+        "result": [
+          {
+            "name": "member_kind",
+            "type": "string",
+            "required": false,
+            "description": "lineage 或 resident"
+          },
+          {
+            "name": "members",
+            "type": "array",
+            "required": false,
+            "description": "直接成员 id、title 和可选 meta"
+          },
+          {
+            "name": "target_ids",
+            "type": "array",
+            "required": false,
+            "description": "预览的资源或主体 ID"
+          }
+        ],
+        "target": "scope_id",
+        "page_access": "principal"
       },
       "GetScriptRun": {
         "instruction": "GetScriptRun",
@@ -19058,7 +19247,7 @@
         "discovery_group": "general",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "把一组对象及其中的 Resident 原子迁移到目标 Lineage，保留身份、会话和运行游标。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。",
+        "description": "把一组对象及其中的 Resident 原子迁移到目标 Lineage，保留身份、会话、运行游标、接单状态和个人权限。迁移自带执行保护，不要为迁移调用 SetIntakeOpen 关单。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -19114,6 +19303,15 @@
             "type": "array",
             "required": true,
             "description": "被断开的关系"
+          },
+          {
+            "name": "closed_resident_ids",
+            "type": "array",
+            "required": true,
+            "description": "迁移时仍关闭接单且你可读的成员。若为本次迁移临时关闭，完成后只恢复原先开启且仍应开启的成员。",
+            "items": {
+              "type": "string"
+            }
           }
         ],
         "target": "object_ids"
@@ -22955,7 +23153,7 @@
         "discovery_group": "general",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。仅人工重开因低额度自动关闭的接单时，才对当前账号本轮低额度临时放行。",
+        "description": "打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。显式关闭不会随额度恢复或跨 Lineage 迁移自动打开。迁移直接用 MoveLineageObjects，无需先关单。仅人工重开因低额度自动关闭的接单时，才对当前账号本轮低额度临时放行。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -24546,6 +24744,29 @@
             "description": "Family 资源 ID family_… 或现有 Function Block 键 fbi_…"
           },
           {
+            "name": "member_expansion_mode",
+            "type": "string",
+            "required": false,
+            "description": "人类单独设置成员自动扩展。关闭、先建议后确认或自动增员。未选择沿用原规则",
+            "enum": [
+              "off",
+              "suggest",
+              "auto"
+            ]
+          },
+          {
+            "name": "member_proposal",
+            "type": "object",
+            "required": false,
+            "description": "仅本 Family Steward 单独提交长期需求。title、responsibility、reason、request_message_ids（至少两条门面用户输入）、member_gaps（每个直属成员 ID 到不能承接的原因）。建议模式待人确认，自动模式直接入册"
+          },
+          {
+            "name": "member_decision",
+            "type": "object",
+            "required": false,
+            "description": "人类单独处理本 Family 待确认建议，传 id 和 action（accept 或 decline）"
+          },
+          {
             "name": "add_member_ids",
             "type": "array",
             "required": false,
@@ -26012,6 +26233,10 @@
               "backend_options": {
                 "type": "object",
                 "description": "后端专用参数；按所选后端的契约严格校验"
+              },
+              "restore_model_from_cursor": {
+                "type": "integer",
+                "description": "单独使用并提供 expected_revision，恢复指定变更之前的模型、强度和服务等级，不换账号。"
               }
             }
           }

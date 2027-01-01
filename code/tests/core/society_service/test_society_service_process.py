@@ -571,7 +571,7 @@ def test_lineage_change_notifies_coordinator_without_ui_projection_contracts(sub
         server.publisher = _Publisher()
 
         server._finish_changes([
-            ("lineage", "lineage_123456789abc", "identity", {}),
+            ("lineage", "lineage_123456789abc", "", {}),
         ])
 
         assert calls == ["notify:lineage_123456789abc"]
