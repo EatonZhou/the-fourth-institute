@@ -25,7 +25,7 @@ def test_explicit_kimi_private_cache_and_final_official_wire(owner):
     setup(owner)
     result=ask(owner,mode='kimi')
     assert result['provider']=='kimi' and result['model']=='wire-kimi'
-    assert result['model_source']=='wire.response.model' and result['requested_model']=='kimi-k2.6'
+    assert result['model_source']=='wire.response.model' and result['requested_model']=='kimi-k3'
     assert owner.catalog.by_name['google'].transport.calls==0 and owner.execution.submits==1
     assert ask(owner,'same-text-new-operation',mode='kimi')['cache']=='hit'
     planned=next(iter(owner.execution.requests.values()))

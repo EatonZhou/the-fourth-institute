@@ -61,7 +61,6 @@ class KimiCodeServerTest(unittest.TestCase):
                 "kimi-k3",
                 "kimi-k2.7-code",
                 "kimi-k2.7-code-highspeed",
-                "kimi-k2.6",
             })
             self.assertEqual(payload["models"]["kimi-k3"]["max_context_size"], 1048576)
             self.assertEqual(payload["providers"]["portal_kimi"]["api_key"], "test-secret")

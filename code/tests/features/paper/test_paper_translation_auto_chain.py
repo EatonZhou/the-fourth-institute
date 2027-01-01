@@ -19,7 +19,7 @@ def test_chain_exact_order_private_cache_and_source(owner):
     setup(owner)
     result=ask(owner)
     assert result['status']=='succeeded' and result['provider']=='kimi' and result['model']=='wire-kimi'
-    assert result['requested_model']=='kimi-k2.6' and result['fallback']['reason']=='connection_refused'
+    assert result['requested_model']=='kimi-k3' and result['fallback']['reason']=='connection_refused'
     sent=list(owner.execution.requests.values())
     assert [r.provider for r in sent]==['deepseek_primary','kimi_primary']
     assert sent[0].execution_id!=sent[1].execution_id and all(r.runtime_options['max_retries']==0 for r in sent)

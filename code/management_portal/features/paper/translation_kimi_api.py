@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 from management_common.site.config import read_site_config
 from .translation_recipes import TranslationConfigurationUnavailable
 
-MODELS = frozenset({'kimi-k2.6', 'kimi-k2.5'})
+MODELS = frozenset({'kimi-k3', 'kimi-k2.5'})
 
 
 def api_id():

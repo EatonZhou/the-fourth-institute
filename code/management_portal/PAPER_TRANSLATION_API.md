@@ -94,7 +94,7 @@ Resident role, native runtime, tools or history is used. Qwen-MT is excluded
 because this Portal has no corresponding Model API registration.
 
 The server validates an enabled Moonshot OpenAI-chat registration at the official
-HTTPS `/v1` origin and its enabled default model (`kimi-k2.6` or `kimi-k2.5`).
+HTTPS `/v1` origin and its enabled default model (`kimi-k3` or `kimi-k2.5`).
 Registration revision, model, origin, defaults and a separate recipe revision are
 private cache material. Unsupported/missing registration returns HTTP503
 `service_unavailable`; payload provider/model/endpoint overrides remain rejected.

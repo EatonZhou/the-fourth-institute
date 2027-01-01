@@ -4,8 +4,8 @@ from copy import deepcopy
 
 
 ENTRY = dict(id='kimi_primary', provider='moonshot', kind='openai_compatible_chat',
-    enabled=True, base_url='https://api.moonshot.cn/v1', default_model='kimi-k2.6',
-    models=[{'id':'kimi-k2.6','enabled':True}], version=4)
+    enabled=True, base_url='https://api.moonshot.cn/v1', default_model='kimi-k3',
+    models=[{'id':'kimi-k3','enabled':True}], version=4)
 
 
 class Registry:

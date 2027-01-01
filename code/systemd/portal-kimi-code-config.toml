@@ -29,13 +29,6 @@ display_name = "Kimi K2.7 Code HighSpeed"
 max_context_size = 262144
 capabilities = ["image_in", "thinking"]
 
-[models."kimi-k2.6"]
-provider = "portal_kimi"
-model = "kimi-k2.6"
-display_name = "Kimi K2.6"
-max_context_size = 262144
-capabilities = ["image_in", "thinking"]
-
 [telemetry]
 enabled = false
 
