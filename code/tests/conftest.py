@@ -310,6 +310,26 @@ def isa_result_contract(isolate_portal_databases, monkeypatch: pytest.MonkeyPatc
     assert not violations, "; ".join(sorted(set(violations)))
 
 
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item):
+    """Remove repositories from retained case directories after fixture teardown."""
+    fixtures = getattr(item, "funcargs", None) or {}
+    root = fixtures.get("tmp_path")
+    factory = fixtures.get("tmp_path_factory")
+    try:
+        return (yield)
+    finally:
+        # pytest normally removes passing cases. Only inspect a remaining
+        # per-case root, never a shared base or a link to an external checkout.
+        if (isinstance(root, Path) and factory is not None and root.parent == factory.getbasetemp()
+                and not root.is_symlink() and root.is_dir()):
+            for directory, children, files in os.walk(root):
+                if (".git" in children or ".git" in files
+                        or ("HEAD" in files and "objects" in children and "refs" in children)):
+                    children.clear()
+                    shutil.rmtree(directory)
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """Release process-scoped stores before removing their temporary root."""

@@ -9,7 +9,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from management_portal.resources.git import scoped_git as scoped
 
 from management_portal.features.article import git as article_git, registry as article_registry

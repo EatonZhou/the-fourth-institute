@@ -3,7 +3,6 @@
 :module: workflow.repository
 :design: decision_6476c69b33da
 """
-from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 import pytest
 
 from management_common.portal.database import portal_database

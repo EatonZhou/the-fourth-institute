@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from tests.support.repo_workspace_backend_test_support import _git, _repo
 import hashlib
 import json

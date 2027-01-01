@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from management_portal.features.paper import metadata as paper_metadata
 import copy
 import hashlib

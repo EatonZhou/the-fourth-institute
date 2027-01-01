@@ -2,7 +2,6 @@
 :module: resource.service
 """
 from __future__ import annotations
-from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from tests.support.directory_task_support import run_directory_tasks
 
 import shutil

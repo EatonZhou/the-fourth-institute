@@ -10,7 +10,6 @@
 """
 from __future__ import annotations
 
-from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 from tests.support.permission_test_support import permissions  # noqa: F401 - fixture dependencies
 
 from tests.support.project_rename_test_support import _Residents, _git, world

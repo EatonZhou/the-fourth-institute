@@ -1,5 +1,4 @@
 """File and discussion invalidations at the business projection subscription."""
-from tests.support.repo_case import repo_case_path  # noqa: F401 - disposable tmp_path
 import queue
 import subprocess
 import time
@@ -49,10 +48,11 @@ def test_direct_worktree_and_shared_git_refs(configured, tmp_path, events, monke
     ResourceTypeStateStore().install()
     install_tool_storage()
     install_index_schema()
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    git = ["git", "-C", str(tmp_path), "-c", "user.name=test", "-c", "user.email=test@localhost"]
+    source = tmp_path / "source"
+    tree = tmp_path / "linked"
+    subprocess.run(["git", "init", "-q", str(source)], check=True)
+    git = ["git", "-C", str(source), "-c", "user.name=test", "-c", "user.email=test@localhost"]
     subprocess.run(git + ["commit", "--allow-empty", "-qm", "init"], check=True)
-    tree = tmp_path.parent / "linked"
     subprocess.run(git + ["worktree", "add", "-qb", "alternate", str(tree)], check=True)
     paper = tree / "paper"
     paper.mkdir()
