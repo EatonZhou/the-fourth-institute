@@ -55,7 +55,7 @@ def delete_family(inv):
 
 def update_family(inv):
     try:
-        from ..family import expansion
+        from ..family import expansion_commands as expansion
         if expansion.ACTIONS.intersection(inv.arguments):
             return _family_result(expansion.apply(inv.arguments, inv.caller))
         return _family_result(family.update_family(inv.argument("lineage_id"), inv.argument("family_id"), inv.caller,

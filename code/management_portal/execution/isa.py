@@ -7,7 +7,7 @@ from __future__ import annotations
 from management_common.clock import utc_now
 
 from .accounts.busy import account_busy_counts
-from .providers.declarations import DECLARATIONS, account_runtime
+from .providers.account_runtime import ACCOUNT_RUNTIMES, account_runtime
 
 import copy
 import hashlib
@@ -680,8 +680,8 @@ def _apply_account_change(change, previous, current):
 def _api_runtime_changes(api_id, fields, secret_changed):
     """Check running work before writing. Bound sessions survive a restart."""
     from .accounts import busy
-    affected = {name: definition.account_runtime for name, definition in DECLARATIONS.items()
-                if definition.account_runtime.affected_by_api(fields, secret_changed)}
+    affected = {name: runtime for name, runtime in ACCOUNT_RUNTIMES.items()
+                if runtime.affected_by_api(fields, secret_changed)}
     if affected:
         running = sorted(row["account_id"] for row in _api_users(api_id)
                          if row["provider"] in affected and row["enabled"]

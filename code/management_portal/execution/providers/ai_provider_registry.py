@@ -13,15 +13,12 @@ from management_common.backoff import linear_delay
 from management_portal.execution.providers import model_api_store
 from management_portal.execution.providers.provider_transport_diagnostics import ProviderTransportObservation
 
+from .model_api.kinds import DECLARED_PROTOCOL_OPTIONS, declares_protocols, harness_protocols
 from .model_api.kinds import CHAT, KINDS, MESSAGES, MODEL_API_KINDS, RESPONSES
 
 # Wire protocols an agent harness speaks to a Model API; each AgentProvider
 # names the one its API-key accounts need.
 HARNESS_PROTOCOLS = (CHAT, RESPONSES, MESSAGES)
-# Options a registration may declare per protocol; chat follows ``kind``.
-DECLARED_PROTOCOL_OPTIONS = {"openai_chat": frozenset({"supports_prompt_cache_key"}), "openai_responses": frozenset(),
-                             "anthropic_messages": frozenset({"base_url", "auth"}),
-                             "google_genai": frozenset({"base_url"})}
 ANTHROPIC_AUTH = ("bearer", "x-api-key")
 
 
@@ -99,26 +96,8 @@ class AIProviderRegistry:
             url = url.removesuffix("/v1") + "/anthropic"
         return url
 
-    @staticmethod
-    def declares_protocols(item: dict[str, Any]) -> bool:
-        return isinstance(item.get("protocols"), dict)
-
-    @staticmethod
-    def harness_protocols(item: dict[str, Any]) -> dict[str, dict[str, Any]]:
-        """Native upstream protocols, without claiming adapter capabilities.
-
-        The primary protocol follows kind; others are declared. A DeepSeek
-        registration that declares nothing keeps its historical Anthropic route.
-        """
-        primary = KINDS.get(item.get("kind"))
-        chat = primary == "openai_chat"
-        protocols: dict[str, dict[str, Any]] = {primary: {}} if primary else {}
-        if AIProviderRegistry.declares_protocols(item):
-            protocols.update({str(name): dict(options or {}) for name, options in item["protocols"].items()
-                              if name in DECLARED_PROTOCOL_OPTIONS})
-        elif chat and item.get("provider") == "deepseek":
-            protocols["anthropic_messages"] = {}
-        return protocols
+    declares_protocols = staticmethod(declares_protocols)
+    harness_protocols = staticmethod(harness_protocols)
 
     @staticmethod
     def harness_upstream_protocols(protocol: str) -> tuple[str, ...]:

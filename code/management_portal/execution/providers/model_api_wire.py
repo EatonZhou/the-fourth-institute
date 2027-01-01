@@ -9,7 +9,7 @@ import base64
 import hashlib
 import json
 
-from .model_api.kinds import CHAT, KINDS, MESSAGES, RESPONSES
+from .model_api.kinds import CHAT, KINDS, MESSAGES, RESPONSES, harness_protocols
 
 
 class WireError(ValueError):
@@ -17,8 +17,7 @@ class WireError(ValueError):
 
 
 def upstream(entry, target):
-    from .ai_provider_registry import AIProviderRegistry
-    offered = AIProviderRegistry.harness_protocols(entry)
+    offered = harness_protocols(entry)
     if target in offered:
         return target
     if target not in (MESSAGES, RESPONSES):

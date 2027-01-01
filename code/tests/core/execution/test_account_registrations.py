@@ -603,7 +603,7 @@ def test_declared_account_runtime_owns_transitions_and_retryable_cleanup(monkeyp
     """新增常驻进程只注入声明。写入失败不动进程，清理失败可重试。"""
     from management_portal.execution import isa
     from management_portal.execution.accounts import backends, busy, hosting, login, registrations
-    from management_portal.execution.providers.account_runtime import AccountChange, AccountRuntime
+    from management_portal.execution.providers.account_runtime import ACCOUNT_RUNTIMES, AccountChange, AccountRuntime
     from management_portal.execution.providers.declarations import DECLARATIONS, PROVIDER_KINDS, ProviderDeclaration
 
     events = []
@@ -633,7 +633,8 @@ def test_declared_account_runtime_owns_transitions_and_retryable_cleanup(monkeyp
 
     runtime = FixtureRuntime()
     definition = ProviderDeclaration("fixture", "Test", frozenset(), (),
-                                     account_kinds=("subscription_login",), account_runtime=runtime)
+                                     account_kinds=("subscription_login",))
+    monkeypatch.setitem(ACCOUNT_RUNTIMES, "fixture", runtime)
     monkeypatch.setitem(DECLARATIONS, "fixture", definition)
     monkeypatch.setitem(PROVIDER_KINDS, "fixture", definition.account_kinds)
     counts = dict(execution_count=0, session_count=0)

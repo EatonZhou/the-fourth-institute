@@ -174,3 +174,18 @@ def claude_verification_required(result):
         if "your account can't receive replies from claude" in message and "anthropic verification portal" in message:
             return True
     return False
+
+
+_ACCOUNT_PROBES = {
+    "provider_api": AccountProbe(direct=True),
+    "antigravity": AccountProbe(discovers_model=True, permission_preset="portal-tools-only",
+                                verification_url=antigravity_verification_url),
+    "codex": AccountProbe(observed_subscription_catalog=True, prepare=prepare_codex),
+    "claude": AccountProbe(prepare=prepare_claude, verification_required=claude_verification_required),
+    "kimi": AccountProbe(observed_subscription_catalog=True, prepare=prepare_kimi),
+    "opencode": AccountProbe(turn_timeout_seconds=90),
+}
+
+
+def account_probe(provider: str | None) -> AccountProbe:
+    return _ACCOUNT_PROBES.get(provider, AccountProbe())

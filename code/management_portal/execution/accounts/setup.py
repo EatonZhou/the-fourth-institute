@@ -15,7 +15,7 @@ from .accounts import default_execution_accounts
 from ..client import ExecutionClient
 from ..contracts import ExecutionRequest, SessionOptions
 from ..providers.catalog import AGENT_PROVIDERS
-from ..providers.declarations import account_probe
+from ..providers.account_probes import account_probe
 from ..providers.account_probes import direct_api_options
 from ..activity_redaction import redact_sensitive_mapping
 from ..providers.failures import failure_code, is_egress_block_failure, is_network_failure, is_usage_limit_failure

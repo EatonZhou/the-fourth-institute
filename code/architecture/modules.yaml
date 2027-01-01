@@ -7565,6 +7565,7 @@ modules:
   - management_portal/society_service/family/definition.py
   - management_portal/society_service/family/direct_delivery.py
   - management_portal/society_service/family/expansion.py
+  - management_portal/society_service/family/expansion_commands.py
   - management_portal/society_service/family/facade.py
   - management_portal/society_service/family/familize.py
   - management_portal/society_service/family/maintenance_store.py

@@ -107,7 +107,7 @@ def create_registration(data, actor, *, require_existing=False):
     from ..providers.declarations import DECLARATIONS
     definition = DECLARATIONS.get(data.get("provider"))
     if not data.get("route_id") and definition and data.get("account_id") and data.get("kind"):
-        data["route_id"] = definition.account_runtime.default_route(data)
+        data["route_id"] = definition.default_account_route(data)
     _validate(data)
     if data["kind"] == "subscription_login" and definition and not definition.supports_platform():
         raise invalid(definition.subscription_platform_error)

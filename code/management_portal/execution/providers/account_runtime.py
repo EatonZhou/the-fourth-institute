@@ -17,9 +17,6 @@ class AccountChange:
 class AccountRuntime:
     """No per-account service. A shared daemon belongs to its own service owner."""
 
-    def default_route(self, row):
-        return row["account_id"]
-
     def has_home(self, row):
         return row["kind"] == "subscription_login"
 
@@ -44,9 +41,6 @@ NO_ACCOUNT_PROCESS = AccountRuntime()
 
 
 class CodexRuntime(AccountRuntime):
-    def default_route(self, row):
-        return str(row["account_id"]).removeprefix("codex_")
-
     def has_home(self, row):
         return True
 
@@ -96,9 +90,6 @@ class CodexRuntime(AccountRuntime):
 
 
 class KimiRuntime(AccountRuntime):
-    def default_route(self, row):
-        return "" if row["kind"] == "service" else row["account_id"]
-
     def change(self, previous, current, *, directory_changed=False, api_changed=False):
         # Private servers start on demand, using the newly registered home.
         return AccountChange(release=self.remove if directory_changed else None)
@@ -113,3 +104,16 @@ class AntigravityRuntime(AccountRuntime):
     def remove(self, row):
         from .service_units import antigravity_account_service
         antigravity_account_service(row["account_id"], action="remove")
+
+
+# Runtime implementations depend on the host. Reading a registration must not
+# load those implementations or the clients they manage.
+ACCOUNT_RUNTIMES = {
+    "antigravity": AntigravityRuntime(),
+    "codex": CodexRuntime(),
+    "kimi": KimiRuntime(),
+}
+
+
+def account_runtime(provider: str) -> AccountRuntime:
+    return ACCOUNT_RUNTIMES.get(provider, NO_ACCOUNT_PROCESS)
