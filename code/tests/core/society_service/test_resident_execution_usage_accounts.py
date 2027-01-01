@@ -73,6 +73,44 @@ def test_codex_timeout_stage_in_relay_and_resident_notice(raw, stage):
     assert resident_record_domain.runtime_failure_summary(raw) == error["message"]
 
 
+def test_model_lookup_denial_is_not_resident_permission():
+    raw = ('kimi_primary returned HTTP 404: {"error":{"message":"Not found the model '
+           'kimi-k2.6 or Permission denied","type":"resource_not_found_error"}}')
+    error = resident_record_domain.runtime_error_payload(raw)
+    assert error["code"] == "provider_model_unavailable"
+    assert error["raw_error"] == raw
+    expected = "模型服务 kimi_primary 返回 HTTP 404，找不到模型 kimi-k2.6，或当前 API 账号无权使用该模型。"
+    assert error["message"] == expected
+    for record in (None, error, {"code": "permission", "raw_error": raw}):
+        assert resident_record_domain.runtime_failure_summary(raw, record) == expected
+
+
+def test_model_not_found_does_not_echo_provider_details():
+    raw = 'api returned HTTP 400: {"error":{"code":"model_not_found","message":"private diagnostic"}}'
+    error = resident_record_domain.runtime_error_payload(raw)
+    assert error["code"] == "provider_model_unavailable"
+    assert "HTTP 400" in error["message"]
+    assert "private diagnostic" not in resident_record_domain.runtime_failure_summary(raw, error)
+
+
+def test_local_permission_error_without_model_lookup():
+    raw = "Permission denied: /workspace/output"
+    error = resident_record_domain.runtime_error_payload(raw)
+    assert error["code"] == "permission"
+    assert resident_record_domain.runtime_failure_summary(raw, error) == "执行权限不足"
+
+
+@pytest.mark.parametrize("body", [
+    '{"error":{"message":"File not found","type":"resource_not_found_error"}}',
+    '{"error":"Permission denied"',
+])
+def test_other_provider_error_is_not_model_lookup(body):
+    raw = f"api returned HTTP 404: {body}"
+    error = resident_record_domain.runtime_error_payload(raw)
+    assert error["code"] != "provider_model_unavailable"
+    assert "找不到模型" not in resident_record_domain.runtime_failure_summary(raw, error)
+
+
 @pytest.mark.parametrize("started", [True, False])
 def test_antigravity_bad_request_preserves_partial_work_notice(started):
     from management_portal.execution.providers.antigravity.cli_backend import AntigravityBadRequest

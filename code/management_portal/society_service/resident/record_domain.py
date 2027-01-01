@@ -1,6 +1,7 @@
 """Resident domain responsibilities: record."""
 from __future__ import annotations
 
+import json
 import os
 
 from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from . import backend as resident_backend, catalog as resident_catalog, execution_work as resident_execution_work, lineage as resident_lineage, state as resident_state, storage as resident_storage
@@ -364,6 +365,30 @@ def _runtime_error_code(message: str) -> str:
     return "unknown"
 
 
+def _model_lookup_notice(raw: str) -> str:
+    # The provider may deliberately give the same response for a missing
+    # model and a model outside the API account's entitlements.
+    response = re.fullmatch(r"([\w.-]+) returned HTTP (400|404):\s*(.+)", raw, re.S)
+    if not response:
+        return ""
+    provider, status, body = response.groups()
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        return ""
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict):
+        return ""
+    model = re.fullmatch(
+        r"Not found the model ([\w./:-]{1,120}) or Permission denied\.?",
+        str(error.get("message") or ""), re.I,
+    )
+    if not model and error.get("code") != "model_not_found":
+        return ""
+    name = f" {model[1]}" if model else ""
+    return f"模型服务 {provider} 返回 HTTP {status}，找不到模型{name}，或当前 API 账号无权使用该模型。"
+
+
 def _antigravity_request_notice(raw, details):
     from management_portal.execution.providers.antigravity.history import BAD_REQUEST_MESSAGE
 
@@ -408,6 +433,8 @@ def runtime_error_payload(
     notice = _antigravity_request_notice(raw, details)
     if notice:
         supplied_code = "provider_bad_request"
+    elif notice := _model_lookup_notice(raw):
+        supplied_code = "provider_model_unavailable"
     payload = {
         "message": notice or _codex_read_timeout(raw) or resident_domain_common.truncate_text(raw, 1600),
         "code": supplied_code or _runtime_error_code(raw),
@@ -449,6 +476,8 @@ def runtime_failure_summary(
     if code == "provider_thread_closing" or closing_thread_id(message):
         return "Codex 会话关闭尚未完成，请稍后重试"
     if summary := _antigravity_request_notice(str(details.get("raw_error") or message), details.get("details")):
+        return summary
+    if summary := _model_lookup_notice(str(details.get("raw_error") or message)):
         return summary
     if summary := _codex_read_timeout(str(details.get("raw_error") or message)):
         return summary
