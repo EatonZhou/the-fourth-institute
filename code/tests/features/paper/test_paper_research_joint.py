@@ -131,6 +131,12 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
             assert page.evaluate('window.researchError||null') is None
             selected=page.evaluate('researchState.researchSlot')
             resident=selected['resident_id']
+            # Only this isolated reader may invoke the recorded Codex transport.
+            from management_portal.execution.accounts import backends
+            backend = backends.route_backend('codex', 'one')
+            from management_portal.resources import aibackend_store
+            aibackend_store.set_grantees(backend['resource_id'], [*backend.get('grantees', []), resident])
+            assert backends.may_use(resident, 'codex', 'one')[0]
             assert selected['lineage_id']!=owners.lineage_id
             if os.environ.get('PAPER_RESEARCH_IDENTITY_ONLY'):
                 from tests.support.paper_research_ui_support import verify_identity_and_late_rename

@@ -34,13 +34,13 @@ function harness() {
     document,
     detailDocumentSession: null, detailPreviewRoot: null,
     detailResourceGuest: {embedded: () => true, changed: value => changes.push(value)},
-    usesPackageStyleEditor: () => false,
     detailTreePath: file => file.path || file.address,
     detailFiles: () => [{address: state.detailSelectedFileId, kind: 'markdown'}],
     renderDetailFileTree() {}, detailGraphEnabled: () => false, detailChatPayload: () => null,
     byId: () => state.selected, loadIndex: async () => {},
     alertError: error => notices.push({error}),
     window: {addEventListener() {}, removeEventListener() {},
+      PortalResourceRoutes: {pages: {knowledge: {detail: "knowledge"}}},
       PortalUIPrimitives: {escapeHtml: value => value, randomUUID: require('node:crypto').randomUUID},
       PortalInstructionClient: {
         execute: async (name, args) => {

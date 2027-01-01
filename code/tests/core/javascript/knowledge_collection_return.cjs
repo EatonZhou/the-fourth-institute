@@ -23,6 +23,7 @@ function harness(item = '') {
     state: {query: 'design'}, filter: {}, el: {q: {}}, syncKnowledgeView() {},
     initSemanticSearch: () => ({load: async () => {}}),
     loadIndex: () => index,
+    trackKnowledgeLocation: () => ({item: "", scroll: 0}),
     detailHistory: {restoreReturnPosition: () => events.push('restore')},
     openDetail: async id => events.push('open:' + id), alertError: e => { throw e; },
   });

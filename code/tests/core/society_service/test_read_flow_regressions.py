@@ -33,7 +33,7 @@ def test_provider_binding_uses_covering_session_index_even_without_turn(tmp_path
         plans = [str(row[0]) for row in connection.execute(
             'EXPLAIN (COSTS OFF) SELECT agent_id FROM executions WHERE provider_session_ref=%s ORDER BY started_at, execution_id LIMIT 1', (reference,),
         )]
-    assert any("executions_session_turn_idx" in plan for plan in plans)
+    assert any("executions_session_turn_idx" in plan for plan in plans), plans
 
 
 def test_read_snapshot_is_request_local_and_returns_independent_values():
