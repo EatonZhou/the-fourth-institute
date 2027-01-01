@@ -398,7 +398,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `ClaimResidentSummaryJobs` | `renew_claim_ids`、`limit` |
 | `SubmitResidentSummary` | `claim_id`、`summary` |
 | `ReleaseResidentSummaryJob` | `claim_id`、`reason` |
-| `GetResidentSettings` | `resident_id` |
+| `GetResidentSettings` | `resident_id`、`include_model_history` |
 | `GetResidentTextInputSnapshot` | `resident_id`、`text` |
 | `UpdateResidentSettings` | `resident_id`、`expected_revision`、`changes` |
 | `UpdateResidentReporting` | `resident_id`、`reporting`、`expected_revision` |

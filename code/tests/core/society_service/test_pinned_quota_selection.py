@@ -12,7 +12,12 @@ from tests.support.account_selection_test_support import account, api_account
 def test_lower_load_and_stable_tie():
     source, busy, fuller = account("source", 0), account("busy", 90), account("fuller", 80)
     busy["active_count"] = 1
-    assert same_model_candidates([source, busy, fuller], source, model="model", effort="high")[0] == fuller
+    assert same_model_candidates([source, busy, fuller], source, model="model", effort="high") == [busy, fuller]
+    busy["active_count"] = busy["max_concurrency"]
+    assert same_model_candidates([source, busy, fuller], source, model="model", effort="high") == [fuller]
+    busy["active_count"] = 1
+    busy["quota_reserve"] = deepcopy(fuller["quota_reserve"])
+    assert same_model_candidates([busy, fuller], source, model="model") == [fuller, busy]
     tie = account("tie", 80)
     assert same_model_candidates([tie, fuller], source, model="model")[0] == fuller
 
@@ -20,11 +25,13 @@ def test_lower_load_and_stable_tie():
 def test_manual_backend_recommends_only_offered_routes_and_keeps_empty_accounts():
     routes = [{"account_id": name, "backend_route_id": name + "-route"} for name in ("busy", "idle", "empty")]
     backend = {"routes": routes}
-    for busy_quota, idle_quota in [(95, 21), (95, 20), (18, 19), (0, 0)]:
+    for busy_quota, idle_quota, expected in [
+        (95, 21, "busy-route"), (95, 20, "busy-route"), (18, 19, "idle-route"), (0, 0, None),
+    ]:
         busy = dict(account("busy", busy_quota), active_count=1, max_concurrency=2)
         samples = [busy, account("idle", idle_quota), account("empty", 0), account("other", 100)]
         recommend_backend_routes([backend], samples)
-        assert backend["recommended_route"] == "empty-route"
+        assert backend["recommended_route"] == expected
         assert len(backend["routes"]) == 3
 
 

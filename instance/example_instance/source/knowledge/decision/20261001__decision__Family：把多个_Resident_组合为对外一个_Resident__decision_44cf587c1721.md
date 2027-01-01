@@ -197,7 +197,7 @@ Family 的正式资源类型为 family，归属当前 Lineage 并投影 Project�
 | `Familize` | `lineage_id`、`resident_ids`、`scope`、`title`、`goal`、`route_threshold`、`review_interval_seconds`、`canvas`、`parameters`、`resident_settings`、`near_resident_id`、`placement`、`x`、`y` |
 | `Unfamilize` | `lineage_id`、`family_id`、`successor_resident_id`、`rewire_to_resident_id` |
 | `DeleteFamily` | `lineage_id`、`family_id` |
-| `UpdateFamily` | `lineage_id`、`family_id`、`add_member_ids`、`remove_member_ids`、`add_element_ids`、`remove_element_ids`、`title`、`goal`、`route_threshold`、`review_interval_seconds` |
+| `UpdateFamily` | `lineage_id`、`family_id`、`member_expansion_mode`、`member_proposal`、`member_decision`、`add_member_ids`、`remove_member_ids`、`add_element_ids`、`remove_element_ids`、`title`、`goal`、`route_threshold`、`review_interval_seconds` |
 | `GetFamilyChatPreferences` | `resident_id` |
 | `UpdateFamilyChatPreferences` | `resident_id`、`member_id`、`control`、`enabled` |
 

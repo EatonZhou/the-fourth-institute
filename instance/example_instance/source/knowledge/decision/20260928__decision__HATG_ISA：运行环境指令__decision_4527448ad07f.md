@@ -371,7 +371,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `GetProviderAccountConfiguration` | `account_id`、`include_provider_references` |
 | `UpdateProviderAccountConfiguration` | `account_id`、`changes` |
 | `CheckProviderAccount` | `account_id`、`model` |
-| `GetProviderAccountCheck` | `account_id`、`execution_id` |
+| `GetProviderAccountCheck` | `account_id`、`execution_id`、`include_verification_url` （最后一项为可选布尔值，默认关闭） |
 | `RegisterProviderAccount` | `account_id`、`provider`、`kind`、`route_id`、`config`、`max_concurrency`、`reuse_existing`、`enabled`、`secret`、`use_scope` |
 | `UpdateProviderAccountRegistration` | `account_id`、`changes` |
 | `GetProviderAccountDeletionPlan` | `account_id` |

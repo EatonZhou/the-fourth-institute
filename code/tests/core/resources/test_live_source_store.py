@@ -24,7 +24,7 @@ def test_selection_keeps_original_event_but_excludes_unselected_and_device_histo
     with read_snapshot() as snap:
         scope=object.__new__(_ExportScope);scope.source=snap;scope.rows={};scope.index={}
         scope.ids={RID,'device_111111111111'};scope.projects=set();scope.projection_scope={'repositories':{}}
-        scope._collect_registry();scope._collect_resource_settings()
+        scope._collect_registry(destinations={});scope._collect_resource_settings()
         rows=scope.rows['resource_registry','domain_live_records']
         assert len(rows)==1 and rows[0]['document_json']==event
         assert ('resource_registry', 'registry_documents') not in scope.rows

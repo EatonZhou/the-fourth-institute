@@ -156,6 +156,8 @@ def resident(monkeypatch, execution, request):
             with pytest.raises(ValueError, match='使用的账号已更改'):
                 resident_restart_domain.restart_resident_session(RID, 'alice', {**payload, 'retiring_account_id': 'other'})
             payload['retiring_account_id'] = 'claude_test'
+    from management_portal.execution.accounts import backends
+    backends.reconcile()
     receipt = resident_restart_domain.restart_resident_session(RID, 'alice', payload, portal_reason=portal_reason)
     if automatic:
         assert resident_restart_domain.restart_resident_session(RID, 'alice', payload) == receipt
