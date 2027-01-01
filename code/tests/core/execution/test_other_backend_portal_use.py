@@ -37,7 +37,7 @@ def test_kimi_account_is_found_by_the_id_the_account_list_shows() -> None:
     with mock.patch('management_portal.execution.accounts.selection.observations', return_value=[service]):
         from management_portal.execution.accounts.selection import select
         assert select("kimi", anchor="kimi_default")["account_id"] == "kimi_default"
-        with pytest.raises(DefaultAccountUnavailable, match="No compatible account"):
+        with pytest.raises(DefaultAccountUnavailable, match="请重新选择"):
             resolve_account_configuration("kimi", "")
     with pytest.raises(ValueError, match="Unknown Kimi account"):
         resolve_account_configuration("kimi", "kimi_primary")

@@ -85,7 +85,8 @@ def test_read_only_resolution_caches_unassigned_but_execution_stays_strict(unass
     resolve.assert_called_once()
     assert resolve.call_args.kwargs["allow_unassigned"] is True
     assert service.resolve_account("codex", "zero", allow_unassigned=True)["account_id"] == "codex_zero"
-    with pytest.raises(ValueError, match="No compatible account"):
+    from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
+    with pytest.raises(DefaultAccountUnavailable, match="请重新选择"):
         service.resolve_account("codex")
     with pytest.raises(ValueError, match="unknown Codex account route"):
         service.resolve_account("codex", "missing", allow_unassigned=True)
